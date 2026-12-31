@@ -35,7 +35,6 @@ _Static_assert(NT_SPRITE_RENDERER_MAX_LAYOUTS <= 65535, "NT_SPRITE_RENDERER_MAX_
 typedef struct {
     nt_material_t material;
     const nt_material_info_t *info;
-    nt_program_t program; /* the program `pipeline` was built on: a replace keeps the material handle */
     nt_pipeline_t pipeline;
     nt_vertex_input_t vertex_input;
     uint32_t stride; /* 20 + attr_map_count * 16 */
@@ -142,7 +141,7 @@ static uint64_t nt_sprite_layout_key(const nt_material_info_t *mat_info) {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static nt_pipeline_t find_or_create_pipeline(const nt_material_info_t *mat_info) {
-    /* No program yet, one still linking, one that died with the context, or one its owner destroyed. */
+    /* No program yet, one still linking, or one that died with the context or a shader. */
     if (!nt_gfx_program_ready(mat_info->program)) {
         return (nt_pipeline_t){0};
     }
@@ -201,7 +200,6 @@ static void resolve_material(nt_material_t mat, const nt_material_info_t *mi, nt
               "sprite renderer: set nt_gfx_desc_t.frame_capacity[NT_GFX_FRAME_VERTEX] and [NT_GFX_FRAME_INDEX]");
     out->material = mat;
     out->info = mi;
-    out->program = mi->program;
     out->stride = (uint32_t)NT_SPRITE_BASE_STRIDE + ((uint32_t)mi->attr_map_count * 16U);
     out->pipeline = find_or_create_pipeline(mi);
     out->vertex_input = (out->pipeline.id != 0) ? find_or_create_vertex_input(mi) : NT_VERTEX_INPUT_INVALID;
@@ -223,16 +221,12 @@ static void record_state(const nt_sprite_material_t *m, uint32_t page_tex) {
 }
 
 void nt_sprite_renderer_set_material(nt_material_t mat) {
-    NT_ASSERT(mat.id != 0 && "nt_sprite_renderer_set_material: invalid material handle");
     const nt_material_info_t *mi = nt_material_get_info(mat);
-    /* Assignment, not liveness: on the frame the context dies the program is
-     * already dead here, and a relink that met a new loss left it unassigned. */
-    NT_ASSERT(mi != NULL && (mi->program.id != 0 || g_nt_gfx.context_lost) && "nt_sprite_renderer_set_material: material has no program");
+    NT_ASSERT(mi != NULL && "nt_sprite_renderer_set_material: invalid material");
     nt_sprite_material_t *c = &s_sprite.current;
-    /* A failed resolve (pipeline 0) retries next frame; a destroyed program takes its pipeline
-     * with it, so that selection resolves again. */
+    /* Selection follows nt_material_step, and programs do not change after it: one resolve holds for the frame. */
     const uint64_t frame = g_nt_gfx.counters.frame_sequence;
-    if (mat.id == c->material.id && mi->program.id == c->program.id && frame == c->frame && (c->pipeline.id == 0 || nt_gfx_pipeline_valid(c->pipeline))) {
+    if (mat.id == c->material.id && frame == c->frame) {
         return;
     }
     resolve_material(mat, mi, c);
@@ -820,7 +814,7 @@ void nt_sprite_renderer_draw_list(const nt_render_item_t *items, uint32_t count)
 void nt_sprite_renderer_test_layout(nt_material_t mat, nt_sprite_layout_info_t *out) {
     NT_ASSERT(out != NULL);
     const nt_material_info_t *mi = nt_material_get_info(mat);
-    NT_ASSERT(mi != NULL && mi->program.id != 0);
+    NT_ASSERT(mi != NULL);
     nt_vertex_layout_t layout = build_sprite_layout(mi);
     memset(out, 0, sizeof(*out));
     out->stride = layout.stride;

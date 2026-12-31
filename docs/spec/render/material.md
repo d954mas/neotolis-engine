@@ -1,6 +1,6 @@
 # Material System
 
-Material = shader + render state + values. Numeric params are the bytes of the
+Material = two shaders + render state + values. Numeric params are the bytes of the
 program's `Material` uniform block, copied to the frame at each apply;
 one material lives in one pool slot and is shared by handle — per-entity
 variation goes through components, not material mutation. Sort order is
@@ -16,7 +16,47 @@ The descriptor must be non-NULL with positive `max_materials`. Invalid arguments
 double initialization and allocation failure assert; there is no recoverable
 initialization result.
 
-Material = shader + render state + values.
+## Shaders and program
+
+`nt_material_create_desc_t.vertex_shader` and `fragment_shader` are declared
+`NT_ASSET_SHADER_CODE` names, both required (asserted at create). The names may be empty: the
+material is created before its shaders load. gfx keeps one program per pair of shaders
+([shader](shader.md#runtime-objects-shadercode-program)), so materials with one pair share it.
+
+`nt_material_step()` gives every material the program of the shaders its names show now, and none when a
+name is empty. The game calls it every frame right after `nt_resource_step()`, before the first pass.
+It works only when `nt_resource_publication_epoch` moved, so a frame without changes costs one compare.
+`nt_material_get_info` asserts that the step was not forgotten. `nt_material_create` takes the program
+by the same rules.
+
+A shader made at run time gets a name too: `nt_resource_declare`, then `nt_resource_bind` of the shader.
+Clear the name (`nt_resource_clear`) before destroying the shader, and after a context restore make
+the shader again and bind it. Pack shaders come back by themselves.
+
+**Replacing shaders.** Assign or bind another shader under the name; every material that names
+it takes the new pair at the step that finds both names `NT_ASSET_STATE_READY`. Unless that pair is
+already linked, it then draws nothing until the link finishes, one frame at least. For a change without
+a gap, name the new pair in a second material and switch once `nt_material_ready` is true.
+
+To replace both shaders, assign both names in one frame. One may be created a few steps before the
+other (activation budget, another pack still loading), and the material never links a new shader with
+an old one: it keeps its program until both have arrived. A replaced pack shader is destroyed one step
+after the new one shows and takes that program along, so the gap starts then. If the new pack is `FAILED`, the
+material waits for `nt_resource_retry` or another assignment; after a context loss it has no old program to
+draw with meanwhile.
+
+Unloading the new pack halfway empties the name that already shows its shader: the material draws nothing
+until that name is assigned again. If the new shaders come from two packs, unloading only one of them can
+mix the pair: its name keeps the old shader, now `READY`, next to the new one. Assign both names first.
+
+Old and new programs exist together until the old shaders die: `max_programs` must hold both. Old
+shaders the game keeps alive, under another name or as its own objects, keep their programs.
+
+`nt_material_ready(mat)`: the program is linked, and every texture the material declares, or the
+[placeholder](#placeholder-texture) in its place, can be bound. It is stricter than drawing: a renderer draws as soon as
+the program is ready, and a texture that has not arrived asserts there only if the program samples it. It says nothing about
+what a renderer supplies (the atlas page, the font, the skin).
+`nt_gfx_program_ready(nt_material_get_info(mat)->program)` asks about the program alone.
 
 ## Params
 
@@ -55,8 +95,7 @@ program reflection, and two materials may list the same samplers in any order. T
 slots naming one sampler assert at create. A declared name the program does not
 sample is ignored before its handle is inspected, so one material can over-declare
 for a family of shaders. Normally each active slot must resolve to a texture, so
-register a placeholder with `nt_resource_set_placeholder_texture` for slots that
-load asynchronously.
+set a [placeholder](#placeholder-texture) for slots that load asynchronously.
 
 A texture whose value is the draw's, not the material's, is a draw texture: the
 caller passes it to `nt_material_apply` next to the material's declarations, and
@@ -68,6 +107,15 @@ renderer's atlas page is `u_texture`, the text renderer's font curve texture is
 pass with a material passes its per-draw textures (a render target, for instance)
 the same way. A texture shared by a frame (a shadow map) stays a material slot on a
 published resource.
+
+### Placeholder texture
+
+`nt_material_set_placeholder_texture(res)` names one texture for all materials: `nt_material_apply`
+binds it for a material texture whose name is empty (not loaded yet, failed or cleared). The name itself stays
+not ready. The placeholder is an ordinary texture name, assigned from a pack or bound; while it is empty there is
+no substitution, so a game with an activation budget declares it first. `NT_RESOURCE_INVALID`, the default, means
+no placeholder. It does not stand in for a draw texture: a missing one asserts when the program samples it. Code that reads
+`nt_resource_get` itself gets 0 for an empty name and picks its own stand-in.
 
 ## Apply
 
@@ -88,24 +136,7 @@ material again ends `CACHE`. Every renderer applies through this one call.
 > no `NT_ASSET_MATERIAL` activator and no pack-loadable material format yet.
 > The layout below describes the planned on-disk shape once material assets
 > become pack-loadable. `ShaderAssetRef` and `TextureAssetRef` are also
-> planned types. A material does not reference shaders: it stores a borrowed
-> `nt_program_t` that the game links from `NT_ASSET_SHADER_CODE` stages or from
-> embedded sources. `nt_material_set_program` replaces it, including assignment
-> from or to `NT_PROGRAM_INVALID`. Assigning the same handle is a no-op, so a
-> per-frame gate needs no assignment latch. The material module never links,
-> destroys, or inspects the program.
->
-> A material has no readiness field or version. Use
-> `nt_gfx_program_ready(info->program)` before drawing with it: it is false
-> before assignment, while the program links, after context loss is processed,
-> or after program destruction. The material survives recovery and retains its old program
-> handle until reassignment.
->
-> Pipeline identity includes the program handle. Destroying the replaced
-> program frees its pipelines; it happens before the first pass or after
-> `nt_gfx_end_frame` (the frame rule in
-> [render architecture](architecture.md#draw-phase-command-stream)). For staged-work behavior, see
-> [Program handles](../core/api-contracts.md#program-handles).
+> planned types.
 
 ```c
 // In-memory header (NOT a C struct with FAM) — PLANNED, not yet implemented
@@ -178,8 +209,7 @@ A material stores the declared `nt_resource_t` for each texture slot and never a
 resolved handle; `nt_material_apply` resolves them with `nt_resource_get` at each
 call. A sprite's atlas page is the renderer's draw texture, not a material slot, and a
 ready atlas always has its pages. An unresolved material slot the program samples
-asserts (the placeholder contract above). There is no material
-step.
+asserts unless the placeholder covers it.
 
 Between `nt_resource_init` and `nt_resource_shutdown`, an assigned asset appears under a
 name only inside `nt_resource_step`; `nt_resource_bind`, `nt_resource_clear`, `nt_resource_unload` and
@@ -247,7 +277,7 @@ it by coverage, the fragment shader outputs
 
 Blend state is immutable after `nt_material_create`. A game that switches blend
 state creates separate materials sharing the same shader and texture resource
-handles, then selects the required material. Params remain mutable through
+handles, and so one program, then selects the required material. Params remain mutable through
 `nt_material_set_params`.
 
 Sort order is **not** a material property. Sorting is game-controlled: game code gets entities by tag, sorts them (by material for opaques, by depth for transparents, or any custom order), and submits draw items to the renderer in that order. The renderer draws in submission order and batches consecutive compatible items. See [Sorting Policy](items-sorting-batching.md).

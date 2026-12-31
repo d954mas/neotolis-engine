@@ -22,9 +22,8 @@ Renderer backend and render primitives belong to engine. Render pipeline belongs
 - shader-stage compilation and program linking
 - material/shader binding helpers
 
-Each successful `nt_gfx_make_program` creates a new program; there is no
-deduplication. The game shares its handle across materials that use the same
-linked stages; see [Shader System](shader.md).
+gfx keeps one program per pair of shaders and owns it; a material names
+the two shaders. See [Shader System](shader.md#runtime-objects-shadercode-program).
 
 ### Game decides
 
@@ -348,15 +347,14 @@ rejects the bind with VAO 0. Vertex inputs die with a lost context
 and are not auto-restored: loss itself frees their pool slots, so a handle
 held across a loss goes stale and `nt_gfx_vertex_input_valid` reports false.
 A reconstructed mesh's vertex input is made on first use after restore; renderer
-caches validate on lookup and self-heal. This is the rule for baked objects — pipelines, vertex
+caches validate on lookup and self-heal. This is the rule for baked objects — programs, pipelines, vertex
 inputs and render targets, all assembled from other handles and remade by their
 users (renderer caches self-heal on lookup; the restore recipe remakes render
 targets), so a context loss frees their pool slots outright. Primary resources (buffers, textures,
-shaders, programs) instead survive a loss as husks — pool slot alive,
-backend gone — because materials and game code hold them through the loss
-window: programs and textures already report readiness (a link is asynchronous
-anyway), and the restore recipe has their owners destroy the old handles
-explicitly. Destroying a stale program asserts; a stale shader, buffer or texture
+shaders) instead survive a loss as husks — pool slot alive,
+backend gone — because game code and resource names hold them through the loss
+window: textures already report readiness, and the restore recipe has their owners destroy the old handles
+explicitly. A stale shader, buffer or texture
 destroy logs an error and changes nothing. Applying a texture set containing a
 husk, binding a husk buffer, or writing into any husk asserts. Destroying handle 0 is a silent no-op
 for every primary type, so an owner whose create met a loss destroys without a check.
@@ -365,7 +363,7 @@ for every primary type, so an owner whose create met a loss destroys without a c
 and owns everything that follows from linking: sampler units and uniform block
 bindings. It holds no values: every value arrives in a uniform block bound to the
 pass, so a block outlives pipeline binds. A pipeline is fixed-function render
-state that *borrows* a program handle — it owns no vertex-input state, and
+state built on a program handle — it owns no vertex-input state, and
 pipeline and vertex-input binding are orthogonal: either may change without
 re-binding the other.
 The front-end drops equal binds and the GL backend drops repeated physical state
@@ -381,8 +379,8 @@ asserts before any bind is recorded; inactive names are ignored before their han
 are inspected. Context loss (also one a lazy sampler recreate meets) publishes no set and records
 no texture-unit bind, and a texture husk asserts. Material params are no program
 state: each material apply binds its own bytes
-([material, Params](material.md#params)). Destroying a program destroys its
-pipelines, and a context loss frees every pipeline slot.
+([material, Params](material.md#params)). Destroying a shader destroys its programs
+with their pipelines, and a context loss frees every program and pipeline slot.
 
 **Depth comparison.** `nt_pipeline_desc_t.depth_func` selects any of the eight
 comparisons: `NT_DEPTH_LESS` (zero/default), `LEQUAL`, `ALWAYS`, `GEQUAL`,
@@ -400,7 +398,7 @@ check: destroying a program and a context loss clear its pipelines' keys, so a
 live entry has a live program, and its state passed validation at creation.
 The live-program and blend asserts run only on a miss. A hit records one `CACHE`
 operation with no resource definition. gfx owns every
-pipeline: it dies with its program (`nt_gfx_destroy_program`), a context loss
+pipeline: it dies with its program (when a shader of the program is destroyed), a context loss
 or `nt_gfx_shutdown`, and there is no pipeline destroy. Budget
 `nt_gfx_desc_t.max_pipelines` for every distinct state made on live programs;
 state that animates goes through uniforms, not new pipelines.
@@ -429,8 +427,8 @@ The key is stored per pipeline slot and zeroed when the slot is freed; a free
 slot never matches because every key carries a nonzero program handle. The
 population is distinct material states, tens of values in a real game, so a
 linear scan of the slots stays cheaper than a hash map at that scale.
-Pipelines borrow programs the game owns, so a pipeline never extends a
-program's lifetime.
+A pipeline never extends its program's lifetime. Programs use the same rule: the key is the
+exact pair of shader handles, compared over the slots.
 
 A linear fold is not an identity: nested folds hand the handle and some state
 lane the same coefficient (`program.id*K + ... + cull*K`), so `(p, cull)` and
@@ -793,7 +791,7 @@ A shadow list drawn in several cascades packs once per cascade; to pack once,
 the game writes the instances itself and draws them through the core in each
 cascade. The sprite and text renderers record into frame storage at each emit
 or draw, inside a pass; the shape renderer copies each kind into frame storage at
-`flush`. Lifetime work (the resource step, `nt_program_ref_drop`,
+`flush`. Lifetime work (the resource step, `nt_material_step`,
 renderer restores, any destroy but of a readback buffer) runs before the first
 pass or after `nt_gfx_end_frame` (the frame rule); `nt_gfx_read_pixels` runs after
 `nt_gfx_end_frame`, before the swap.
@@ -1275,7 +1273,7 @@ event is 104 bytes, including padding; 16384 records per frame reserve 3.25 MiB,
 twice `capture_string_capacity`. Gfx
 records keep `operation`, `object_kind`, `result` and `arg_count` in one byte each.
 Other storage consists of fixed control state, counter snapshots and, for replay runs, a
-source pointer per shader slot and two per program slot, one allocation at init of a
+source pointer per shader slot, one allocation at init of a
 32-byte content entry per texture and buffer slot (Resource contents), and one of a
 196-byte vertex layout per vertex-input slot.
 All record bytes are initialized before publication. A recorded frame starts at
@@ -1329,8 +1327,7 @@ distinct entry; bytes that do not fit get no reference, and smaller later ones m
 Every DEFINITION of a live program (the snapshot's, its create's and the one of a finished
 link) references its vertex and fragment sources; a definition missing either carries
 `UNKNOWN`. Capture builds with `capture_capacity` keep each shader's source on the heap from
-`nt_gfx_make_shader`, shared by every program linked from it, so a program
-keeps the sources of stages destroyed after its link. The sources are `desc->source` as
+`nt_gfx_make_shader`; a program finds its sources through its stages. The sources are `desc->source` as
 passed, without the `#version` line the backend adds.
 
 Every recorded public operation produces exactly one OP record at the call,
@@ -1357,9 +1354,8 @@ frame's `end_frame`) delimit the records of that execution, a replay frame's str
 and frame storage uploads included, so a capture reads as call-order records, then
 the execution (stream-start contents, uploads, commands in order), then the work after
 `end_frame`.
-A stage destroyed while a pending link holds it records its `glDeleteShader` where
-that link resolves: among these link records, or inside the program's DESTROY operation; a lost
-context records none. A program's DEFINITION does not imply readiness: one recorded while it links carries
+A shader's DESTROY operation holds the DESTROY operations of its programs, and each of those the ones of its
+pipelines. A program's DEFINITION does not imply readiness: one recorded while it links carries
 no reflection. `DEFINITION` is reserved for resource and inherited state. Issued backend calls do not
 prove GL success or GPU completion. The view's `counters` are zero (sequence 0)
 while a frame records and become the finalized frame's at the begin_frame that closes it.
@@ -1433,7 +1429,7 @@ Every other record has no data fields. A husk's definition carries `slot` or
 `gl_name` 0. A shader definition carries result `UNKNOWN`: the
 frontend retains no shader stage, so that field is absent,
 not zero. A program definition carries `UNKNOWN` unless it references both stage
-sources: in a trace frame, when the payload ran out, and for a husk. A vertex-input
+sources: in a trace frame and when the payload ran out. A vertex-input
 definition carries `UNKNOWN` only in a trace frame's initial snapshot. At creation the layout is known in both modes.
 `DEFINITION/ATTRIBUTE` records for its per-vertex attributes (divisor 0, naming the vertex
 buffer handle) follow the definition at its create, in either frame, and in a replay
@@ -1448,8 +1444,8 @@ backend's vertex-input definition holds the instance binding its pointers hold
 that finds its buffer already bound to `GL_ARRAY_BUFFER` records a `SKIP` of
 `glBindBuffer`. Both bind forms are `NT_GFX_OP_VERTEX_INPUT`; the instanced one
 names its instance buffer, layout and offset. Restore defines no resource.
-Primary resources survive a loss as husks and get no fresh definition; pipelines,
-vertex inputs and render targets that the first detection frees get no DESTROY
+Primary resources survive a loss as husks and get no fresh definition; programs,
+pipelines, vertex inputs and render targets that the first detection frees get no DESTROY
 record. Samplers are re-defined when lazily recreated. Definitions remain
 meaningful after resource destruction or slot reuse.
 

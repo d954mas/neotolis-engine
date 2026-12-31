@@ -55,8 +55,8 @@ API in `engine/material_comp/nt_material_comp.h`. There is no
 `MaterialComponent` struct — just one handle per entity. The `nt_material`
 module behind the handle is described in [Material System](material.md).
 
-The handle survives a GPU context restore: recovery destroys and relinks
-programs, not materials, so a component never needs re-binding.
+The handle survives a GPU context restore: the material keeps its handle and takes a new
+program, so a component never needs re-binding.
 
 ## Sprite component
 
@@ -116,6 +116,7 @@ source size; the transform's scale scales its corner bands too, and
 nt_sprite_comp_init(&(nt_sprite_comp_desc_t){.capacity = 4096});
 /* per-frame: */
 nt_resource_step();
+nt_material_step();
 nt_sprite_comp_sync_resources(); /* explicit, after publication */
 /* on shutdown: */
 nt_sprite_comp_shutdown();

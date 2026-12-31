@@ -391,9 +391,8 @@ static void j_asset(nt_introspect_sink *s, uint8_t asset_type, uint32_t handle) 
     cJSON *o = json_top((obs_json_sink *)s);
     devapi_add_number(o, "handle", (double)handle);
     for (nt_resource_t res = {1}; handle != 0 && res.id <= nt_resource_name_count(); res.id++) {
-        const nt_resource_name_info_t info = nt_resource_name_info(res);
-        if (nt_resource_get_asset_type(res) == asset_type && info.runtime_handle == handle) {
-            add_hash(o, "resource", info.name);
+        if (nt_resource_get_asset_type(res) == asset_type && nt_resource_get(res) == handle) {
+            add_hash(o, "resource", nt_resource_name_info(res).name);
             return;
         }
     }
@@ -639,7 +638,7 @@ static bool cmd_resource_list(const cJSON *params, cJSON *result, nt_devapi_erro
         add_hash(o, "resource", info.name);
         devapi_add_string(o, "type", k_asset_types[nt_resource_get_asset_type(res)]);
         devapi_add_string(o, "state", k_asset_states[nt_resource_get_state(res)]);
-        devapi_add_number(o, "handle", (double)info.runtime_handle);
+        devapi_add_number(o, "handle", (double)nt_resource_get(res));
         add_source(o, "current", info.current);
         add_source(o, "pending", info.pending);
     }

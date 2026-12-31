@@ -14,6 +14,7 @@
 #include "skeletal/nt_skeletal_gpu.h"
 #include "test_helpers/nt_gfx_test_desc.h"
 #include "test_helpers/nt_skin_native_fixture.h"
+#include "test_helpers/nt_test_shaders.h"
 #include "transform_comp/nt_transform_comp.h"
 #include "window/nt_window.h"
 
@@ -76,10 +77,10 @@ static nt_shader_t s_ref_vs;
 static nt_shader_t s_fs;
 static nt_shader_t s_surf_fs;
 static nt_shader_t s_surf_ref_fs;
-static nt_program_t s_skin_program;
-static nt_program_t s_ref_program;
-static nt_program_t s_surf_skin_program;
-static nt_program_t s_surf_ref_program;
+static nt_test_shaders_t s_skin;
+static nt_test_shaders_t s_ref;
+static nt_test_shaders_t s_surf_skin;
+static nt_test_shaders_t s_surf_ref;
 static nt_texture_t s_surf_tex;
 static nt_instance_layout_t s_skin_layout;
 static nt_skeletal_bank_t s_bank;
@@ -257,13 +258,13 @@ void setUp(void) {
     s_skin_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = skin_source, .label = "bank_skin_vs"});
     s_ref_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = ref_source, .label = "bank_ref_vs"});
     s_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = frag_source, .label = "bank_fs"});
-    s_skin_program = nt_gfx_make_program(s_skin_vs, s_fs, NULL);
-    s_ref_program = nt_gfx_make_program(s_ref_vs, s_fs, NULL);
+    s_skin = nt_test_shaders(s_skin_vs, s_fs);
+    s_ref = nt_test_shaders(s_ref_vs, s_fs);
     free(skin_source);
     free(ref_source);
     free(frag_source);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0U, s_skin_program.id);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0U, s_ref_program.id);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0U, s_skin.program.id);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0U, s_ref.program.id);
 
     s_target = nt_gfx_make_render_target(&(nt_render_target_desc_t){
         .color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = RT_W, .height = RT_H, .format = NT_TEXTURE_FORMAT_RGBA8}),
@@ -295,14 +296,6 @@ void tearDown(void) {
     if (s_target.id != 0U) {
         nt_gfx_destroy_render_target(s_target);
     }
-    if (s_surf_ref_program.id != 0U) {
-        nt_gfx_destroy_program(s_surf_ref_program);
-    }
-    if (s_surf_skin_program.id != 0U) {
-        nt_gfx_destroy_program(s_surf_skin_program);
-    }
-    nt_gfx_destroy_program(s_ref_program);
-    nt_gfx_destroy_program(s_skin_program);
     if (s_surf_ref_fs.id != 0U) {
         nt_gfx_destroy_shader(s_surf_ref_fs);
     }
@@ -314,10 +307,10 @@ void tearDown(void) {
     nt_gfx_destroy_shader(s_skin_vs);
     s_surf_tex = (nt_texture_t){0};
     s_target = (nt_render_target_t){0};
-    s_surf_ref_program = (nt_program_t){0};
-    s_surf_skin_program = (nt_program_t){0};
-    s_ref_program = (nt_program_t){0};
-    s_skin_program = (nt_program_t){0};
+    s_surf_ref = (nt_test_shaders_t){0};
+    s_surf_skin = (nt_test_shaders_t){0};
+    s_ref = (nt_test_shaders_t){0};
+    s_skin = (nt_test_shaders_t){0};
     s_surf_ref_fs = (nt_shader_t){0};
     s_surf_fs = (nt_shader_t){0};
     s_fs = (nt_shader_t){0};
@@ -392,8 +385,8 @@ static void verify_bank_format_on_gpu(nt_texture_format_t format) {
     nt_material_t ref_mats[3];
     for (uint32_t mode = 0U; mode < 3U; ++mode) {
         const float params[4] = {(float)mode, 0.0F, 0.0F, 0.0F};
-        skin_mats[mode] = nt_material_create(&(nt_material_create_desc_t){.program = s_skin_program, .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
-        ref_mats[mode] = nt_material_create(&(nt_material_create_desc_t){.program = s_ref_program, .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
+        skin_mats[mode] = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
+        ref_mats[mode] = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
     }
 
     /* 1. Row-crossing midpoint (t = 0.5 s -> frame 1 at row 0, frame 2 at row 1, alpha = 0.5) across position, normal, tangent. */
@@ -525,10 +518,10 @@ static void test_bank_native_aba_split_and_sampler_reapply(void) {
                                           "}\n";
     s_surf_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = k_surf_frag, .label = "bank_surf_fs"});
     s_surf_ref_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = k_surf_ref_frag, .label = "bank_surf_ref_fs"});
-    s_surf_skin_program = nt_gfx_make_program(s_skin_vs, s_surf_fs, NULL);
-    s_surf_ref_program = nt_gfx_make_program(s_ref_vs, s_surf_ref_fs, NULL);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0U, s_surf_skin_program.id);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0U, s_surf_ref_program.id);
+    s_surf_skin = nt_test_shaders(s_skin_vs, s_surf_fs);
+    s_surf_ref = nt_test_shaders(s_ref_vs, s_surf_ref_fs);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0U, s_surf_skin.program.id);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0U, s_surf_ref.program.id);
 
     static const uint8_t k_surf_rgba[4] = {180U, 120U, 220U, 255U};
     s_surf_tex = nt_gfx_make_texture(&(nt_texture_desc_t){
@@ -544,6 +537,7 @@ static void test_bank_native_aba_split_and_sampler_reapply(void) {
     const nt_resource_t surf_res = nt_resource_declare(surf_id, NT_ASSET_TEXTURE);
     nt_resource_bind(surf_res, s_surf_tex.id);
     nt_resource_step();
+    nt_material_step();
 
     const nt_skeletal_skeleton_t skel = make_test_skel();
     const nt_skin_binding_t bind = make_test_bind();
@@ -558,13 +552,13 @@ static void test_bank_native_aba_split_and_sampler_reapply(void) {
 
     const nt_mesh_t skinned_mesh = nt_skin_native_make_mesh(k_bar);
     const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){
-        .program = s_surf_skin_program,
+        NT_TEST_SHADERS(s_surf_skin),
         .textures = {{.name = "u_surface", .resource = surf_res}},
         .texture_count = 1U,
         .cull_mode = NT_CULL_NONE,
     });
     const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){
-        .program = s_surf_ref_program,
+        NT_TEST_SHADERS(s_surf_ref),
         .cull_mode = NT_CULL_NONE,
     });
 
@@ -620,8 +614,8 @@ static void test_bank_native_single_bank_batching(void) {
 
     const nt_mesh_t skinned_mesh = nt_skin_native_make_mesh(k_bar);
     const float params[4] = {0.0F, 0.0F, 0.0F, 0.0F};
-    const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){.program = s_skin_program, .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
-    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){.program = s_ref_program, .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
+    const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
+    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
 
     /* Reverse clock advancing backwards from 0.1 s wraps into [0, duration) cleanly. */
     const double rev_time = nt_skeletal_advance_span(0.1, c_dyn.duration, -0.25, true).cur;
@@ -681,8 +675,8 @@ static void test_bank_native_hard_switch_cpu_baked(void) {
 
     const nt_mesh_t skinned_mesh = nt_skin_native_make_mesh(k_bar);
     const float params[4] = {0.0F, 0.0F, 0.0F, 0.0F};
-    const nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){.program = s_skin_program, .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
-    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){.program = s_ref_program, .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
+    const nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
+    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
 
     /* 1. Grid time (t = 2/3 s, alpha == 0): CPU and Baked render identical pixels on the same mesh/material. */
     const double t_grid = 2.0 / 3.0;
@@ -748,8 +742,8 @@ static void test_bank_native_nearest_lod_and_baked_crossfade(void) {
 
     const nt_mesh_t skinned_mesh = nt_skin_native_make_mesh(k_bar);
     const float params[4] = {0.0F, 0.0F, 0.0F, 0.0F};
-    const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){.program = s_skin_program, .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
-    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){.program = s_ref_program, .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
+    const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
+    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
 
     /* Instance 0: nearest-LOD snapped from t=0.55 (frame 1->2, alpha=0.65 >= 0.5 -> snaps to frame 2, alpha=0). */
     nt_deformation_binding_t b_near = nt_skeletal_bank_lookup(&s_bank, 0U, 0.55);

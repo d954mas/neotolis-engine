@@ -18,6 +18,7 @@
 #include "test_helpers/nt_gfx_fake.h"
 #include "test_helpers/nt_gfx_test_frame.h"
 #include "test_helpers/nt_test_font_blob.h"
+#include "test_helpers/nt_test_shaders.h"
 #include "unity.h"
 /* clang-format on */
 
@@ -154,14 +155,15 @@ static void test_draw_records_a_text_draw(void) {
     nt_font_init(&(nt_font_desc_t){.max_fonts = 2});
     nt_debug_overlay_init();
 
-    const nt_program_t program = nt_gfx_fake_make_program((const char *const[]){"u_curve_texture"}, 1);
-    nt_test_gfx_link_wait(program, 0, 0);
-    const nt_material_t material = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", .program = program, .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
+    const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_curve_texture"}, 1);
+    nt_test_gfx_link_wait(shaders.program, 0, 0);
+    const nt_material_t material = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shaders), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
     uint32_t blob_size = 0;
     uint8_t *blob = nt_test_font_blob('F', 'F', &blob_size); /* the HUD starts with "FPS:" */
     const nt_font_t font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 16});
     nt_font_fill(font, blob, blob_size);
     nt_resource_step();
+    nt_material_step();
     nt_font_step();
 
     static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -171,7 +173,7 @@ static void test_draw_records_a_text_draw(void) {
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(program.id, nt_gfx_fake_draw_trace_at(0).program.id);
+    TEST_ASSERT_EQUAL_UINT32(shaders.program.id, nt_gfx_fake_draw_trace_at(0).program.id);
 
     nt_debug_overlay_shutdown();
     nt_font_destroy(font);

@@ -116,7 +116,7 @@ static void test_nothing_is_recorded_while_both_programs_link(void) {
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_draw_trace_count());
 }
 
-/* A loss turns every handle into a husk: the draws return before touching the source, and a restore on the
+/* A loss frees the programs and leaves the source a husk: the draws return before touching the source, and a restore on the
  * still-lost context makes nothing. The restore after the context returns rebuilds. */
 static void test_a_lost_context_draws_nothing_and_the_next_restore_rebuilds(void) {
     nt_texture_t source = make_source(NT_TEXTURE_FORMAT_RGBA8);

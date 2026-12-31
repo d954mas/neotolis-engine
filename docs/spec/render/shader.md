@@ -20,8 +20,8 @@ backstop.
 
 A program's linked executable and identity are immutable after
 `nt_gfx_make_program`, and so are its sampler units and block bindings.
-Recovery requires the owner to destroy the old program and link a new handle;
-a program whose readiness was lost never becomes ready again.
+A context loss frees every program: the shaders are made again and
+`nt_gfx_make_program` links a new one.
 
 Linking is asynchronous. `nt_gfx_make_program` starts the link and returns a
 valid handle without reading its status: browsers link on a worker thread, and
@@ -40,35 +40,22 @@ so a program never becomes ready inside a frame. Until then
 binding a pipeline on it asserts, and renderers and games skip draws that
 need it.
 
-The program has a single owner — whoever called `nt_gfx_make_program` — and the
-engine never dedupes: two calls with the same pair give two programs. A game
-that wants one program behind many materials links it once and passes the same
-handle to each, via `nt_material_set_program`. Materials, pipelines and pipeline
-caches all borrow the handle and never destroy it.
+gfx owns the programs and keeps one per pair of shaders: `nt_gfx_make_program` with a
+pair it already linked returns the same handle (a `CACHE` result), whoever asks, and the
+first label stays. The identity is the exact pair of handles. Materials, modules and games may all
+ask for a pair; nobody destroys a program. It lives until one of its shaders is destroyed, a
+context loss, or `nt_gfx_shutdown`: `nt_gfx_destroy_shader` first destroys every program linked or
+linking from the shader, with its pipelines. So whoever makes a shader keeps it as
+long as anything draws with it, and `max_programs` budgets the pairs of live shaders in use.
+A shader is destroyed only outside a drawn frame (the frame rule in
+[render architecture](architecture.md#draw-phase-command-stream)).
 
-A program linked from pack-loaded stages needs a per-frame gate, because the
-stages arrive asynchronously and nothing can link before both resolve.
-`nt_program_ref_t` (`material/nt_program_ref.h`) is that gate: the game gives it
-the two resource handles and an optional label once, calls `nt_program_ref_update` every frame, and
-assigns on the frame it returns true. It stores the resource handles rather than
-the compiled stages or the source text, because only the handles survive a
-context loss -- `nt_program_ref_drop` clears the program and the same gate links
-again once the stages re-activate. A shader embedded as a source string needs
-none of this: compile and link at init, with nothing to wait for.
-
-Assigning another stage does not reach a material's program. A material stores a linked
-`nt_program_t`, not the `NT_ASSET_SHADER_CODE` stages behind it, so a new stage under the
-same name changes only what `nt_resource_get`
-returns: nothing relinks, and no material changes. A game that wants the new
-stage links a second program and assigns it with `nt_material_set_program` --
-a supported flat replace, and the only runtime shader replacement there is.
-Pipeline identity includes the program handle. Destroying the old program
-(outside a drawn frame, the frame rule) frees its pipelines. Sprite and text draws record with the pipeline resolved at
-`set_material`; mesh draws with the pipeline resolved at their call. A program
-is destroyed only outside a drawn frame (the frame rule in
-[render architecture](architecture.md#draw-phase-command-stream)). Numeric material params
-stay mutable: a write reaches the draws applied after it
-([material, Params](material.md#params)).
+A game normally names two shaders in a [material](material.md#shaders-and-program) and never sees the program.
+A module that draws without a material makes its shaders from embedded strings
+at init, keeps their handles and asks for the program at once; after a restore it destroys
+the dead shaders and makes them again. A game that draws pack shaders without a material asks every frame in
+which `nt_resource_get_state` of both names is `NT_ASSET_STATE_READY`: it gets the same program until a shader is replaced
+or a loss freed it. A name that only shows a shader may still show the old one of a pair being replaced.
 
 Uniform block bindings are program state, not material state: a program is
 shared by many materials, so a material-declared binding would be
@@ -107,8 +94,8 @@ numbers. A name absent after driver optimization is inactive and ignored before
 its texture or sampler handle is inspected.
 
 A reflection query that reports nothing fails the finish rather than caching
-half a sampler unit table: on a lost context the program stays unready and its
-owner links a new one after the restore; on a live context it is handled like a
+half a sampler unit table: on a lost context the program stays unready and a new one
+is linked after the restore; on a live context it is handled like a
 failed link. Nothing catches an exception thrown out of reflection: on the web
 the Emscripten GL layer dereferences a null result in two of its own reflection
 helpers. Reflection follows only a successful link status, so the throw needs a
@@ -119,18 +106,13 @@ A link failure is a developer error and traps (`NT_ASSERT`). The
 `nt_gfx_begin_frame` that finishes the link logs the program log
 and the logs of its stages; native traps there, the web after the wait for a
 [late loss report](architecture.md#frame-observation), and nothing draws meanwhile. Stage creation never reads
-its compile status, so compile errors surface there too. A pending link holds
-the GPU objects of both stages until it resolves: destroying a stage handle
-meanwhile frees the handle at once, and the last pending link that holds the
-stage deletes its GPU object when that link finishes or its program is
-destroyed (a context loss discards it instead). The diagnostics therefore never
-depend on how long the owner keeps its stage handles; on the web this matters
-because Emscripten forgets a deleted stage's name at once. A link the browser fails because the context
+its compile status, so compile errors surface there too. A stage destroyed before
+that takes the program with it, so a failed link always finds both stages. A link the browser fails because the context
 was lost latches the loss instead and leaves the program unready.
 `nt_gfx_make_program` returns an invalid handle on
 a lost context, including a loss the browser reports before its lost event
 arrives (the failed call latches it) and pending engine recovery after the browser has restored it, and for a live stage handle whose GPU object an earlier loss discarded --
-that stage is permanently unready, so the owner recreates it and links again.
+that stage is permanently unready, so whoever made it makes it again.
 A stale stage handle is a developer error and still traps. Because the builder validates each stage
 separately and never links a pair, the trap is also where mismatched varyings
 and device limits surface — offline linking arrives with `ShaderAsset`.
@@ -143,7 +125,7 @@ returned: the uniform or block, `max_len`, or `gl_error` for a failed link or an
 empty query. The link record follows the driver logs, so a journal that
 keeps its tail keeps the identity. Context loss keeps its recoverable outcome:
 a loss reported within the wait recovers. A shader whose diagnostics kill the GPU process every time therefore
-loses the context again on each relink its owner makes after a restore; it never traps.
+loses the context again on each link made after a restore; it never traps.
 
 Just before that line, a link failure logs
 `program link stages: vs_compile=<v> fs_compile=<f>`: `1` means the stage

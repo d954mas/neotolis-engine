@@ -20,7 +20,6 @@
 #endif
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "material/nt_program_ref.h"
 #include "math/nt_math.h"
 #include "memory/nt_mem_scratch.h"
 #include "nt_mesh_format.h" /* in-code mesh blob for the instanced VAO probe */
@@ -112,18 +111,6 @@ static nt_resource_t s_hdr_handle;
 #endif
 
 static nt_material_t s_sprite_material, s_text_material;
-static nt_program_ref_t s_sprite_program, s_text_program;
-
-/* Links each pair once both its stages are ready. The programs are ours:
- * materials only borrow the handles, and context loss forces a relink. */
-static void link_programs(void) {
-    if (nt_program_ref_update(&s_sprite_program)) {
-        nt_material_set_program(s_sprite_material, s_sprite_program.program);
-    }
-    if (nt_program_ref_update(&s_text_program)) {
-        nt_material_set_program(s_text_material, s_text_program.program);
-    }
-}
 static nt_font_t s_font;
 static nt_font_t s_rich_font[4]; /* R/B/I/BI faces for the rich block */
 
@@ -215,7 +202,6 @@ static bool probe_programs_create(void) {
 static void probe_programs_destroy(void) {
     for (int i = 0; i < PROBE_COUNT; i++) {
         probe_program_t *p = &s_probe_programs[i];
-        nt_gfx_destroy_program(p->program);
         nt_gfx_destroy_shader(p->fs);
         nt_gfx_destroy_shader(p->vs);
         p->program = NT_PROGRAM_INVALID;
@@ -284,7 +270,6 @@ static void mesh_probe_destroy(void) {
         s_mesh_handle = 0;
     }
     s_mesh_pipeline = (nt_pipeline_t){0};
-    nt_gfx_destroy_program(s_mesh_program);
     s_mesh_program = NT_PROGRAM_INVALID;
     nt_gfx_destroy_shader(s_mesh_fs);
     nt_gfx_destroy_shader(s_mesh_vs);
@@ -380,9 +365,9 @@ static bool probe_programs_ready(void) {
 }
 
 /* The game programs and the probe programs linked -- false from the loss until a begin_frame
- * finishes every relink. */
+ * finishes every new link. */
 EMSCRIPTEN_KEEPALIVE int nt_test_programs_ready(void) {
-    return (nt_gfx_program_ready(s_sprite_program.program) && nt_gfx_program_ready(s_text_program.program) && nt_gfx_program_ready(s_mesh_program) && probe_programs_ready()) ? 1 : 0;
+    return (nt_material_ready(s_sprite_material) && nt_material_ready(s_text_material) && nt_gfx_program_ready(s_mesh_program) && probe_programs_ready()) ? 1 : 0;
 }
 EMSCRIPTEN_KEEPALIVE int nt_test_float_texture_linear(void) { return nt_gfx_gpu_caps()->has_float_texture_linear ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int nt_test_diagnostics_config(int field) {
@@ -442,7 +427,8 @@ EMSCRIPTEN_KEEPALIVE int nt_test_float_probe(int use_texture) {
     return read ? (int)((uint32_t)pixel[0] | ((uint32_t)pixel[1] << 8U) | ((uint32_t)pixel[2] << 16U)) : -3;
 }
 /* context_loss.spec.ts calls steps 1-3 right after a synchronous loseContext(): the browser already
- * reports the loss while its lost event is still queued. Step 0 compiles the stages beforehand. */
+ * reports the loss while its lost event is still queued. Step 0 compiles the stages beforehand;
+ * step 4 destroys them. */
 static nt_shader_t s_nt_window_stages[2];
 EMSCRIPTEN_KEEPALIVE uint32_t nt_test_loss_window(int step) {
     const char *vs_source = "void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }";
@@ -452,14 +438,14 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_loss_window(int step) {
         s_nt_window_stages[0] = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source});
         s_nt_window_stages[1] = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_source});
         return (s_nt_window_stages[0].id != 0 && s_nt_window_stages[1].id != 0) ? 1U : 0U;
-    case 1: {
-        nt_program_t program = nt_gfx_make_program(s_nt_window_stages[0], s_nt_window_stages[1], "browser/loss-window");
-        nt_gfx_destroy_shader(s_nt_window_stages[0]);
-        nt_gfx_destroy_shader(s_nt_window_stages[1]);
-        return program.id;
-    }
+    case 1:
+        return nt_gfx_make_program(s_nt_window_stages[0], s_nt_window_stages[1], "browser/loss-window").id;
     case 2:
         return nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source}).id;
+    case 4:
+        nt_gfx_destroy_shader(s_nt_window_stages[0]);
+        nt_gfx_destroy_shader(s_nt_window_stages[1]);
+        return 1U;
     default: {
         const uint8_t pixels[16] = {255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255};
         return nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = pixels}).id;
@@ -1436,9 +1422,6 @@ static void frame(void) {
 #endif
         /* One-shot per restored event; the GPU recreation below may retry. */
         nt_resource_restore_gpu();
-        /* Materials keep their handles and draw again once their programs relink. */
-        nt_program_ref_drop(&s_sprite_program);
-        nt_program_ref_drop(&s_text_program);
         /* Font sources survive restore; nt_font_step rebuilds their textures. */
         s_gpu_restore_pending = true;
     }
@@ -1462,7 +1445,7 @@ static void frame(void) {
         s_basis_assigned = true;
     }
     nt_resource_step();
-    link_programs();
+    nt_material_step();
 
     s_state.time += g_nt_app.dt;
 
@@ -1489,11 +1472,9 @@ static void frame(void) {
 
     nt_font_step();
 
-    const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
-    const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     /* A pending restore means renderer buffers may be missing; submitting
      * sprites then asserts by contract, so rendering waits it out. */
-    const bool can_render = has_fb && !s_gpu_restore_pending && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    const bool can_render = has_fb && !s_gpu_restore_pending && nt_material_ready(s_sprite_material) && nt_material_ready(s_text_material);
 
     if (can_render) {
         nt_ui_begin(s_ctx, &(nt_ui_frame_desc_t){.mapping = ui_mapping, .dt = g_nt_app.dt, .pointers = &g_nt_input.pointers[g_nt_input.primary], .pointer_count = 1, .px_per_dp = g_nt_window.dpr});
@@ -1642,7 +1623,7 @@ int main(int argc, char *argv[]) {
     nt_input_init();
 
     nt_gfx_desc_t gfx_desc = nt_gfx_desc_defaults();
-    gfx_desc.max_shaders = 48;
+    gfx_desc.max_shaders = 64;
     gfx_desc.max_programs = 24;
     gfx_desc.max_pipelines = 24;
     gfx_desc.capture_capacity = 16384;
@@ -1685,12 +1666,6 @@ int main(int argc, char *argv[]) {
     /* Basis fixture pack, produced per admission set by build_fixture_pack.c. */
     s_basis_pack_id = nt_example_open_pack("assets/basis_fixture.ntpack");
 
-    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
-    s_sprite_program.label = "browser/sprite";
-    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
-    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
-    s_text_program.label = "browser/text";
-    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas_handle = nt_resource_declare(ASSET_ATLAS_UI_SHOWCASE_ATLAS, NT_ASSET_ATLAS);
     s_atlas_white = nt_atlas_ref(s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
     nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_SHOWCASE_ATLAS__WHITE.value);
@@ -1712,6 +1687,8 @@ int main(int argc, char *argv[]) {
 #endif
 
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
         .blend = nt_blend_alpha_premultiplied(),
         .depth_test = false,
         .depth_write = false,
@@ -1719,6 +1696,8 @@ int main(int argc, char *argv[]) {
         .label = "browser_smoke_sprite",
     });
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
         .blend = nt_blend_alpha_premultiplied(),
         .depth_test = false,
         .depth_write = false,
@@ -1800,8 +1779,6 @@ int main(int argc, char *argv[]) {
     nt_font_shutdown();
     nt_material_destroy(s_sprite_material);
     nt_material_destroy(s_text_material);
-    nt_program_ref_drop(&s_sprite_program);
-    nt_program_ref_drop(&s_text_program);
     nt_material_shutdown();
     nt_resource_shutdown();
     nt_atlas_shutdown();

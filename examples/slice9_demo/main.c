@@ -19,7 +19,6 @@
 #include "input/nt_input.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "material/nt_program_ref.h"
 #include "metrics/nt_metrics.h"
 #include "render/nt_render_defs.h"
 #include "renderers/nt_sprite_renderer.h"
@@ -107,19 +106,7 @@ static nt_resource_t s_atlas_handle;
 
 static nt_material_t s_sprite_material;
 static nt_material_t s_text_material;
-static nt_program_ref_t s_sprite_program;
-static nt_program_ref_t s_text_program;
 
-/* Links each pair once both its stages are ready. The programs are ours:
- * materials only borrow the handles, and context loss forces a relink. */
-static void link_programs(void) {
-    if (nt_program_ref_update(&s_sprite_program)) {
-        nt_material_set_program(s_sprite_material, s_sprite_program.program);
-    }
-    if (nt_program_ref_update(&s_text_program)) {
-        nt_material_set_program(s_text_material, s_text_program.program);
-    }
-}
 static nt_font_t s_font;
 
 /* Art refs filled upfront (init_atlas_refs); they resolve by name at emit. */
@@ -321,9 +308,6 @@ static void frame(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
         nt_resource_restore_gpu();
-        /* Materials keep their handles and draw again once their programs relink. */
-        nt_program_ref_drop(&s_sprite_program);
-        nt_program_ref_drop(&s_text_program);
         /* The font keeps its CPU data; nt_font_step rebuilds its GPU textures. */
     }
     if (!nt_example_frames_on()) {
@@ -340,7 +324,7 @@ static void frame(void) {
     nt_http_update();
     take_pack();
     nt_resource_step();
-    link_programs();
+    nt_material_step();
 
     // #region input handling
     if (nt_input_key_is_pressed(NT_KEY_S)) {
@@ -405,9 +389,7 @@ static void frame(void) {
 
     nt_font_step();
 
-    const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
-    const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
-    const bool can_render = has_fb && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    const bool can_render = has_fb && nt_material_ready(s_sprite_material) && nt_material_ready(s_text_material);
 
     if (can_render) {
         /* Pass the RAW device pointer; the ctx converts it via the scale-derived viewport. */
@@ -556,12 +538,6 @@ int main(int argc, char *argv[]) {
 
     s_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("slice9_demo", "slice9_demo.ntpack"));
 
-    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
-    s_sprite_program.label = "slice9_demo/sprite";
-    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
-    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
-    s_text_program.label = "slice9_demo/text";
-    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas_handle = nt_resource_declare(ASSET_ATLAS_SLICE9_DEMO_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_SLICE9_DEMO_ATLAS__WHITE.value);
 
@@ -573,6 +549,8 @@ int main(int argc, char *argv[]) {
         .depth_test = false,
         .depth_write = false,
         .cull_mode = NT_CULL_NONE,
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
         .label = "slice9_demo_sprite",
     });
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
@@ -580,6 +558,8 @@ int main(int argc, char *argv[]) {
         .depth_test = false,
         .depth_write = false,
         .cull_mode = NT_CULL_NONE,
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
         .label = "slice9_demo_text",
     });
 
@@ -612,8 +592,6 @@ int main(int argc, char *argv[]) {
     nt_font_shutdown();
     nt_material_destroy(s_sprite_material);
     nt_material_destroy(s_text_material);
-    nt_program_ref_drop(&s_sprite_program);
-    nt_program_ref_drop(&s_text_program);
     nt_material_shutdown();
     nt_debug_overlay_shutdown();
     nt_resource_shutdown();

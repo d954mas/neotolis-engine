@@ -19,6 +19,7 @@
 #include "log/nt_log.h"
 #include "renderers/nt_mesh_renderer.h"
 #include "resource/nt_resource.h"
+#include "test_helpers/nt_test_shaders.h"
 #include "transform_comp/nt_transform_comp.h"
 #include "nt_mesh_format.h"
 #include "nt_pack_format.h"
@@ -104,17 +105,14 @@ static nt_resource_t make_surface_resource(void) {
     nt_resource_t resource = nt_resource_declare(resource_id, NT_ASSET_TEXTURE);
     nt_resource_bind(resource, texture.id);
     nt_resource_step();
+    nt_material_step();
     return resource;
 }
 
 /* u_skin_matrices is a draw texture: materials declare only their own textures. */
-static nt_material_t make_material_ex(nt_program_t program, nt_resource_t surface) {
+static nt_material_t make_material_ex(nt_test_shaders_t program, nt_resource_t surface) {
     nt_material_create_desc_t desc = {
-        .program = program,
-        .depth_test = true,
-        .depth_write = true,
-        .cull_mode = NT_CULL_BACK,
-        .label = "skin_test_material",
+        NT_TEST_SHADERS(program), .depth_test = true, .depth_write = true, .cull_mode = NT_CULL_BACK, .label = "skin_test_material",
     };
     if (surface.id != 0) {
         desc.textures[0] = (nt_material_texture_desc_t){.name = "u_surface", .resource = surface};
@@ -123,7 +121,7 @@ static nt_material_t make_material_ex(nt_program_t program, nt_resource_t surfac
     return nt_material_create(&desc);
 }
 
-static nt_material_t make_material(nt_program_t program) { return make_material_ex(program, NT_RESOURCE_INVALID); }
+static nt_material_t make_material(nt_test_shaders_t program) { return make_material_ex(program, NT_RESOURCE_INVALID); }
 
 static uint32_t s_draw_mark; /* fake draw trace length when the last draw began */
 
@@ -202,7 +200,7 @@ void tearDown(void) {
 void test_one_skinned_draw_binds_its_deformation_texture(void) {
     nt_mesh_t mesh = make_mesh();
     nt_texture_t texture = make_deformation_texture();
-    nt_program_t program = nt_gfx_fake_make_program((const char *const[]){"u_skin_matrices"}, 1);
+    const nt_test_shaders_t program = nt_test_fake_shaders((const char *const[]){"u_skin_matrices"}, 1);
     nt_material_t material = make_material(program);
 
     core_draw_frame(mesh, material, texture);
@@ -221,7 +219,7 @@ void test_a_b_a_textures_reapply_complete_set(void) {
     nt_texture_t texture_b = make_deformation_texture();
     nt_resource_t surface = make_surface_resource();
     const char *samplers[] = {"u_surface", "u_skin_matrices"};
-    nt_material_t material = make_material_ex(nt_gfx_fake_make_program(samplers, 2), surface);
+    nt_material_t material = make_material_ex(nt_test_fake_shaders(samplers, 2), surface);
 
     nt_gfx_fake_reset();
     nt_test_frame_next();
@@ -248,7 +246,7 @@ void test_a_b_a_textures_reapply_complete_set(void) {
 void test_separate_frames_replay_supplied_texture_set(void) {
     nt_mesh_t mesh = make_mesh();
     nt_texture_t texture = make_deformation_texture();
-    nt_material_t material = make_material(nt_gfx_fake_make_program((const char *const[]){"u_skin_matrices"}, 1));
+    nt_material_t material = make_material(nt_test_fake_shaders((const char *const[]){"u_skin_matrices"}, 1));
 
     core_draw_frame(mesh, material, texture);
     nt_gfx_fake_reset();
@@ -263,7 +261,7 @@ void test_material_transition_reapplies_complete_surface_and_skin_set(void) {
     nt_texture_t texture = make_deformation_texture();
     nt_resource_t surface = make_surface_resource();
     const char *samplers[] = {"u_surface", "u_skin_matrices"};
-    nt_program_t program = nt_gfx_fake_make_program(samplers, 2);
+    const nt_test_shaders_t program = nt_test_fake_shaders(samplers, 2);
     nt_material_t material_a = make_material_ex(program, surface);
     nt_material_t material_b = make_material_ex(program, surface);
 
@@ -284,7 +282,7 @@ void test_indexed_and_nonindexed_meshes_use_matching_draw_paths(void) {
     nt_mesh_t indexed = make_indexed_mesh();
     nt_mesh_t nonindexed = make_mesh();
     nt_texture_t texture = make_deformation_texture();
-    nt_material_t material = make_material(nt_gfx_fake_make_program((const char *const[]){"u_skin_matrices"}, 1));
+    nt_material_t material = make_material(nt_test_fake_shaders((const char *const[]){"u_skin_matrices"}, 1));
 
     nt_test_frame_next();
     s_draw_mark = nt_gfx_fake_draw_trace_count();
@@ -300,7 +298,7 @@ void test_indexed_and_nonindexed_meshes_use_matching_draw_paths(void) {
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
 void test_zero_and_destroyed_deformation_texture_assert(void) {
     nt_mesh_t mesh = make_mesh();
-    nt_material_t material = make_material(nt_gfx_fake_make_program((const char *const[]){"u_skin_matrices"}, 1));
+    nt_material_t material = make_material(nt_test_fake_shaders((const char *const[]){"u_skin_matrices"}, 1));
     nt_texture_t destroyed = make_deformation_texture();
     begin_storage_frame();
     nt_gfx_destroy_texture(destroyed);
@@ -316,7 +314,7 @@ void test_zero_and_destroyed_deformation_texture_assert(void) {
 /* A hand-built mesh may place a stream anywhere below 16; one on the instance color slot asserts at the bind. */
 void test_skinned_mesh_stream_cannot_overlap_the_color_location(void) {
     nt_texture_t texture = make_deformation_texture();
-    nt_program_t program = nt_gfx_fake_make_program((const char *const[]){"u_skin_matrices"}, 1);
+    const nt_test_shaders_t program = nt_test_fake_shaders((const char *const[]){"u_skin_matrices"}, 1);
     nt_mesh_t mesh = make_mesh_at(NT_INST_LOC_COLOR);
     nt_material_t material = make_material(program);
 
@@ -333,7 +331,7 @@ void test_skinned_mesh_stream_cannot_overlap_the_color_location(void) {
 void test_core_draw_binds_the_deformation_draw_texture_across_passes(void) {
     nt_mesh_t mesh = make_mesh();
     nt_texture_t texture = make_deformation_texture();
-    nt_material_t material = make_material(nt_gfx_fake_make_program((const char *const[]){"u_skin_matrices"}, 1));
+    nt_material_t material = make_material(nt_test_fake_shaders((const char *const[]){"u_skin_matrices"}, 1));
     const float world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 
     begin_storage_frame();
@@ -361,7 +359,7 @@ void test_core_draw_binds_the_deformation_draw_texture_across_passes(void) {
 void test_skinned_draws_route_to_their_stream(void) {
     nt_mesh_t mesh = make_mesh();
     nt_texture_t texture = make_deformation_texture();
-    nt_material_t material = make_material(nt_gfx_fake_make_program((const char *const[]){"u_skin_matrices"}, 1));
+    nt_material_t material = make_material(nt_test_fake_shaders((const char *const[]){"u_skin_matrices"}, 1));
 
     nt_test_frame_next();
     const uint32_t general = g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX].used;
@@ -379,7 +377,7 @@ void test_skinned_draws_route_to_their_stream(void) {
 void test_skinned_vertex_input_versions_per_stream(void) {
     nt_mesh_t mesh = make_mesh();
     nt_texture_t texture = make_deformation_texture();
-    nt_material_t material = make_material(nt_gfx_fake_make_program((const char *const[]){"u_skin_matrices"}, 1));
+    nt_material_t material = make_material(nt_test_fake_shaders((const char *const[]){"u_skin_matrices"}, 1));
     nt_gfx_fake_reset();
     for (uint32_t pass = 0; pass < 2; pass++) {
         for (uint32_t k = 0; k < 2; k++) {
@@ -395,7 +393,7 @@ void test_skinned_vertex_input_versions_per_stream(void) {
 /* One material and one deformation texture over two meshes: the mesh change skips material work. */
 void test_mesh_only_change_skips_the_texture_set(void) {
     nt_texture_t texture = make_deformation_texture();
-    nt_material_t material = make_material(nt_gfx_fake_make_program((const char *const[]){"u_skin_matrices"}, 1));
+    nt_material_t material = make_material(nt_test_fake_shaders((const char *const[]){"u_skin_matrices"}, 1));
     nt_mesh_t mesh_a = make_mesh();
     nt_mesh_t mesh_b = make_mesh();
 
@@ -415,8 +413,9 @@ void test_deformation_change_reapplies_textures_not_params(void) {
     nt_mesh_t mesh = make_mesh();
     nt_texture_t texture_a = make_deformation_texture();
     nt_texture_t texture_b = make_deformation_texture();
+    const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_skin_matrices"}, 1);
     nt_material_t material = nt_material_create(&(nt_material_create_desc_t){
-        .program = nt_gfx_fake_make_program((const char *const[]){"u_skin_matrices"}, 1),
+        NT_TEST_SHADERS(shaders),
         .params = (const float[4]){1.0F, 1.0F, 1.0F, 1.0F},
         .params_size = 4 * sizeof(float),
         .label = "skin_test_material_with_param",
@@ -446,7 +445,7 @@ static void test_draw_skinned_on_a_lost_context_skips_handle_checks(void) {
 /* One pipeline cache: a skinned draw and a plain list of one material build one pipeline. */
 void test_skinned_and_plain_draws_share_one_pipeline(void) {
     nt_texture_t texture = make_deformation_texture();
-    nt_material_t material = make_material(nt_gfx_fake_make_program(NULL, 0));
+    nt_material_t material = make_material(nt_test_fake_shaders(NULL, 0));
     nt_mesh_t skinned_mesh = make_mesh();
     nt_mesh_t plain_mesh = make_mesh();
     nt_entity_t plain_entity = nt_entity_create();
@@ -476,9 +475,10 @@ void test_core_draw_appends_the_deformation_to_the_material_set(void) {
     nt_resource_t surface = make_surface_resource();
     nt_texture_t texture = make_deformation_texture();
     const char *samplers[] = {"u_surface", "u_skin_matrices"};
-    nt_material_t material = make_material_ex(nt_gfx_fake_make_program(samplers, 2), surface);
+    nt_material_t material = make_material_ex(nt_test_fake_shaders(samplers, 2), surface);
+    const nt_test_shaders_t stale_shaders = nt_test_fake_shaders(samplers, 2);
     nt_material_t stale = nt_material_create(&(nt_material_create_desc_t){
-        .program = nt_gfx_fake_make_program(samplers, 2),
+        NT_TEST_SHADERS(stale_shaders),
         .textures = {{.name = "u_surface", .resource = surface}, {.name = "u_skin_matrices", .resource = surface}},
         .texture_count = 2,
         .label = "skin_test_stale_material",
@@ -504,7 +504,7 @@ void test_deformation_split_notes_the_same_material_and_mesh(void) {
     nt_mesh_t mesh = make_mesh();
     nt_texture_t texture_a = make_deformation_texture();
     nt_texture_t texture_b = make_deformation_texture();
-    nt_material_t material = make_material(nt_gfx_fake_make_program((const char *const[]){"u_skin_matrices"}, 1));
+    nt_material_t material = make_material(nt_test_fake_shaders((const char *const[]){"u_skin_matrices"}, 1));
 
     nt_gfx_capture_request();
     nt_test_frame_next();

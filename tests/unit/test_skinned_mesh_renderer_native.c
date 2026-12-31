@@ -14,6 +14,7 @@
 #include "skeletal/nt_skeletal_gpu.h"
 #include "test_helpers/nt_gfx_test_desc.h"
 #include "test_helpers/nt_skin_native_fixture.h"
+#include "test_helpers/nt_test_shaders.h"
 #include "transform_comp/nt_transform_comp.h"
 #include "window/nt_window.h"
 
@@ -157,8 +158,8 @@ static nt_texture_t s_palette;
 static nt_shader_t s_skin_vs;
 static nt_shader_t s_reference_vs;
 static nt_shader_t s_fragment_shader;
-static nt_program_t s_skin_program;
-static nt_program_t s_reference_program;
+static nt_test_shaders_t s_skin;
+static nt_test_shaders_t s_reference;
 static nt_instance_layout_t s_skin_layout;
 static uint8_t s_actual[FRAME_BYTES];
 static uint8_t s_expected[FRAME_BYTES];
@@ -169,7 +170,7 @@ static nt_mesh_t make_mesh(const test_vertex_t vertices[VERTEX_COUNT]) { return 
 
 static nt_material_t make_skinned_material(float probe_mode) {
     return nt_material_create(&(nt_material_create_desc_t){
-        .program = s_skin_program,
+        NT_TEST_SHADERS(s_skin),
         .params = (const float[4]){probe_mode, 0.0F, 0.0F, 0.0F}, /* Material { vec4 u_probe_mode; } */
         .params_size = 4 * sizeof(float),
         .cull_mode = NT_CULL_NONE,
@@ -179,7 +180,7 @@ static nt_material_t make_skinned_material(float probe_mode) {
 
 static nt_material_t make_reference_material(float probe_mode) {
     return nt_material_create(&(nt_material_create_desc_t){
-        .program = s_reference_program,
+        NT_TEST_SHADERS(s_reference),
         .params = (const float[4]){probe_mode, 0.0F, 0.0F, 0.0F},
         .params_size = 4 * sizeof(float),
         .cull_mode = NT_CULL_NONE,
@@ -391,13 +392,13 @@ void setUp(void) {
     s_skin_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = skin_source, .label = "native_skin_vs"});
     s_reference_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = reference_source, .label = "native_skin_reference_vs"});
     s_fragment_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source, .label = "native_skin_fs"});
-    s_skin_program = nt_gfx_make_program(s_skin_vs, s_fragment_shader, NULL);
-    s_reference_program = nt_gfx_make_program(s_reference_vs, s_fragment_shader, NULL);
+    s_skin = nt_test_shaders(s_skin_vs, s_fragment_shader);
+    s_reference = nt_test_shaders(s_reference_vs, s_fragment_shader);
     free(skin_source);
     free(reference_source);
     free(fragment_source);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, s_skin_program.id);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, s_reference_program.id);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, s_skin.program.id);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, s_reference.program.id);
 
     /* nt_gfx_shutdown releases the attachment textures. */
     s_target = nt_gfx_make_render_target(&(nt_render_target_desc_t){
@@ -439,15 +440,13 @@ void tearDown(void) {
     if (s_target.id != 0) {
         nt_gfx_destroy_render_target(s_target);
     }
-    nt_gfx_destroy_program(s_reference_program);
-    nt_gfx_destroy_program(s_skin_program);
     nt_gfx_destroy_shader(s_fragment_shader);
     nt_gfx_destroy_shader(s_reference_vs);
     nt_gfx_destroy_shader(s_skin_vs);
     s_palette = (nt_texture_t){0};
     s_target = (nt_render_target_t){0};
-    s_reference_program = (nt_program_t){0};
-    s_skin_program = (nt_program_t){0};
+    s_reference = (nt_test_shaders_t){0};
+    s_skin = (nt_test_shaders_t){0};
     s_fragment_shader = (nt_shader_t){0};
     s_reference_vs = (nt_shader_t){0};
     s_skin_vs = (nt_shader_t){0};

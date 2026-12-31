@@ -480,7 +480,8 @@ static void test_entity_query_all_any_none(void) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void test_entity_list_material_label(void) {
     nt_material_create_desc_t md = {0};
-    md.program = (nt_program_t){.id = 1};
+    md.vertex_shader = nt_resource_declare(nt_hash64_str("obs/vs"), NT_ASSET_SHADER_CODE); /* never bound: no program */
+    md.fragment_shader = nt_resource_declare(nt_hash64_str("obs/fs"), NT_ASSET_SHADER_CODE);
     md.label = "hero_mat";
     nt_material_t mat = nt_material_create(&md);
     TEST_ASSERT_TRUE(nt_material_valid(mat));

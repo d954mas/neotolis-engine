@@ -196,7 +196,6 @@ static void test_a_latched_loss_carries_a_whole_creation_chain(void) {
     nt_gfx_end_pass();
     nt_gfx_destroy_vertex_input(vi);
     nt_gfx_destroy_buffer(vbo);
-    nt_gfx_destroy_program(program);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
     nt_gfx_destroy_texture((nt_texture_t){0});
@@ -258,7 +257,6 @@ static void test_a_latched_loss_wipes_when_its_event_is_taken(void) {
         nt_gfx_begin_frame(0, 0);
         TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
         TEST_ASSERT_FALSE(nt_gfx_program_ready(program));
-        nt_gfx_destroy_program(program);
     }
 }
 
@@ -680,6 +678,36 @@ static void test_restore_defines_no_render_targets(void) {
     }
 }
 
+/* The label of the create DEFINITION of an object in the open frame: "" when its kind has no label field, NULL
+ * when the frame defines no such object. */
+static const char *definition_label(nt_gfx_object_kind_t kind, uint32_t object) {
+    const nt_gfx_capture_view_t v = nt_test_capture_open();
+    for (uint32_t i = 0; i < v.count; i++) {
+        const nt_gfx_event_t *e = &v.events[i];
+        if (e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE && e->object_kind == kind && e->object == object) {
+            switch (kind) {
+            case NT_GFX_OBJECT_SHADER:
+                return v.strings + e->data.shader.label;
+            case NT_GFX_OBJECT_PROGRAM:
+                return v.strings + e->data.program.label;
+            case NT_GFX_OBJECT_PIPELINE:
+                return v.strings + e->data.pipeline.label;
+            case NT_GFX_OBJECT_VERTEX_INPUT:
+                return v.strings + e->data.vertex_input.label;
+            case NT_GFX_OBJECT_BUFFER:
+                return v.strings + e->data.buffer.label;
+            case NT_GFX_OBJECT_TEXTURE:
+                return v.strings + e->data.texture.label;
+            case NT_GFX_OBJECT_RENDER_TARGET:
+                return v.strings + e->data.render_target.label;
+            default:
+                return ""; /* samplers and instance layouts have no label field */
+            }
+        }
+    }
+    return NULL;
+}
+
 /* Renderers make their pipeline on every material transition: a hit is one CACHE pair, no definition. */
 static void test_pipeline_cache_hit_defines_nothing(void) {
     const nt_pipeline_desc_t desc = {.program = s_draw_program, .depth_test = true};
@@ -703,6 +731,80 @@ static void test_pipeline_cache_hit_defines_nothing(void) {
     }
     TEST_ASSERT_EQUAL_UINT32(1, begins);
     TEST_ASSERT_EQUAL_UINT32(1, cache);
+}
+
+/* nt_material_step asks for a live pair again whenever any resource changes: a hit is one CACHE pair, no definition, and
+ * the first label stays. */
+static void test_program_cache_hit_defines_nothing_and_keeps_the_label(void) {
+    const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
+    const nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
+    const nt_program_t program = nt_gfx_make_program(vs, fs, "first");
+    nt_test_gfx_link_wait(program, 0, 0);
+    record_next_frame();
+    const uint32_t start = nt_test_capture_open().count;
+    TEST_ASSERT_EQUAL_UINT32(program.id, nt_gfx_make_program(vs, fs, "second").id);
+    record_next_frame();
+    const nt_gfx_capture_view_t capture = nt_gfx_capture_read();
+    uint32_t cache = 0;
+    for (uint32_t i = start; i < capture.count; i++) {
+        const nt_gfx_event_t *e = &capture.events[i];
+        TEST_ASSERT_FALSE(e->kind == NT_GFX_EVENT_DEFINITION && e->object_kind == NT_GFX_OBJECT_PROGRAM);
+        if (e->kind == NT_GFX_EVENT_OP && e->operation == NT_GFX_OP_CREATE) {
+            TEST_ASSERT_EQUAL_UINT32(program.id, e->object);
+            TEST_ASSERT_EQUAL_UINT32(NT_GFX_RESULT_CACHE, e->result);
+            TEST_ASSERT_EQUAL_UINT32(vs.id, e->data.program.vertex_shader);
+            TEST_ASSERT_EQUAL_UINT32(fs.id, e->data.program.fragment_shader);
+            cache++;
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT32(1, cache);
+    TEST_ASSERT_EQUAL_STRING("first", definition_label(NT_GFX_OBJECT_PROGRAM, program.id));
+}
+
+/* A shader's DESTROY holds one per program of it, and each of those one per pipeline, so a capture shows what took them. */
+static void test_shader_destroy_nests_its_programs_and_their_pipelines(void) {
+    const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
+    nt_shader_t fs[2];
+    nt_program_t programs[2];
+    nt_pipeline_t pipelines[2];
+    for (uint32_t i = 0; i < 2; i++) {
+        fs[i] = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
+        programs[i] = nt_gfx_make_program(vs, fs[i], NULL);
+        pipelines[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = programs[i]});
+    }
+    record_next_frame();
+    nt_gfx_destroy_shader(vs);
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame(0, 0);
+    const nt_gfx_capture_view_t capture = nt_gfx_capture_read();
+    uint32_t shader_op = 0; /* record index + 1, as in link */
+    uint32_t program_op[2] = {0};
+    uint32_t pipeline_op[2] = {0};
+    uint32_t destroys = 0;
+    for (uint32_t i = 0; i < capture.count; i++) {
+        const nt_gfx_event_t *e = &capture.events[i];
+        if (e->kind != NT_GFX_EVENT_OP || e->operation != NT_GFX_OP_DESTROY) {
+            continue;
+        }
+        destroys++;
+        TEST_ASSERT_EQUAL_UINT32(NT_GFX_RESULT_ACCEPTED, e->result);
+        if (e->object_kind == NT_GFX_OBJECT_SHADER && e->object == vs.id) {
+            shader_op = i + 1U;
+            TEST_ASSERT_EQUAL_UINT32(0, e->link);
+        }
+        for (uint32_t p = 0; p < 2; p++) {
+            if (e->object_kind == NT_GFX_OBJECT_PROGRAM && e->object == programs[p].id) {
+                program_op[p] = i + 1U;
+                TEST_ASSERT_EQUAL_UINT32(shader_op, e->link);
+            }
+            if (e->object_kind == NT_GFX_OBJECT_PIPELINE && e->object == pipelines[p].id) {
+                pipeline_op[p] = i + 1U;
+                TEST_ASSERT_EQUAL_UINT32(program_op[p], e->link);
+            }
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT32(5, destroys);
+    TEST_ASSERT_TRUE(shader_op != 0 && program_op[0] != 0 && program_op[1] != 0 && pipeline_op[0] != 0 && pipeline_op[1] != 0);
 }
 
 static void test_sampler_cache_hit_defines_nothing(void) {
@@ -1176,36 +1278,6 @@ static void test_capture_read_after_shutdown_is_empty(void) {
     nt_gfx_begin_frame(0, 0);
 }
 
-/* The label of the create DEFINITION of an object in the open frame: "" when its kind has no label field, NULL
- * when the frame defines no such object. */
-static const char *definition_label(nt_gfx_object_kind_t kind, uint32_t object) {
-    const nt_gfx_capture_view_t v = nt_test_capture_open();
-    for (uint32_t i = 0; i < v.count; i++) {
-        const nt_gfx_event_t *e = &v.events[i];
-        if (e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE && e->object_kind == kind && e->object == object) {
-            switch (kind) {
-            case NT_GFX_OBJECT_SHADER:
-                return v.strings + e->data.shader.label;
-            case NT_GFX_OBJECT_PROGRAM:
-                return v.strings + e->data.program.label;
-            case NT_GFX_OBJECT_PIPELINE:
-                return v.strings + e->data.pipeline.label;
-            case NT_GFX_OBJECT_VERTEX_INPUT:
-                return v.strings + e->data.vertex_input.label;
-            case NT_GFX_OBJECT_BUFFER:
-                return v.strings + e->data.buffer.label;
-            case NT_GFX_OBJECT_TEXTURE:
-                return v.strings + e->data.texture.label;
-            case NT_GFX_OBJECT_RENDER_TARGET:
-                return v.strings + e->data.render_target.label;
-            default:
-                return ""; /* samplers and instance layouts have no label field */
-            }
-        }
-    }
-    return NULL;
-}
-
 /* A create's DEFINITION and every later snapshot name the object by its desc label, a pipeline by its program's;
  * a sampler, shared by key, has none, and neither has an unlabeled object in a reused slot. */
 static void test_definitions_carry_the_desc_label(void) {
@@ -1521,6 +1593,8 @@ int main(void) {
     RUN_TEST(test_link_with_a_stage_left_unready_by_a_loss_ends_unready);
     RUN_TEST(test_restore_defines_no_render_targets);
     RUN_TEST(test_pipeline_cache_hit_defines_nothing);
+    RUN_TEST(test_program_cache_hit_defines_nothing_and_keeps_the_label);
+    RUN_TEST(test_shader_destroy_nests_its_programs_and_their_pipelines);
     RUN_TEST(test_sampler_cache_hit_defines_nothing);
     RUN_TEST(test_frame_storage_uploads_are_recorded_operations);
     RUN_TEST(test_creator_op_records_carry_their_handle_and_result);

@@ -6,7 +6,7 @@ and [Pack Format](ntpack.md) describe it. This chapter lists the rest; #1046 del
 **Parked until a game needs it:**
 
 - #508: retry of rejected bytes.
-- #509: recovery of programs and custom GPU owners.
+- #509: recovery of custom GPU owners.
 - A direct atlas constructor, for an atlas that does not come from a pack.
 - Resumable atlas activation, if the hitch of a large atlas becomes visible on a phone.
 

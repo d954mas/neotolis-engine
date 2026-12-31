@@ -31,7 +31,9 @@ static const float k_widget_block[4] = {3.0F, 5.0F, 7.0F, 11.0F};
 static nt_material_t make_one_attr_material(void) {
     nt_material_create_desc_t desc;
     memset(&desc, 0, sizeof desc);
-    desc.program = nt_gfx_fake_make_program((const char *const[]){"u_texture"}, 1);
+    const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_texture"}, 1);
+    desc.vertex_shader = shaders.vs;
+    desc.fragment_shader = shaders.fs;
     nt_gfx_fake_set_samplers(NULL, 0);
     desc.cull_mode = NT_CULL_NONE;
     desc.attr_map[0].stream_name = "a_game";
@@ -123,7 +125,9 @@ static const float k_radial_defaults[8] = {9.0F, 8.0F, 7.0F, 6.0F, 5.0F, 4.0F, 3
 static nt_material_t make_radial_layout_material(void) {
     nt_material_create_desc_t desc;
     memset(&desc, 0, sizeof desc);
-    desc.program = nt_gfx_fake_make_program((const char *const[]){"u_texture"}, 1);
+    const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_texture"}, 1);
+    desc.vertex_shader = shaders.vs;
+    desc.fragment_shader = shaders.fs;
     nt_gfx_fake_set_samplers(NULL, 0);
     desc.cull_mode = NT_CULL_NONE;
     desc.attr_map[0].stream_name = "a_radial";

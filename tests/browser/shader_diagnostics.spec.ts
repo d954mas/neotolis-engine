@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 type Mode = 'vertex' | 'fragment' | 'link' | 'no-translation' | 'long-translation' | 'destroyed' | 'lost' | 'reflection' | 'late-loss' | 'late-loss-reflection';
 type Probe = { armed: boolean; queries: number; programLogs: number; translations: number; enables: number; failed: boolean; checkedLive: boolean; losses: number; restores: number };
 type ProbeWindow = Window & {
-  __nt?: { ready: boolean; programs_ready(): boolean; loss_window(step: number): number };
+  __nt?: { ready: boolean; programs_ready(): boolean; loss_window(step: number): number; drawn_frames(): number };
   __stages: Probe;
 };
 
@@ -18,7 +18,6 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
       const link = proto.linkProgram;
       const lost = proto.isContextLost;
       const extension = proto.getExtension;
-      const infoLog = proto.getShaderInfoLog;
       // A dying GPU fails the check while the context reads live; the browser reports the loss frames later.
       function loseLater(gl: WebGL2RenderingContext) {
         const recovery = extension.call(gl, 'WEBGL_lose_context')!;
@@ -72,8 +71,7 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
         if (state.failed) state.programLogs++;
         return program === target && mode === 'link' ? ('driver detail ' + 'x'.repeat(80) + '\n').repeat(20) : '';
       };
-      // 'destroyed' passes the driver's log through to prove the held stage stays queryable; other modes keep stage logs out.
-      proto.getShaderInfoLog = function(shader) { return mode === 'destroyed' ? infoLog.call(this, shader) : ''; };
+      proto.getShaderInfoLog = function() { return ''; };
       proto.getExtension = function(this: WebGL2RenderingContext, name: string) {
         const result = extension.call(this, name);
         if (name !== 'WEBGL_debug_shaders') return result;
@@ -124,7 +122,14 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
         w.__stages.armed = true;
         w.__nt!.loss_window(0);
         w.__nt!.loss_window(1);
+        w.__nt!.loss_window(4);
       });
+      // The pending link of a broken pair dies with its stages, so nothing ever reads its result.
+      const drawn = await page.evaluate(() => (window as ProbeWindow).__nt!.drawn_frames());
+      await page.waitForFunction((n) => (window as ProbeWindow).__nt!.drawn_frames() > n + 10, drawn);
+      expect(await probe()).toMatchObject({ failed: false, queries: 0, translations: 0, enables: 0 });
+      expect(await crash()).toBeNull();
+      return;
     }
     if (mode === 'lost') {
       await page.waitForFunction(() => (window as ProbeWindow).__stages.failed);
@@ -137,8 +142,7 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
     const lines = record.split('\n');
     const at = lines.findIndex(line => line.includes(' link: link failed:'));
     expect(lines[at]).toMatch(/program \d+\/GL \d+ link: link failed: gl_error=0x0 "[^"\n]+"$/);
-    // A pending link holds stages whose handles were destroyed, so they report like live ones.
-    const vertex = mode === 'vertex' || mode === 'destroyed' ? 0 : 1;
+    const vertex = mode === 'vertex' ? 0 : 1;
     const fragment = mode === 'fragment' ? 0 : 1;
     expect(lines[at - 1]).toContain(`program link stages: vs_compile=${vertex} fs_compile=${fragment}`);
 
@@ -158,12 +162,6 @@ for (const mode of ['vertex', 'fragment', 'link', 'no-translation', 'long-transl
       const kept = lines.filter(line => line.includes('translated line')).length;
       expect(kept).toBeGreaterThan(60);
       expect(kept).toBeLessThanOrEqual(72);
-    }
-    if (mode === 'destroyed') {
-      const header = lines.findIndex(line => line.endsWith('vertex shader:'));
-      expect(header).toBeGreaterThan(0);
-      // Record lines carry an `ERROR [gfx] ` prefix; the driver text after it names the broken token.
-      expect(lines[header + 1].replace(/^ERROR \[[^\]]*\] /, '')).toMatch(/invalid/);
     }
     const state = await probe();
     expect(state.queries).toBe(2);

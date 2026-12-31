@@ -19,7 +19,6 @@
 #include "input/nt_input.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "material/nt_program_ref.h"
 #include "material_comp/nt_material_comp.h"
 #include "mesh_comp/nt_mesh_comp.h"
 #include "render/nt_render_defs.h"
@@ -90,7 +89,6 @@ static nt_resource_t s_fallback_handle;
 /* ---- Material ---- */
 
 static nt_material_t s_material;
-static nt_program_ref_t s_program;
 
 /* ---- Entity ---- */
 
@@ -111,14 +109,6 @@ static void sync_page_texture(void) {
     nt_resource_bind(s_page_tex_handle, nt_atlas_page_texture(atlas, 0).id);
 }
 
-/* Links once both stages are ready. The program is ours: the material only
- * borrows the handle, and context loss forces a relink. */
-static void link_program(void) {
-    if (nt_program_ref_update(&s_program)) {
-        nt_material_set_program(s_material, s_program.program);
-    }
-}
-
 /* ---- Frame callback ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -132,9 +122,6 @@ static void frame(void) {
         nt_gfx_destroy_texture(s_fallback_texture);
         s_fallback_texture = make_fallback_texture();
         nt_resource_bind(s_fallback_handle, s_fallback_texture.id);
-
-        /* Materials keep their handles and draw again once their programs relink. */
-        nt_program_ref_drop(&s_program);
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
@@ -153,8 +140,8 @@ static void frame(void) {
         nt_resource_close(s_pack_id);
     }
     nt_resource_step();
+    nt_material_step();
     sync_page_texture();
-    link_program();
 
     /* Slowly rotate the cube */
     static float s_time;
@@ -201,8 +188,7 @@ static void frame(void) {
     uniforms.near_far[1] = 10.0F;
 
     /* Render */
-    const nt_material_info_t *mat_info = nt_material_get_info(s_material);
-    bool can_render = mat_info && nt_gfx_program_ready(mat_info->program) && nt_resource_is_ready(s_mesh_handle);
+    bool can_render = nt_material_ready(s_material) && nt_resource_is_ready(s_mesh_handle);
 
     nt_render_item_t items[1];
     uint32_t item_count = 0;
@@ -269,9 +255,6 @@ int main(int argc, char *argv[]) {
 
     /* Declare the names */
     s_mesh_handle = nt_resource_declare(ASSET_MESH_ASSETS_MESHES_CUBE_GLB, NT_ASSET_MESH);
-    s_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT, NT_ASSET_SHADER_CODE);
-    s_program.label = "atlas/atlas";
-    s_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas_handle = nt_resource_declare(ASSET_ATLAS_SPINEBOY, NT_ASSET_ATLAS);
     s_page_tex_handle = nt_resource_declare(nt_hash64_str(PAGE_TEXTURE_NAME), NT_ASSET_TEXTURE);
 
@@ -282,6 +265,8 @@ int main(int argc, char *argv[]) {
         .depth_test = true,
         .depth_write = true,
         .cull_mode = NT_CULL_BACK,
+        .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT, NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE),
         .label = "atlas_cube",
     });
 
@@ -302,7 +287,7 @@ int main(int argc, char *argv[]) {
     s_fallback_texture = make_fallback_texture();
     s_fallback_handle = nt_resource_declare(nt_hash64_str("__fallback_checker__"), NT_ASSET_TEXTURE);
     nt_resource_bind(s_fallback_handle, s_fallback_texture.id);
-    nt_resource_set_placeholder_texture(s_fallback_handle);
+    nt_material_set_placeholder_texture(s_fallback_handle);
 
     /* Load atlas pack */
     s_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("atlas", "atlas_demo.ntpack"));
@@ -321,7 +306,6 @@ int main(int argc, char *argv[]) {
     nt_transform_comp_shutdown();
     nt_entity_shutdown();
     nt_material_destroy(s_material);
-    nt_program_ref_drop(&s_program);
     nt_material_shutdown();
     nt_resource_shutdown();
     nt_atlas_shutdown();

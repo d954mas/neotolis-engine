@@ -162,13 +162,6 @@ typedef struct {
     nt_sampler_t default_sampler;
 } nt_gfx_texture_meta_t;
 
-/* A program's GPU object; NONE is a free slot or a husk a loss left. */
-typedef enum {
-    NT_GFX_PROGRAM_NONE,
-    NT_GFX_PROGRAM_LINKING,
-    NT_GFX_PROGRAM_READY,
-} nt_gfx_program_state_t;
-
 typedef struct {
     /* Full borrowed texture handles: destroy_texture cascades on exact match. INVALID when absent. */
     nt_texture_t attachments[NT_GFX_RT_ATTACHMENTS];
@@ -195,6 +188,12 @@ static void record_caps(const nt_gfx_gpu_caps_t *caps) {
 
 /* ---- File-scope internal state ---- */
 
+/* A live program: the shader pair is its identity. All-zero when free. */
+typedef struct {
+    uint32_t vs, fs;
+    bool ready; /* linked; false while the link is pending */
+} nt_gfx_program_meta_t;
+
 /* Sampler cache entry — packed key, original desc, and current backend handle.
  * Lifetime = engine. desc is preserved across context loss so backend can be
  * lazily recreated without invalidating material-side sampler.id handles. */
@@ -205,10 +204,9 @@ typedef struct {
 } nt_gfx_sampler_entry_t;
 
 #if NT_GFX_CAPTURE_ENABLED
-/* A stage's source for replay runs, kept with capture_capacity: its shader and every program linked from it
- * hold one reference, so a program keeps the sources of stages destroyed after the link. */
+/* A stage's source for replay runs, kept with capture_capacity. A program finds it through its stages. */
 typedef struct {
-    uint32_t refs, bytes;
+    uint32_t bytes;
     uint64_t hash;
     char text[]; /* bytes, then a terminator */
 } nt_gfx_source_t;
@@ -224,7 +222,7 @@ static struct {
     nt_pool_t render_target_pool;
 
     uint32_t *shader_backends;            /* backend handles parallel to pool slots */
-    uint8_t *program_states;              /* nt_gfx_program_state_t per slot */
+    nt_gfx_program_meta_t *program_metas; /* per program slot */
     nt_gfx_pipeline_key_t *pipeline_keys; /* exact desc identity per live slot; all-zero when free */
 
     nt_gfx_buffer_meta_t *buffer_metas;   /* minimal buffer metadata for runtime validation */
@@ -234,9 +232,8 @@ static struct {
 #if NT_GFX_CAPTURE_ENABLED
     /* Desc labels of pool objects by kind and slot, for the capture; samplers keep theirs in sampler_cache. */
     const char **labels[NT_GFX_OBJECT_RENDER_TARGET + 1];
-    nt_gfx_source_t **shader_sources;       /* by shader slot; entries NULL without capture_capacity */
-    nt_gfx_source_t *(*program_sources)[2]; /* by program slot: vertex, fragment */
-    nt_vertex_layout_t *vertex_layouts;     /* by vertex-input slot, for a replay frame's snapshot; NULL without capture_capacity */
+    nt_gfx_source_t **shader_sources;   /* by shader slot; entries NULL without capture_capacity */
+    nt_vertex_layout_t *vertex_layouts; /* by vertex-input slot, for a replay frame's snapshot; NULL without capture_capacity */
 #endif
 
     /* Sampler cache (dedup by descriptor; samplers are immutable after create
@@ -309,10 +306,7 @@ static nt_gfx_result_t latch_loss(void) {
     return NT_GFX_RESULT_CONTEXT_LOST;
 }
 
-/* True while the program has a GPU object (linking or ready). */
-static bool program_has_gpu(uint32_t slot) { return s_gfx.program_states[slot] != NT_GFX_PROGRAM_NONE; }
-
-/* The full program handle a pipeline slot borrows: its key packs it into the low 32 bits. */
+/* The full handle of a pipeline slot's program: its key packs it into the low 32 bits. */
 static uint32_t pipeline_program(uint32_t slot) { return (uint32_t)s_gfx.pipeline_keys[slot].bits; }
 
 // #region frame observation
@@ -454,39 +448,18 @@ static nt_gfx_source_t *source_keep(const char *text) {
     const size_t bytes = strlen(text);
     nt_gfx_source_t *source = (nt_gfx_source_t *)malloc(sizeof(nt_gfx_source_t) + bytes + 1);
     NT_ASSERT(source != NULL && "gfx capture: out of memory for a shader source");
-    source->refs = 1;
     source->bytes = (uint32_t)bytes;
     source->hash = nt_hash64(text, (uint32_t)bytes).value;
     memcpy(source->text, text, bytes + 1);
     return source;
 }
 
-static void source_drop(nt_gfx_source_t **ref) {
-    if (*ref != NULL && --(*ref)->refs == 0) {
-        free(*ref);
-    }
-    *ref = NULL;
-}
-
-static void share_program_sources(uint32_t slot, uint32_t vs_slot, uint32_t fs_slot) {
-    nt_gfx_source_t **own = s_gfx.program_sources[slot];
-    own[0] = s_gfx.shader_sources[vs_slot];
-    own[1] = s_gfx.shader_sources[fs_slot];
-    for (uint32_t i = 0; i < 2U; i++) {
-        if (own[i] != NULL) {
-            own[i]->refs++;
-        }
-    }
-}
-
-static void drop_program_sources(uint32_t slot) {
-    source_drop(&s_gfx.program_sources[slot][0]);
-    source_drop(&s_gfx.program_sources[slot][1]);
+static void source_drop(uint32_t slot) {
+    free(s_gfx.shader_sources[slot]);
+    s_gfx.shader_sources[slot] = NULL;
 }
 #define NT_GFX_KEEP_SHADER_SOURCE(slot, text) (s_gfx.shader_sources[slot] = source_keep(text))
-#define NT_GFX_DROP_SHADER_SOURCE(slot) source_drop(&s_gfx.shader_sources[slot])
-#define NT_GFX_SHARE_PROGRAM_SOURCES(slot, vs_slot, fs_slot) share_program_sources(slot, vs_slot, fs_slot)
-#define NT_GFX_DROP_PROGRAM_SOURCES(slot) drop_program_sources(slot)
+#define NT_GFX_DROP_SHADER_SOURCE(slot) source_drop(slot)
 
 // #region run payload
 /* The run's reference to bytes equal to these; zero when none. Payload and index share the gap between them. */
@@ -575,12 +548,13 @@ static void capture_resource_definition(nt_gfx_object_kind_t kind, uint32_t id) 
                 event->result = NT_GFX_RESULT_UNKNOWN;
                 break;
             case NT_GFX_OBJECT_PROGRAM:
-                event->data.program.slot = program_has_gpu(slot) ? slot : 0;
+                event->data.program.slot = slot;
                 event->data.program.label = label;
-                if (g_nt_gfx_capture.view.series != 0 && program_has_gpu(slot)) { /* a husk has no sources */
-                    nt_gfx_source_t *const *sources = s_gfx.program_sources[slot];
-                    event->data.program.vertex_glsl = payload_put(sources[0]->text, sources[0]->bytes, sources[0]->hash);
-                    event->data.program.fragment_glsl = payload_put(sources[1]->text, sources[1]->bytes, sources[1]->hash);
+                if (g_nt_gfx_capture.view.series != 0) {
+                    const nt_gfx_source_t *vs = s_gfx.shader_sources[nt_pool_slot_index(s_gfx.program_metas[slot].vs)];
+                    const nt_gfx_source_t *fs = s_gfx.shader_sources[nt_pool_slot_index(s_gfx.program_metas[slot].fs)];
+                    event->data.program.vertex_glsl = payload_put(vs->text, vs->bytes, vs->hash);
+                    event->data.program.fragment_glsl = payload_put(fs->text, fs->bytes, fs->hash);
                 }
                 event->result = event->data.program.vertex_glsl.bytes != 0 && event->data.program.fragment_glsl.bytes != 0 ? NT_GFX_RESULT_NONE : NT_GFX_RESULT_UNKNOWN;
                 break;
@@ -879,8 +853,6 @@ void nt_gfx_capture_pass_resolve(const nt_gfx_cmd_begin_pass_t *pass) {
 #define NT_GFX_DEFINE_CREATED(kind, id, label) ((void)0)
 #define NT_GFX_KEEP_SHADER_SOURCE(slot, text) ((void)0)
 #define NT_GFX_DROP_SHADER_SOURCE(slot) ((void)0)
-#define NT_GFX_SHARE_PROGRAM_SOURCES(slot, vs_slot, fs_slot) ((void)0)
-#define NT_GFX_DROP_PROGRAM_SOURCES(slot) ((void)0)
 #define NT_GFX_CONTENT_HOOK(call) ((void)0)
 #endif
 
@@ -937,7 +909,7 @@ void nt_gfx_init(const nt_gfx_desc_t *desc) {
     nt_pool_init(&s_gfx.render_target_pool, max_render_targets);
 
     s_gfx.shader_backends = (uint32_t *)calloc(desc->max_shaders + 1, sizeof(uint32_t));
-    s_gfx.program_states = (uint8_t *)calloc(desc->max_programs + 1, sizeof(uint8_t));
+    s_gfx.program_metas = (nt_gfx_program_meta_t *)calloc((size_t)desc->max_programs + 1U, sizeof(nt_gfx_program_meta_t));
     s_gfx.pipeline_keys = (nt_gfx_pipeline_key_t *)calloc(desc->max_pipelines + 1, sizeof(nt_gfx_pipeline_key_t));
 
     s_gfx.buffer_metas = (nt_gfx_buffer_meta_t *)calloc(desc->max_buffers + 1, sizeof(nt_gfx_buffer_meta_t));
@@ -961,8 +933,7 @@ void nt_gfx_init(const nt_gfx_desc_t *desc) {
         NT_ASSERT(s_gfx.vertex_layouts != NULL && "gfx init: out of memory");
     }
     s_gfx.shader_sources = (nt_gfx_source_t **)calloc((size_t)desc->max_shaders + 1U, sizeof(nt_gfx_source_t *));
-    s_gfx.program_sources = (nt_gfx_source_t * (*)[2]) calloc((size_t)desc->max_programs + 1U, sizeof(*s_gfx.program_sources));
-    NT_ASSERT(s_gfx.shader_sources != NULL && s_gfx.program_sources != NULL && "gfx init: out of memory");
+    NT_ASSERT(s_gfx.shader_sources != NULL && "gfx init: out of memory");
 #endif
 
     /* The init frame only loads: passes wait for the host's begin_frame. */
@@ -973,7 +944,7 @@ void nt_gfx_init(const nt_gfx_desc_t *desc) {
     s_gfx.mesh_table = (nt_gfx_mesh_info_t *)calloc((size_t)desc->max_meshes + 1, sizeof(nt_gfx_mesh_info_t));
     s_gfx.mesh_vertex_inputs = (nt_vertex_input_t *)calloc(((size_t)desc->max_meshes + 1) * NT_GFX_MESH_VERTEX_INPUTS, sizeof(nt_vertex_input_t));
     /* Init-time OOM on a few KB of tables is not a state a game can recover from. */
-    NT_ASSERT(s_gfx.shader_backends && s_gfx.program_states && s_gfx.pipeline_keys && s_gfx.buffer_metas && s_gfx.vertex_input_metas && s_gfx.texture_metas && s_gfx.render_target_metas &&
+    NT_ASSERT(s_gfx.shader_backends && s_gfx.program_metas && s_gfx.pipeline_keys && s_gfx.buffer_metas && s_gfx.vertex_input_metas && s_gfx.texture_metas && s_gfx.render_target_metas &&
               s_gfx.mesh_table && s_gfx.mesh_vertex_inputs && "gfx init: out of memory");
 
     nt_gfx_backend_init(desc);
@@ -1028,7 +999,7 @@ void nt_gfx_shutdown(void) {
         }
     }
     for (uint32_t i = 1; i <= s_gfx.program_pool.capacity; i++) {
-        if (program_has_gpu(i)) {
+        if (s_gfx.program_metas[i].vs != 0) {
             nt_gfx_backend_destroy_program(i);
         }
     }
@@ -1046,15 +1017,11 @@ void nt_gfx_shutdown(void) {
         }
     }
 #if NT_GFX_CAPTURE_ENABLED
-    /* By slot, not by GPU state: husks and stages still hold sources. */
-    for (uint32_t i = 1; i <= s_gfx.program_pool.capacity; i++) {
-        drop_program_sources(i);
-    }
+    /* By slot, not by GPU state: husks still hold sources. */
     for (uint32_t i = 1; i <= s_gfx.shader_pool.capacity; i++) {
-        source_drop(&s_gfx.shader_sources[i]);
+        source_drop(i);
     }
     free((void *)s_gfx.shader_sources);
-    free((void *)s_gfx.program_sources);
     free(s_gfx.vertex_layouts);
 #endif
 
@@ -1070,7 +1037,7 @@ void nt_gfx_shutdown(void) {
     nt_pool_shutdown(&s_gfx.mesh_pool);
 
     free(s_gfx.shader_backends);
-    free(s_gfx.program_states);
+    free(s_gfx.program_metas);
     free(s_gfx.pipeline_keys);
     free(s_gfx.buffer_metas);
     free(s_gfx.vertex_input_metas);
@@ -1134,7 +1101,7 @@ static nt_gfx_result_t destroy_texture(nt_texture_t tex) {
 /* A link finishes no earlier than the frame after make_program, so a program never becomes ready inside a frame. */
 static void finish_program_links(void) {
     for (uint32_t i = 1; i <= s_gfx.program_pool.capacity; i++) {
-        if (s_gfx.program_states[i] != NT_GFX_PROGRAM_LINKING) {
+        if (s_gfx.program_metas[i].vs == 0 || s_gfx.program_metas[i].ready) {
             continue;
         }
         nt_gfx_result_t result = nt_gfx_backend_finish_program(i, g_nt_gfx.gpu_caps.has_parallel_shader_compile);
@@ -1146,7 +1113,7 @@ static void finish_program_links(void) {
             return; /* the begin_frame that takes the loss wipes every pending link */
         }
         NT_ASSERT(result == NT_GFX_RESULT_ACCEPTED && "finish_program: unexpected backend result");
-        s_gfx.program_states[i] = NT_GFX_PROGRAM_READY;
+        s_gfx.program_metas[i].ready = true;
         NT_GFX_DEFINE_RESOURCE(NT_GFX_OBJECT_PROGRAM, s_gfx.program_pool.slots[i].id);
     }
 }
@@ -1156,11 +1123,14 @@ static void wipe_backend_handles(void) {
     for (uint32_t i = 1; i <= s_gfx.shader_pool.capacity; i++) {
         s_gfx.shader_backends[i] = 0;
     }
-    for (uint32_t i = 1; i <= s_gfx.program_pool.capacity; i++) {
-        s_gfx.program_states[i] = NT_GFX_PROGRAM_NONE;
+    /* What is made from other objects is made again on request, so loss frees it; primaries stay husks until owners destroy them.
+     * Programs and pipelines free high to low: reuse starts at the low slots their makes scan first. */
+    for (uint32_t i = s_gfx.program_pool.capacity; i >= 1; i--) {
+        if (nt_pool_slot_alive(&s_gfx.program_pool, i)) {
+            nt_pool_free(&s_gfx.program_pool, s_gfx.program_pool.slots[i].id);
+        }
+        s_gfx.program_metas[i] = (nt_gfx_program_meta_t){0};
     }
-    /* Owners remake baked handles, so loss frees them; primaries stay husks until owners destroy them.
-     * Pipelines free high to low: reuse starts at the low slots make_pipeline scans first. */
     for (uint32_t i = s_gfx.pipeline_pool.capacity; i >= 1; i--) {
         if (nt_pool_slot_alive(&s_gfx.pipeline_pool, i)) {
             nt_pool_free(&s_gfx.pipeline_pool, s_gfx.pipeline_pool.slots[i].id);
@@ -1585,11 +1555,19 @@ static nt_gfx_result_t make_program(nt_shader_t vs, nt_shader_t fs, const char *
     NT_ASSERT(nt_pool_valid(&s_gfx.shader_pool, vs.id) && "make_program: invalid vertex shader handle");
     NT_ASSERT(nt_pool_valid(&s_gfx.shader_pool, fs.id) && "make_program: invalid fragment shader handle");
 
+    /* One program per pair. A match is live: destroying a stage and a loss clear its pair. */
+    for (uint32_t i = 1; i <= s_gfx.program_pool.capacity; i++) {
+        if (s_gfx.program_metas[i].vs == vs.id && s_gfx.program_metas[i].fs == fs.id) {
+            out->id = s_gfx.program_pool.slots[i].id;
+            return NT_GFX_RESULT_CACHE;
+        }
+    }
+
     uint32_t vs_backend = s_gfx.shader_backends[nt_pool_slot_index(vs.id)];
     uint32_t fs_backend = s_gfx.shader_backends[nt_pool_slot_index(fs.id)];
     /* Rejected, not trapped: a context loss leaves stage handles live but
      * permanently unready, so this is recoverable state and not a caller error.
-     * The owner recreates the stages and links again. */
+     * The stages' owner recreates them, and the new pair links. */
     if (vs_backend == 0 || fs_backend == 0) {
         return NT_GFX_RESULT_UNREADY;
     }
@@ -1597,14 +1575,14 @@ static nt_gfx_result_t make_program(nt_shader_t vs, nt_shader_t fs, const char *
     uint32_t id = nt_pool_alloc(&s_gfx.program_pool);
     NT_ASSERT(id != 0 && "program pool full -- raise nt_gfx_desc_t.max_programs");
 
-    if (!nt_gfx_backend_create_program(vs_backend, fs_backend, nt_pool_slot_index(id), label)) {
+    uint32_t slot = nt_pool_slot_index(id);
+    if (!nt_gfx_backend_create_program(vs_backend, fs_backend, slot, label)) {
         nt_pool_free(&s_gfx.program_pool, id);
         return latch_loss();
     }
 
     /* Reading link status now would block until the driver finishes; begin_frame finishes it. */
-    s_gfx.program_states[nt_pool_slot_index(id)] = NT_GFX_PROGRAM_LINKING;
-    NT_GFX_SHARE_PROGRAM_SOURCES(nt_pool_slot_index(id), nt_pool_slot_index(vs.id), nt_pool_slot_index(fs.id));
+    s_gfx.program_metas[slot] = (nt_gfx_program_meta_t){.vs = vs.id, .fs = fs.id};
 
     out->id = id;
     NT_GFX_DEFINE_CREATED(NT_GFX_OBJECT_PROGRAM, id, label);
@@ -1682,9 +1660,7 @@ static void assert_layout_webgl2_rules(const nt_vertex_layout_t *layout) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
 static nt_gfx_result_t make_pipeline(const nt_pipeline_desc_t *desc, nt_pipeline_t *out) {
     /* Everything a caller controls is a developer error and traps. A lost context returns an
-     * invalid handle the caller retries on a later frame; the backend create only fills a record. */
-    /* Context loss leaves programs without a GPU object, so without this every renderer
-     * would trap on the program assert below. */
+     * invalid handle the caller retries on a later frame, and comes first: a program the loss failed is 0. */
     if (g_nt_gfx.context_lost) {
         return NT_GFX_RESULT_CONTEXT_LOST;
     }
@@ -1699,7 +1675,7 @@ static nt_gfx_result_t make_pipeline(const nt_pipeline_desc_t *desc, nt_pipeline
             return NT_GFX_RESULT_CACHE;
         }
     }
-    NT_ASSERT(nt_pool_valid(&s_gfx.program_pool, desc->program.id) && program_has_gpu(nt_pool_slot_index(desc->program.id)) && "make_pipeline: invalid program, or one a context loss discarded");
+    NT_ASSERT(nt_pool_valid(&s_gfx.program_pool, desc->program.id) && "make_pipeline: stale program: its shader was destroyed, or the context was lost");
     NT_ASSERT(blend_state_valid(&desc->blend));
 
     uint32_t id = nt_pool_alloc(&s_gfx.pipeline_pool);
@@ -2133,13 +2109,45 @@ nt_render_target_t nt_gfx_make_render_target(const nt_render_target_desc_t *desc
 
 /* ---- Resource destruction ---- */
 
+/* Live slot only: the program cascade is the one caller. */
+static nt_gfx_result_t destroy_pipeline(uint32_t slot) {
+    nt_gfx_backend_destroy_pipeline(slot);
+    s_gfx.pipeline_keys[slot] = (nt_gfx_pipeline_key_t){0};
+    nt_pool_free(&s_gfx.pipeline_pool, s_gfx.pipeline_pool.slots[slot].id);
+    return NT_GFX_RESULT_ACCEPTED;
+}
+
+/* Live slot only: the shader cascade is the one caller. Pipelines go high to low, see the loss wipe. */
+static nt_gfx_result_t destroy_program(uint32_t slot) {
+    const uint32_t id = s_gfx.program_pool.slots[slot].id;
+    for (uint32_t i = s_gfx.pipeline_pool.capacity; i >= 1; i--) {
+        if (pipeline_program(i) != id) {
+            continue;
+        }
+        NT_GFX_BEGIN(NT_GFX_OP_DESTROY, NT_GFX_OBJECT_PIPELINE, s_gfx.pipeline_pool.slots[i].id);
+        NT_GFX_END(destroy_pipeline(i));
+    }
+    nt_gfx_backend_destroy_program(slot);
+    s_gfx.program_metas[slot] = (nt_gfx_program_meta_t){0};
+    nt_pool_free(&s_gfx.program_pool, id);
+    return NT_GFX_RESULT_ACCEPTED;
+}
+
 static nt_gfx_result_t destroy_shader(nt_shader_t shd) {
     if (shd.id == 0) {
-        return NT_GFX_RESULT_INVALID_HANDLE; /* invalid-zero is a first-class value, as for programs */
+        return NT_GFX_RESULT_INVALID_HANDLE; /* invalid-zero is a first-class value: owners destroy cleared handles at shutdown */
     }
     if (!nt_pool_valid(&s_gfx.shader_pool, shd.id)) {
         NT_LOG_ERROR("destroy_shader: invalid handle");
         return NT_GFX_RESULT_INVALID_HANDLE;
+    }
+    /* Its programs go first, each with its pipelines and its own DESTROY; the shader's frame-rule check covers them. */
+    for (uint32_t i = s_gfx.program_pool.capacity; i >= 1; i--) {
+        if (s_gfx.program_metas[i].vs != shd.id && s_gfx.program_metas[i].fs != shd.id) {
+            continue;
+        }
+        NT_GFX_BEGIN(NT_GFX_OP_DESTROY, NT_GFX_OBJECT_PROGRAM, s_gfx.program_pool.slots[i].id);
+        NT_GFX_END(destroy_program(i));
     }
     uint32_t slot = nt_pool_slot_index(shd.id);
     nt_gfx_backend_destroy_shader(s_gfx.shader_backends[slot]);
@@ -2153,48 +2161,6 @@ void nt_gfx_destroy_shader(nt_shader_t shd) {
     NT_GFX_ASSERT_FRAME_RULE(&s_gfx.shader_pool, shd.id);
     NT_GFX_BEGIN(NT_GFX_OP_DESTROY, NT_GFX_OBJECT_SHADER, shd.id);
     NT_GFX_END(destroy_shader(shd));
-}
-
-/* Live slot only: the program cascade is the one caller. */
-static nt_gfx_result_t destroy_pipeline(uint32_t slot) {
-    nt_gfx_backend_destroy_pipeline(slot);
-    s_gfx.pipeline_keys[slot] = (nt_gfx_pipeline_key_t){0};
-    nt_pool_free(&s_gfx.pipeline_pool, s_gfx.pipeline_pool.slots[slot].id);
-    return NT_GFX_RESULT_ACCEPTED;
-}
-
-static nt_gfx_result_t destroy_program(nt_program_t prog) {
-    /* NT_PROGRAM_INVALID is a first-class value -- games clear their handles on
-     * context loss and destroy them again at shutdown. Not an error. */
-    if (prog.id == 0) {
-        return NT_GFX_RESULT_INVALID_HANDLE;
-    }
-    /* A stale non-zero handle means the owner lost track of which programs it
-     * still holds -- the one mistake this ownership model cannot absorb. */
-    NT_ASSERT(nt_pool_valid(&s_gfx.program_pool, prog.id) && "destroy_program: stale handle -- clear the handle to NT_PROGRAM_INVALID when you destroy it");
-    /* Dependent pipelines cannot draw again; reclaim their slots now, high to low (see the loss
-     * wipe). Each records its own DESTROY; the program's frame-rule check already covers them. */
-    for (uint32_t i = s_gfx.pipeline_pool.capacity; i >= 1; i--) {
-        if (pipeline_program(i) != prog.id) {
-            continue;
-        }
-        NT_GFX_BEGIN(NT_GFX_OP_DESTROY, NT_GFX_OBJECT_PIPELINE, s_gfx.pipeline_pool.slots[i].id);
-        NT_GFX_END(destroy_pipeline(i));
-    }
-    uint32_t slot = nt_pool_slot_index(prog.id);
-    if (program_has_gpu(slot)) {
-        nt_gfx_backend_destroy_program(slot);
-    }
-    s_gfx.program_states[slot] = NT_GFX_PROGRAM_NONE;
-    NT_GFX_DROP_PROGRAM_SOURCES(slot);
-    nt_pool_free(&s_gfx.program_pool, prog.id);
-    return NT_GFX_RESULT_ACCEPTED;
-}
-
-void nt_gfx_destroy_program(nt_program_t prog) {
-    NT_GFX_ASSERT_FRAME_RULE(&s_gfx.program_pool, prog.id);
-    NT_GFX_BEGIN(NT_GFX_OP_DESTROY, NT_GFX_OBJECT_PROGRAM, prog.id);
-    NT_GFX_END(destroy_program(prog));
 }
 
 static nt_gfx_result_t destroy_vertex_input(nt_vertex_input_t vi) {
@@ -2218,7 +2184,7 @@ void nt_gfx_destroy_vertex_input(nt_vertex_input_t vi) {
 
 static nt_gfx_result_t destroy_buffer(nt_buffer_t buf) {
     if (buf.id == 0) {
-        return NT_GFX_RESULT_INVALID_HANDLE; /* invalid-zero is a first-class value, as for programs */
+        return NT_GFX_RESULT_INVALID_HANDLE; /* invalid-zero is a first-class value: owners destroy cleared handles at shutdown */
     }
     if (!nt_pool_valid(&s_gfx.buffer_pool, buf.id)) {
         NT_LOG_ERROR("destroy_buffer: invalid handle");
@@ -2289,13 +2255,6 @@ nt_texture_t nt_gfx_render_target_color(nt_render_target_t rt) {
 
 bool nt_gfx_render_target_valid(nt_render_target_t rt) { return nt_pool_valid(&s_gfx.render_target_pool, rt.id); }
 
-bool nt_gfx_shader_ready(nt_shader_t shd) {
-    if (!nt_pool_valid(&s_gfx.shader_pool, shd.id)) {
-        return false;
-    }
-    return s_gfx.shader_backends[nt_pool_slot_index(shd.id)] != 0;
-}
-
 bool nt_gfx_program_valid(nt_program_t prog) { return nt_pool_valid(&s_gfx.program_pool, prog.id); }
 
 bool nt_gfx_pipeline_valid(nt_pipeline_t pip) { return nt_pool_valid(&s_gfx.pipeline_pool, pip.id); }
@@ -2306,7 +2265,7 @@ bool nt_gfx_program_ready(nt_program_t prog) {
     if (!nt_pool_valid(&s_gfx.program_pool, prog.id)) {
         return false;
     }
-    return s_gfx.program_states[nt_pool_slot_index(prog.id)] == NT_GFX_PROGRAM_READY;
+    return s_gfx.program_metas[nt_pool_slot_index(prog.id)].ready;
 }
 
 nt_program_t nt_gfx_pipeline_program(nt_pipeline_t pip) {
@@ -2368,7 +2327,7 @@ static nt_gfx_result_t bind_pipeline(nt_pipeline_t pip) {
      * and a program without samplers needs none. */
     if (s_gfx.bound_pipeline == 0 || pipeline_program(nt_pool_slot_index(s_gfx.bound_pipeline)) != program) {
         const uint32_t program_slot = nt_pool_slot_index(program);
-        NT_ASSERT(s_gfx.program_states[program_slot] == NT_GFX_PROGRAM_READY && "bind_pipeline: program is not ready -- gate draws on nt_gfx_program_ready");
+        NT_ASSERT(s_gfx.program_metas[program_slot].ready && "bind_pipeline: program is not ready -- gate draws on nt_gfx_program_ready");
         const bool samples = nt_gfx_backend_program_sampler_mask(program_slot) != 0;
         s_gfx.texture_set_applied = !samples;
         s_gfx.blocks_checked = false;

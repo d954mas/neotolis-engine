@@ -17,9 +17,11 @@
 #include "nt_font_format.h"
 #include "render/nt_render_defs.h"
 #include "renderers/nt_text_renderer.h"
+#include "resource/nt_resource.h"
 #include "test_helpers/nt_gfx_test_desc.h"
 #include "test_helpers/nt_gfx_test_frame.h"
 #include "test_helpers/nt_test_font_blob.h"
+#include "test_helpers/nt_test_shaders.h"
 #include "unity.h"
 #include "window/nt_window.h"
 
@@ -56,6 +58,7 @@ void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 4, .max_meshes = 2, .max_vertex_inputs = 4, .max_render_targets = 2));
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
+    nt_resource_init();
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
     nt_font_init(&(nt_font_desc_t){.max_fonts = 2});
 
@@ -68,14 +71,15 @@ void setUp(void) {
 
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
-    const nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    s_material = nt_material_create(&(nt_material_create_desc_t){.program = program, .cull_mode = NT_CULL_NONE, .label = "native_text_row"});
+    const nt_test_shaders_t shaders = nt_test_shaders(vs, fs);
+    nt_test_gfx_link_wait(shaders.program, g_nt_window.fb_width, g_nt_window.fb_height);
+    s_material = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .cull_mode = NT_CULL_NONE, .label = "native_text_row"});
 }
 
 void tearDown(void) {
     nt_text_renderer_shutdown();
     nt_material_shutdown();
+    nt_resource_shutdown();
     nt_font_destroy(s_font);
     nt_font_shutdown();
 
@@ -185,9 +189,9 @@ static nt_material_t make_text_material(bool solid) {
     }
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = solid ? s_solid_fs : fs_source});
-    const nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    return nt_material_create(&(nt_material_create_desc_t){.program = program, .cull_mode = NT_CULL_NONE, .label = "native_text"});
+    const nt_test_shaders_t shaders = nt_test_shaders(vs, fs);
+    nt_test_gfx_link_wait(shaders.program, g_nt_window.fb_width, g_nt_window.fb_height);
+    return nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .cull_mode = NT_CULL_NONE, .label = "native_text"});
 }
 
 /* padding_scale > 1 tells the shader of a smaller viewport, which widens the padding by that factor and

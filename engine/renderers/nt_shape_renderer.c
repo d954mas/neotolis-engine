@@ -883,7 +883,7 @@ static void create_gpu(void) {
     make_stream_vertex_inputs(s_shape.stream);
 }
 
-/* A buffer takes its vertex inputs and a program its pipelines along: the instanced vertex inputs
+/* A buffer takes its vertex inputs along and a shader its programs and their pipelines: the instanced vertex inputs
  * die with their template buffers; the batch vertex input has only a borrowed one. */
 static void destroy_gpu(void) {
     nt_gfx_destroy_vertex_input(s_shape.gpu.batch_vi);
@@ -893,10 +893,6 @@ static void destroy_gpu(void) {
     nt_gfx_destroy_buffer(s_shape.gpu.wire_vbo);
     nt_gfx_destroy_buffer(s_shape.gpu.fill_ibo);
     nt_gfx_destroy_buffer(s_shape.gpu.fill_vbo);
-    nt_gfx_destroy_program(s_shape.gpu.line_prog);
-    nt_gfx_destroy_program(s_shape.gpu.wire_prog);
-    nt_gfx_destroy_program(s_shape.gpu.batch_prog);
-    nt_gfx_destroy_program(s_shape.gpu.fill_prog);
     nt_gfx_destroy_shader(s_shape.gpu.line_vs);
     nt_gfx_destroy_shader(s_shape.gpu.wire_vs);
     nt_gfx_destroy_shader(s_shape.gpu.batch_vs);

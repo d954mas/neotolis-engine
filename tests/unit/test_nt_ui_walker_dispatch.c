@@ -115,6 +115,7 @@ static void test_ui_follows_a_replacement_atlas(void) {
 
     ui_walker_fixture_end_frame(&s_fx); /* page textures are not created inside a pass */
     minimal_ui_atlas_t replacement = minimal_ui_atlas_replace(&s_fx.atlas);
+    nt_material_step();
     ui_walker_fixture_next_frame(&s_fx);
     const nt_atlas_t second = minimal_ui_atlas_object(&s_fx.atlas);
     TEST_ASSERT_NOT_EQUAL_UINT32(first.id, second.id);
@@ -123,6 +124,7 @@ static void test_ui_follows_a_replacement_atlas(void) {
     ui_walker_fixture_end_frame(&s_fx);
     nt_resource_assign(s_fx.atlas.handle, s_fx.atlas._atlas_pack, s_fx.atlas._atlas_rid);
     nt_resource_step();
+    nt_material_step();
     minimal_ui_atlas_destroy(&replacement);
     ui_walker_fixture_next_frame(&s_fx);
     const nt_atlas_t back = minimal_ui_atlas_object(&s_fx.atlas);

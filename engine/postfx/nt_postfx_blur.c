@@ -138,7 +138,6 @@ static void pack_kernel_pairs(const float weights[NT_POSTFX_BLUR_MAX_KERNEL], ui
 static void destroy_gpu_resources(void) {
     nt_gfx_destroy_vertex_input(s_blur.vertex_input);
     nt_gfx_destroy_buffer(s_blur.triangle_vbo);
-    nt_gfx_destroy_program(s_blur.program);
     nt_gfx_destroy_shader(s_blur.fs);
     nt_gfx_destroy_shader(s_blur.vs);
     s_blur.vertex_input = NT_VERTEX_INPUT_INVALID;

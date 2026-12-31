@@ -859,7 +859,7 @@ static void assert_no_sources(const nt_gfx_event_t *definition) {
     TEST_ASSERT_EQUAL_UINT32(0, definition->data.program.fragment_glsl.bytes);
 }
 
-/* Stages destroyed before the run, a vertex stage shared by two programs, a program made in the run's second frame
+/* A vertex stage shared by two programs, a program made in the run's second frame
  * with the text of an earlier fragment stage: every source lands once per run, later frames and repeat definitions
  * take the same bytes, and a frame after the run is a trace frame again. */
 static void test_a_run_writes_each_source_once(void) {
@@ -868,9 +868,6 @@ static void test_a_run_writes_each_source_once(void) {
     const nt_shader_t fs2 = shader(NT_SHADER_FRAGMENT, "fragment two");
     const nt_program_t p1 = nt_gfx_make_program(vs, fs1, NULL);
     const nt_program_t p2 = nt_gfx_make_program(vs, fs2, NULL);
-    nt_gfx_destroy_shader(vs);
-    nt_gfx_destroy_shader(fs1);
-    nt_gfx_destroy_shader(fs2);
     nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
     next_frame(); /* opens the run's first frame; the links of p1 and p2 finish in it */
     next_frame();
@@ -919,8 +916,9 @@ static void test_a_run_writes_each_source_once(void) {
     TEST_ASSERT_EQUAL_UINT32(0, trace.payload_bytes);
     TEST_ASSERT_EQUAL_UINT32(1, program_definitions(&trace, p1, d, 2));
     assert_no_sources(d[0]);
-    /* The sources live on in the programs: one destroyed now, the others until shutdown (AddressSanitizer checks both releases). */
-    nt_gfx_destroy_program(p2);
+    /* The shaders own their sources: one released now, the others at shutdown (AddressSanitizer checks both releases). */
+    nt_gfx_destroy_shader(fs2);
+    TEST_ASSERT_FALSE(nt_gfx_program_valid(p2));
 }
 
 /* A stage that does not fit leaves its program UNKNOWN; the other stage and later smaller sources still land. The
@@ -1227,17 +1225,16 @@ static void test_programs_remade_after_a_loss_reuse_their_bytes(void) {
     nt_gfx_capture_replay_end();
 }
 
-/* Husks of a lost context have no sources; their stage sources are released at shutdown all the same (LeakSanitizer checks it). */
-static void test_husks_have_no_sources(void) {
+/* A loss frees the program, so the run's snapshot defines none; its stages are husks whose sources are released at
+ * shutdown all the same (LeakSanitizer checks it). */
+static void test_a_program_freed_by_a_loss_is_not_defined(void) {
     const nt_program_t prog = program("lost vertex", "lost fragment");
     nt_gfx_fake_set_context_lost(true);
     const nt_gfx_capture_view_t view = one_frame_run(s_payload, sizeof(s_payload));
     TEST_ASSERT_TRUE(view.series != 0);
     TEST_ASSERT_EQUAL_UINT32(0, view.payload_bytes);
     const nt_gfx_event_t *d[2];
-    TEST_ASSERT_EQUAL_UINT32(1, program_definitions(&view, prog, d, 2));
-    TEST_ASSERT_EQUAL_UINT32(0, d[0]->data.program.slot);
-    assert_no_sources(d[0]);
+    TEST_ASSERT_EQUAL_UINT32(0, program_definitions(&view, prog, d, 2));
 }
 // #endregion
 
@@ -1314,7 +1311,7 @@ int main(void) {
     RUN_TEST(test_a_run_begins_and_ends_once);
     RUN_TEST(test_runs_restart_in_the_same_storage);
     RUN_TEST(test_programs_remade_after_a_loss_reuse_their_bytes);
-    RUN_TEST(test_husks_have_no_sources);
+    RUN_TEST(test_a_program_freed_by_a_loss_is_not_defined);
     RUN_TEST(test_damaged_text_never_asserts);
 #endif
     return UNITY_END();

@@ -36,7 +36,6 @@
 #include "input/nt_input.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "material/nt_program_ref.h"
 #include "math/nt_math.h"
 #include "memory/nt_mem_scratch.h"
 #include "metrics/nt_metrics.h"
@@ -148,24 +147,7 @@ static nt_material_t s_sprite_material;
 static nt_material_t s_text_material;
 static nt_material_t s_overlay_sprite_material; /* depth-off overlay materials: the F2 inspector and the HUD */
 static nt_material_t s_overlay_text_material;
-static nt_program_ref_t s_sprite_cutoff_program;
-static nt_program_ref_t s_sprite_program;
-static nt_program_ref_t s_text_program; /* all text: no depth writes */
 
-/* Links each pair once both its stages are ready. The programs are ours:
- * materials only borrow the handles, and context loss forces a relink. */
-static void link_programs(void) {
-    if (nt_program_ref_update(&s_sprite_cutoff_program)) {
-        nt_material_set_program(s_sprite_material, s_sprite_cutoff_program.program);
-    }
-    if (nt_program_ref_update(&s_sprite_program)) {
-        nt_material_set_program(s_overlay_sprite_material, s_sprite_program.program);
-    }
-    if (nt_program_ref_update(&s_text_program)) {
-        nt_material_set_program(s_text_material, s_text_program.program);
-        nt_material_set_program(s_overlay_text_material, s_text_program.program);
-    }
-}
 static nt_font_t s_font;
 
 /* UI. */
@@ -791,11 +773,7 @@ static void frame(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
         nt_resource_restore_gpu();
-        /* Materials keep their handles and draw again once their programs relink. */
         nt_shape_renderer_restore_gpu();
-        nt_program_ref_drop(&s_sprite_cutoff_program);
-        nt_program_ref_drop(&s_sprite_program);
-        nt_program_ref_drop(&s_text_program);
         /* The font keeps its CPU data; nt_font_step rebuilds its GPU textures. */
     }
     nt_input_poll();
@@ -840,7 +818,7 @@ static void frame(void) {
     nt_http_update();
     take_pack();
     nt_resource_step();
-    link_programs();
+    nt_material_step();
 
     const float fb_w = (float)(g_nt_window.fb_width > 0 ? g_nt_window.fb_width : 800);
     const float fb_h = (float)(g_nt_window.fb_height > 0 ? g_nt_window.fb_height : 600);
@@ -880,11 +858,8 @@ static void frame(void) {
 
     nt_font_step();
 
-    const nt_material_info_t *sprite_info = nt_material_get_info(s_sprite_material);
-    const nt_material_info_t *text_info = nt_material_get_info(s_text_material);
     /* A minimized window (empty framebuffer) skips the UI frame; the 800x600 stand-in only keeps the scene math finite. */
-    const bool ui_can_render =
-        g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && sprite_info && nt_gfx_program_ready(sprite_info->program) && text_info && nt_gfx_program_ready(text_info->program);
+    const bool ui_can_render = g_nt_window.fb_width > 0 && g_nt_window.fb_height > 0 && nt_material_ready(s_sprite_material) && nt_material_ready(s_text_material);
 
     if (ui_can_render) {
         nt_pointer_t aim = g_nt_input.pointers[g_nt_input.primary];
@@ -932,15 +907,13 @@ static void frame(void) {
     }
 
     /* HUD: ortho VP. */
-    if (text_info && nt_gfx_program_ready(text_info->program)) {
+    if (nt_material_ready(s_text_material)) {
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, &uniforms_2d, sizeof uniforms_2d);
         draw_hud(fb_w, fb_h);
     }
 
     /* The inspector sprite uses a separate program that may become ready after the UI's. */
-    const nt_material_info_t *insp_sprite = nt_material_get_info(s_overlay_sprite_material);
-    const nt_material_info_t *insp_text = nt_material_get_info(s_overlay_text_material);
-    const bool inspector_can_render = insp_sprite && nt_gfx_program_ready(insp_sprite->program) && insp_text && nt_gfx_program_ready(insp_text->program);
+    const bool inspector_can_render = nt_material_ready(s_overlay_sprite_material) && nt_material_ready(s_overlay_text_material);
 
     if (ui_can_render && inspector_can_render && nt_ui_inspector_is_active(s_ctx)) {
         /* Sidebar tree is its own screen-space pass (ortho): the HUD above bound that view. */
@@ -1036,20 +1009,15 @@ int main(int argc, char *argv[]) {
 
     s_pack_id = nt_example_open_pack(NT_EXAMPLE_PACK("ui_3d_demo", "ui_3d_demo.ntpack"));
 
-    s_sprite_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
-    s_sprite_program.label = "ui_3d_demo/sprite";
-    s_sprite_cutoff_program.vs = s_sprite_program.vs; /* one vertex stage, two fragment variants */
-    s_sprite_cutoff_program.label = "ui_3d_demo/sprite_cutoff";
-    s_sprite_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE);
-    s_sprite_cutoff_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_CUTOFF_FRAG, NT_ASSET_SHADER_CODE);
-    s_text_program.vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
-    s_text_program.label = "ui_3d_demo/text";
-    s_text_program.fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
     s_atlas_handle = nt_resource_declare(ASSET_ATLAS_UI_3D_DEMO_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ctx, s_atlas_handle, ASSET_ATLAS_REGION_UI_3D_DEMO_ATLAS__WHITE.value);
 
     /* Handle is valid immediately; fill late-bound button-bg refs upfront. */
     init_button_styles();
+
+    const nt_resource_t sprite_vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE);
+    const nt_resource_t text_vs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE);
+    const nt_resource_t text_fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE);
 
     /* World-mounted UI: panel backgrounds write depth so overlapping panels sort by depth; labels do not.
      * The cutoff sprite variant discards transparent button corners so they don't punch depth; the
@@ -1061,6 +1029,8 @@ int main(int argc, char *argv[]) {
         .cull_mode = NT_CULL_NONE,
         .params = (const float[4]){1.0F / 255.0F}, /* sprite_cutoff.frag: Material { vec4 u_alpha_cutoff; } */
         .params_size = 4 * sizeof(float),
+        .vertex_shader = sprite_vs,
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_CUTOFF_FRAG, NT_ASSET_SHADER_CODE),
         .label = "ui_3d_demo_sprite",
     });
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
@@ -1068,6 +1038,8 @@ int main(int argc, char *argv[]) {
         .depth_test = true,
         .depth_write = false,
         .cull_mode = NT_CULL_NONE,
+        .vertex_shader = text_vs,
+        .fragment_shader = text_fs,
         .label = "ui_3d_demo_text",
     });
 
@@ -1080,6 +1052,8 @@ int main(int argc, char *argv[]) {
         .depth_test = false,
         .depth_write = false,
         .cull_mode = NT_CULL_NONE,
+        .vertex_shader = sprite_vs,
+        .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
         .label = "ui_3d_demo_inspector_sprite",
     });
     s_overlay_text_material = nt_material_create(&(nt_material_create_desc_t){
@@ -1087,6 +1061,8 @@ int main(int argc, char *argv[]) {
         .depth_test = false,
         .depth_write = false,
         .cull_mode = NT_CULL_NONE,
+        .vertex_shader = text_vs,
+        .fragment_shader = text_fs,
         .label = "ui_3d_demo_inspector_text",
     });
     nt_ui_inspector_set_materials(s_ctx, s_overlay_sprite_material, s_overlay_text_material);
@@ -1120,9 +1096,6 @@ int main(int argc, char *argv[]) {
     nt_material_destroy(s_text_material);
     nt_material_destroy(s_overlay_sprite_material);
     nt_material_destroy(s_overlay_text_material);
-    nt_program_ref_drop(&s_sprite_cutoff_program);
-    nt_program_ref_drop(&s_sprite_program);
-    nt_program_ref_drop(&s_text_program);
     nt_material_shutdown();
     nt_debug_overlay_shutdown();
     nt_resource_shutdown();

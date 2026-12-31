@@ -44,10 +44,10 @@ UV and luma math runs in `highp` (the samples themselves are `mediump`): in fp16
 lose precision past about 1024 pixels and the edge search lands on the wrong texels. Alpha is filtered with the color: flat regions keep the
 source alpha exactly.
 
-Each draw is one attribute-less triangle (`gl_VertexID`), so the helper owns no buffer. It owns two
-programs (and with them their pipelines) over one vertex shader, and one empty vertex input; it destroys
-its shader stages once the programs are made, and its sampler is a gfx-cached sampler object, not
-destroyed by the helper. A draw binds its pipeline, vertex input and texture, restores none of them and
+Each draw is one attribute-less triangle (`gl_VertexID`), so the helper owns no buffer. It owns
+three shaders, which gfx links into two programs over one vertex shader, and one empty vertex input;
+its sampler is a gfx-cached sampler object, not destroyed by the helper. A draw binds its pipeline,
+vertex input and texture, restores none of them and
 binds no uniform block. Init, restore and the lost-context return follow `nt_postfx_blur`
 ([Module Layout](../core/module-layout.md)). While the context is lost, and while a program links after
 init or a restore, its draw records nothing; until the FXAA program links, `nt_postfx_present_fxaa`

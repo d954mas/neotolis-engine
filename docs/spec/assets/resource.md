@@ -4,7 +4,7 @@ A pack is a file with a list of assets. A name is what the game draws with. The
 game decides which asset stands under a name, and an asset lives while at least
 one name points at it. Covers packs, names, replacement, callbacks, owned asset
 data, context loss, asset types with the NT_ASSET_FONT and NT_ASSET_ATLAS binary
-formats, placeholder policy, and `nt_hash` identity hashing.
+formats, and `nt_hash` identity hashing.
 
 Related: [Async Loading](async-loading.md), [Pack Format](ntpack.md), [Builder Architecture](../builder/builder.md)
 
@@ -38,6 +38,7 @@ if (nt_resource_pack_state(game_pack) == NT_PACK_STATE_READY) {
     nt_resource_close(game_pack); /* a closed pack is never READY, so this runs once */
 }
 nt_resource_step();
+nt_material_step(); /* when the game has materials */
 ```
 
 | Situation | Calls |
@@ -85,9 +86,8 @@ step, under the same handle. If the new asset fails, the name keeps the old one.
 the shown asset again cancels the replacement. Assigning a FAILED asset tries it again;
 repeating an assignment otherwise changes nothing.
 
-`nt_resource_get()` returns the runtime handle under the name, 0 while it is empty; an empty
-texture name returns the [placeholder](#placeholder-policy). `nt_resource_is_ready()` means the
-name shows its own object. For textures, ready does not verify GPU storage allocation or
+`nt_resource_get()` returns the runtime handle under the name, 0 while it is empty;
+`nt_resource_is_ready()` means it is not 0. For textures, ready does not verify GPU storage allocation or
 upload success; texture creation does not poll GPU errors. `NT_RESOURCE_INVALID` reads as an
 empty name; a handle that was never declared asserts.
 
@@ -97,7 +97,8 @@ created. A bound object is READY. With nothing assigned the state is NONE: after
 pack has no entry of this name, so look for a misspelled one. Before drawing ask
 `is_ready`; to learn that a replacement is over ask `get_state`.
 
-A cleared name is empty at once: a material that samples it asserts unless a placeholder is set.
+A cleared name is empty at once: a material that samples it asserts unless a
+[placeholder](../render/material.md#placeholder-texture) is set.
 Sprites already synced to a cleared atlas may draw until the next step.
 
 ## Packs
@@ -161,7 +162,7 @@ step walks only the pack records until something changes again.
 epochs mean that handles read since then still name live objects, so a consumer skips its
 sync. `assign`, `bind`, `clear`, `unload` and `nt_resource_restore_gpu` are reported by the next step: until
 then a cached view of a cleared name's object stays valid, unless the object was a bound one and the game
-destroyed it. A new placeholder is not reported.
+destroyed it.
 
 ## Shared bytes
 
@@ -245,8 +246,6 @@ At the start of the iteration, right after `nt_gfx_begin_frame` and before the
 frame's first pass, `nt_resource_step()` and `nt_font_step()`, when
 `context_restored` is true, the game:
 
-- destroys its own `nt_program_t` handles and sets each handle variable to
-  `NT_PROGRAM_INVALID`. Destroying a stale non-zero handle asserts
 - calls the restore entry point of every active GPU-owning module, and destroys and
   recreates its own GPU objects
 - calls `nt_resource_restore_gpu()` once
@@ -254,29 +253,25 @@ frame's first pass, `nt_resource_step()` and `nt_font_step()`, when
 It then runs its resource step and renders the iteration normally. Assets that
 are not ready yet are handled by the normal readiness gates, as during loading.
 
-Program destruction and renderer restoration may occur in either order.
-Destroying a program destroys its pipelines, destroying a pipeline never consults
-its program, and restore entry points discard queued work without flushing:
+The loss has already freed every program, pipeline, vertex input and render target, so a program handle kept by the game
+is stale: overwrite it, there is nothing to destroy. Restore entry points discard queued work without flushing:
 work queued before the loss names pipelines and vertex inputs the loss freed.
 
-Apart from shader slots, no step needs pool headroom over the steady state: every rebuild destroys before
-it recreates, whether it is a renderer relinking inside its own restore entry
-point or `nt_program_ref_drop` freeing a dead handle before `nt_program_ref_update` links again. Stages
-compiled only to link a program do need free slots, because the dead pack stages keep theirs until the resource
-step: `nt_postfx_present_restore_gpu` needs three, as many as its init.
+No step needs pool headroom over the steady state: every rebuild destroys before
+it recreates.
 
 Restore entry points leave never-initialized or explicitly shut-down modules
 untouched, so a game may call all of them without activating unused renderers.
 
-`nt_shape_renderer`, `nt_postfx_blur` and `nt_postfx_present` own their programs and relink embedded
-sources inside their restore entry points. Until those links finish (at startup and
+`nt_shape_renderer`, `nt_postfx_blur` and `nt_postfx_present` keep shaders of embedded sources and make them and their
+programs again inside their restore entry points. Until those links finish (at startup and
 after a restore), shape flush drops its queued shapes, `nt_postfx_blur_gaussian`
 validates its pass, records nothing and returns false, leaving `dest` unwritten, and
 the `nt_postfx_present` draws record nothing; while only the FXAA program links, its FXAA draw presents
 the copy. A loss during a restore latches in
 gfx, and the next context restore calls the entry points again; owners keep no
-retry state. `nt_mesh_renderer`, `nt_sprite_renderer`, and `nt_text_renderer` borrow game material programs:
-the game relinks them. The
+retry state. `nt_mesh_renderer`, `nt_sprite_renderer`, and `nt_text_renderer` draw with the materials' programs,
+which `nt_material_step` brings back. The
 mesh, sprite and text renderers have no restore entry point: they
 own no buffer, they ask gfx for their pipelines again (the loss freed them), the sprite and text vertex-input
 caches validate on lookup and recreate what the loss freed, and meshes make
@@ -289,17 +284,14 @@ Draw entry points that check handles before gfx (`nt_mesh_renderer_draw`,
 `nt_postfx_blur_gaussian`, `nt_postfx_present_copy`, `nt_postfx_present_fxaa`) return at
 once while `g_nt_gfx.context_lost`, so a game may keep calling them through a loss,
 including after a restore that met a second loss and left handles 0.
-`nt_sprite_renderer_set_material` accepts a material whose relink met that loss;
-its emits draw nothing until its new program is ready.
 
 Every restore entry point is an inactive no-op and returns void. GPU creation
 inside it runs in a straight line: a loss latches in gfx and the next context
 restore calls it again, and a failure on a live context asserts.
 
-Materials survive teardown and retain their old program handles. Destroying a
-program bumps its slot generation, so `nt_gfx_program_ready(info->program)`
-reports false. Material handles remain unchanged; ECS components, the UI context,
-and game-side structures need no re-binding.
+Materials survive the loss: their handles do not change, so ECS components, the UI context
+and game-side structures need no re-binding. `nt_material_ready` is false until their programs link again and
+their textures, or the placeholder, are back.
 
 `nt_resource_restore_gpu` empties at once the names that show an asset of a GPU type. The
 engine fixes the GPU types per asset type: MESH, TEXTURE, SHADER_CODE and ATLAS. The next step
@@ -317,28 +309,22 @@ again once those assets are created. A failed attempt is
 repeated as the game set for that URL ([Retries](async-loading.md#retries)). A pack that is loading when the context is lost goes on loading. If a loss catches a name between two
 assets, whichever is created first is shown, and the assigned one replaces it when ready.
 
-Programs from file-backed stages come back as the resource step re-activates
-their stages from `NT_ASSET_SHADER_CODE` within its activation budget, starting
-with the restored iteration's own step. The game links a new program once both
-stages are ready and assigns it with `nt_material_set_program`. Assigning the same handle
-is a no-op, so each material may be gated on its own program every frame without
-an assignment latch. An open pack's assets return on the next steps within the activation
+Materials with pack shaders come back without game code: the resource step creates the shaders again within its
+activation budget, starting with the restored iteration's own step, and `nt_material_step` after it takes their
+new program. An open pack's assets return on the next steps within the activation
 budget; a closed pack must download first. Rebuild resource-dependent render state when the
 names are ready.
 
 The mesh, sprite and text renderers skip a material whose program is not ready
-(still linking, or lost). The skip is normal runtime state, not a
-caller error: `nt_sprite_renderer_set_material` asserts only that a program was
-assigned, and its emits draw nothing until the program is ready.
-`nt_text_renderer_set_material` also asserts only assignment, not liveness; the
-game stops feeding it once its program gate goes false. During the UI walk, `nt_ui` calls
-those setters for declared widgets, so gate widget declarations on program
-availability.
+(a shader is missing, the link runs, or the context was lost). The skip is normal runtime state, not a
+caller error: `nt_sprite_renderer_set_material` and `nt_text_renderer_set_material` accept such a material, and
+draws with it do nothing until its program is ready.
 
 `nt_resource_restore_gpu()` leaves bound objects alone. The game destroys its own dead object,
-creates a new one from its source data and binds it again. Binding drops the name's assignment, so
-do not bind a temporary stand-in under the name of a pack asset: textures have the
-[placeholder](#placeholder-policy), and for other types the game keeps the stand-in in its own
+creates a new one from its source data and binds it again, a shader made at run time too. Clear the
+name before destroying a live object it shows: otherwise the name keeps showing a dead handle. Binding
+drops the name's assignment, so do not bind a temporary stand-in under the name of a pack asset: textures have the
+[placeholder](../render/material.md#placeholder-texture), and for other types the game keeps the stand-in in its own
 variable and draws with it until the name is ready.
 
 Render targets and their attachment textures are game-owned: a loss frees the
@@ -597,15 +583,6 @@ All geometry, scale and pages are ready before a name shows the atlas: an atlas 
 The step after a context restore, or after the last name leaves the object, destroys it. The next object gets a new handle and its own region indices. There is no merge, no tombstone and no stable index across objects: geometry and pages switch together, so new UVs never meet old pages. Region indices and views are valid for one object only; persistent state holds region references.
 
 A region reference `nt_atlas_region_ref_t {name_hash, atlas}` (16 bytes) names a region by atlas resource and name hash. It is a plain value: copy it, keep it in const styles, set it before the atlas loads. `nt_atlas_ref_resolve(ref)` returns `nt_atlas_sprite_t {atlas, region}`, the object the region lives in and its index there, or atlas 0 when the resource is not ready or the name is absent: read nothing and draw nothing then. Each call finds the name in the current object (one hash probe); the reference caches nothing, so it can never go stale. State that needs the region every frame for many items (`nt_sprite_comp`) keeps its own resolved copy and refreshes it when the object changes. A name absent from the current object warns once per message through `nt_log_warn_unique` in every assert mode and leaves the reference unresolved; it may resolve again against a later object. Resolving a resource of another type asserts.
-
-## Placeholder policy
-
-`nt_resource_set_placeholder_texture(res)` names a texture that stands in for every empty texture
-name: `nt_resource_get()` returns its handle while the asked name has none. The placeholder is an
-ordinary name, assigned from a pack or bound; while it is empty there is no substitution, so a game with
-an activation budget declares it first. A
-substituted name does not become ready. Other types have no placeholder and return 0.
-`NT_RESOURCE_INVALID` turns the placeholder off.
 
 ## nt_hash -- Identity Hashing
 

@@ -170,8 +170,8 @@ four archive boundaries (`nt_skeletal`, `nt_skeletal_assets`,
 
 `nt_postfx_blur` is a gaussian blur helper, not a post-processing graph. It
 borrows a ready source texture and valid temp and destination targets for each
-call; their dimensions must match. The helper owns its shader stages, program
-(gfx frees the program's pipeline with it), and fullscreen primitive, but it does
+call; their dimensions must match. The helper owns its shader stages
+(gfx frees their program and pipeline with them) and fullscreen primitive, but it does
 not allocate, destroy, or retain caller handles.
 The source uses any `sampler2D` color format — the uncompressed set (`R8`,
 `RG8`, `RGB8`, `RGBA8`, `RGBA16F`, `RGBA32F`), the block-compressed set

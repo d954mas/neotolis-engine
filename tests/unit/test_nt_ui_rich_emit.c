@@ -537,7 +537,8 @@ static void test_inline_image_defaults_material_from_ctx(void) {
 static nt_material_t make_rich_custom_material(float first_default) {
     nt_material_create_desc_t desc;
     memset(&desc, 0, sizeof desc);
-    desc.program = nt_material_get_info(s_fx.sprite_material)->program;
+    desc.vertex_shader = s_fx.sprite_shaders.vs;
+    desc.fragment_shader = s_fx.sprite_shaders.fs;
     desc.attr_map[0] = (nt_material_attr_desc_t){.stream_name = "a_game", .location = 4, .default_value = {first_default, 0.25F, 0.5F, 1.0F}};
     desc.attr_map_count = 1;
     desc.has_attr_defaults = true;
@@ -721,6 +722,7 @@ static void test_inline_image_resolves_by_name(void) {
     /* A replacement atlas moves the region: the next frame follows it. */
     ui_walker_fixture_end_frame(&s_fx); /* page textures are not created inside a pass */
     minimal_ui_atlas_t replacement = minimal_ui_atlas_replace(&s_fx.atlas);
+    nt_material_step();
     ui_walker_fixture_next_frame(&s_fx);
     frame_text_image_text(mat, NT_RICH_VALIGN_MIDDLE, 0xFFFFFFFFU);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(replacement.white_region_idx, nt_ui_rich_test_image_region(s_fx.ctx), "widget follows the replacement");

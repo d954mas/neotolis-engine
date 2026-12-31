@@ -146,13 +146,9 @@ void nt_resource_clear(nt_resource_t res);
 /* Closes the pack if it is open and takes its assets, shown or assigned, off every name. A pack the registry forgot is fine. */
 void nt_resource_unload(nt_pack_t handle);
 
-/* An empty texture name shows this name's texture instead; it does not become ready. NT_RESOURCE_INVALID turns it off. */
-void nt_resource_set_placeholder_texture(nt_resource_t res);
-
-/* Runtime handle under the name, 0 while empty; an empty texture name returns the placeholder's, so ask nt_resource_is_ready.
- * Like the next two calls, it reads NT_RESOURCE_INVALID as an empty name. */
+/* Runtime handle under the name, 0 while empty. Like the next two calls, it reads NT_RESOURCE_INVALID as an empty name. */
 uint32_t nt_resource_get(nt_resource_t handle);
-/* The name shows its own object, not the placeholder. */
+/* nt_resource_get is not 0. */
 bool nt_resource_is_ready(nt_resource_t handle);
 /* State of the last assignment: REGISTERED until the name shows it, FAILED if it could not be created, though the name
  * may still show the previous object. READY for a bound object, NONE when nothing is assigned: often a misspelled name. */
@@ -161,8 +157,7 @@ nt_asset_state_t nt_resource_get_state(nt_resource_t handle);
 uint8_t nt_resource_get_asset_type(nt_resource_t handle);
 
 /* Advances in every step that has work: names, assets or pack bytes changed. Equal epochs mean the handles read since
- * then still name live objects. The next step reports assign, bind, clear, unload and restore_gpu; a new placeholder is
- * not reported. */
+ * then still name live objects. The next step reports assign, bind, clear, unload and restore_gpu. */
 uint32_t nt_resource_publication_epoch(void);
 
 /* ---- Activation time budget ---- */
@@ -199,9 +194,8 @@ typedef struct {
 
 typedef struct {
     nt_hash64_t name;
-    nt_resource_source_t current; /* what the name shows, or will again after a context loss */
+    nt_resource_source_t current; /* what the name shows, or will again after a context loss; {0} for an empty name and for an object bound by the game */
     nt_resource_source_t pending; /* assigned, not shown yet */
-    uint32_t runtime_handle;      /* never the placeholder's; without current it is an object bound by the game */
 } nt_resource_name_info_t;
 
 /* The declared names are the handles {1} to {count}, in declaration order. */

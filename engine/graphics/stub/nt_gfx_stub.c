@@ -101,8 +101,6 @@ nt_render_target_t nt_gfx_make_render_target(const nt_render_target_desc_t *desc
 
 void nt_gfx_destroy_shader(nt_shader_t shd) { (void)shd; }
 
-void nt_gfx_destroy_program(nt_program_t prog) { (void)prog; }
-
 void nt_gfx_destroy_vertex_input(nt_vertex_input_t vi) { (void)vi; }
 
 void nt_gfx_destroy_buffer(nt_buffer_t buf) { (void)buf; }
@@ -123,11 +121,6 @@ bool nt_gfx_render_target_valid(nt_render_target_t rt) {
 
 bool nt_gfx_texture_ready(nt_texture_t tex) {
     (void)tex;
-    return false;
-}
-
-bool nt_gfx_shader_ready(nt_shader_t shd) {
-    (void)shd;
     return false;
 }
 

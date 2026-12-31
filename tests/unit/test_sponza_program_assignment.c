@@ -9,14 +9,10 @@
 
 #include "material/nt_material.h"
 
-static void count_material_assignment(nt_material_t material, nt_program_t program);
-
-/* Keep the production loader and link gate in the same translation unit. */
+/* Keep the production loader in the same translation unit. */
 #define main nt_sponza_example_main
-#define nt_material_set_program count_material_assignment
-// NOLINTNEXTLINE(bugprone-suspicious-include): exercise the real static loader and link gate.
+// NOLINTNEXTLINE(bugprone-suspicious-include): exercise the real static loader.
 #include "../../examples/sponza/main.c"
-#undef nt_material_set_program
 #undef main
 
 #include "graphics/nt_gfx_internal.h"
@@ -26,7 +22,6 @@ static void count_material_assignment(nt_material_t material, nt_program_t progr
 
 #define TEST_NODE_COUNT 4U
 
-static uint32_t s_assignment_count;
 static uint32_t s_test_pack_count;
 static const uint8_t s_expected_types[TEST_NODE_COUNT] = {SPONZA_SHADER_FULL, SPONZA_SHADER_DIFFUSE, SPONZA_SHADER_ALPHA, SPONZA_SHADER_DIFFUSE};
 
@@ -40,11 +35,6 @@ static const nt_hash64_t s_fragment_ids[3] = {
     ASSET_SHADER_ASSETS_SHADERS_SPONZA_DIFFUSE_FRAG,
     ASSET_SHADER_ASSETS_SHADERS_SPONZA_ALPHA_FRAG,
 };
-
-static void count_material_assignment(nt_material_t material, nt_program_t program) {
-    s_assignment_count++;
-    nt_material_set_program(material, program);
-}
 
 static void load_asset(nt_hash64_t rid, uint8_t type, const void *data, uint32_t size) {
     const uint32_t header_size = (uint32_t)(sizeof(NtPackHeader) + sizeof(NtAssetEntry));
@@ -83,6 +73,7 @@ static void load_manifest(void) {
     }
     load_asset(ASSET_BLOB_SPONZA_MANIFEST, NT_ASSET_BLOB, bytes, sizeof(bytes));
     nt_resource_step();
+    nt_material_step();
     TEST_ASSERT_TRUE(nt_resource_is_ready(s_manifest_handle));
     load_scene_from_manifest();
     TEST_ASSERT_TRUE(s_scene_loaded);
@@ -98,46 +89,45 @@ static void load_stage(uint32_t type, nt_shader_stage_t stage) {
     load_asset(stage == NT_SHADER_STAGE_VERTEX ? s_vertex_ids[type] : s_fragment_ids[type], NT_ASSET_SHADER_CODE, bytes, sizeof(bytes));
 }
 
+static void step_resources(void) {
+    nt_resource_step();
+    nt_material_step();
+}
+
 static void load_all_stages(void) {
     for (uint32_t type = 0; type < 3U; type++) {
         load_stage(type, NT_SHADER_STAGE_VERTEX);
         load_stage(type, NT_SHADER_STAGE_FRAGMENT);
     }
-    nt_resource_step();
+    step_resources();
 }
 
-/* Assignment happens when a link starts; the link finishes at a later begin_frame. */
+static nt_program_t material_program(uint32_t node) { return nt_material_get_info(s_materials[node])->program; }
+
+/* A link finishes at a later begin_frame. The first three nodes have one shader type each. */
 static void wait_scene_links(void) {
     for (uint32_t type = 0; type < 3U; type++) {
-        nt_test_gfx_link_wait(s_programs[type].program, 0, 0);
+        nt_test_gfx_link_wait(material_program(type), 0, 0);
     }
 }
 
 static void assert_scene_programs(void) {
     for (uint32_t i = 0; i < TEST_NODE_COUNT; i++) {
-        const nt_material_info_t *info = nt_material_get_info(s_materials[i]);
-        TEST_ASSERT_NOT_NULL(info);
-        TEST_ASSERT_EQUAL_UINT32(s_programs[s_expected_types[i]].program.id, info->program.id);
-        TEST_ASSERT_TRUE(nt_gfx_program_ready(info->program));
+        const uint8_t type = s_expected_types[i];
+        const nt_shader_t vs = {nt_resource_get(s_shaders[type].vs)};
+        const nt_shader_t fs = {nt_resource_get(s_shaders[type].fs)};
+        TEST_ASSERT_TRUE(nt_gfx_program_ready(material_program(i)));
+        TEST_ASSERT_EQUAL_UINT32(nt_gfx_make_program(vs, fs, NULL).id, material_program(i).id);
         TEST_ASSERT_EQUAL_UINT32(s_materials[i].id, nt_material_comp_handle(s_entities[i])->id);
     }
 }
 
-static void assert_idle_link(void) {
-    s_assignment_count = 0;
-    link_programs();
-    TEST_ASSERT_EQUAL_UINT32(0, s_assignment_count);
-}
-
 void setUp(void) {
-    s_assignment_count = 0;
     s_test_pack_count = 0;
     s_entity_count = 0;
     s_scene_loaded = false;
-    memset(s_programs, 0, sizeof(s_programs));
     memset(s_materials, 0, sizeof(s_materials));
     memset(s_entities, 0, sizeof(s_entities));
-    memset(s_tex_handles, 0, sizeof(s_tex_handles));
 
     nt_gfx_desc_t gfx = nt_gfx_desc_defaults();
     gfx.max_programs = 8;
@@ -156,14 +146,15 @@ void setUp(void) {
     nt_drawable_comp_init(&(nt_drawable_comp_desc_t){.capacity = TEST_NODE_COUNT});
 
     for (uint32_t type = 0; type < 3U; type++) {
-        s_programs[type].vs = nt_resource_declare(s_vertex_ids[type], NT_ASSET_SHADER_CODE);
-        s_programs[type].fs = nt_resource_declare(s_fragment_ids[type], NT_ASSET_SHADER_CODE);
+        s_shaders[type].vs = nt_resource_declare(s_vertex_ids[type], NT_ASSET_SHADER_CODE);
+        s_shaders[type].fs = nt_resource_declare(s_fragment_ids[type], NT_ASSET_SHADER_CODE);
     }
     s_manifest_handle = nt_resource_declare(ASSET_BLOB_SPONZA_MANIFEST, NT_ASSET_BLOB);
+    s_neutral_white_handle = nt_resource_declare(ASSET_TEXTURE_SPONZA_NEUTRAL_WHITE, NT_ASSET_TEXTURE);
+    s_neutral_normal_handle = nt_resource_declare(ASSET_TEXTURE_SPONZA_NEUTRAL_NORMAL, NT_ASSET_TEXTURE);
 }
 
 void tearDown(void) {
-    drop_programs();
     nt_drawable_comp_shutdown();
     nt_material_comp_shutdown();
     nt_mesh_comp_shutdown();
@@ -177,67 +168,33 @@ void tearDown(void) {
     nt_hash_shutdown();
 }
 
-static void test_stages_before_manifest_assigns_at_material_creation(void) {
+static void test_stages_before_manifest_gives_programs_at_material_creation(void) {
     load_all_stages();
-    link_programs();
     load_manifest();
     wait_scene_links();
     assert_scene_programs();
-    assert_idle_link();
 }
 
-static void test_manifest_before_stages_assigns_all_programs_in_one_step(void) {
+static void test_manifest_before_stages_gives_all_programs_in_one_step(void) {
     load_manifest();
     for (uint32_t i = 0; i < TEST_NODE_COUNT; i++) {
-        TEST_ASSERT_EQUAL_UINT32(0, nt_material_get_info(s_materials[i])->program.id);
+        TEST_ASSERT_EQUAL_UINT32(0, material_program(i).id);
     }
     load_all_stages();
-    s_assignment_count = 0;
-    link_programs();
-    TEST_ASSERT_EQUAL_UINT32(TEST_NODE_COUNT, s_assignment_count);
     wait_scene_links();
     assert_scene_programs();
-    assert_idle_link();
 }
 
-static void test_shader_pairs_arrive_in_separate_steps(void) {
-    load_manifest();
-    load_stage(SPONZA_SHADER_FULL, NT_SHADER_STAGE_VERTEX);
-    nt_resource_step();
-    link_programs();
-    TEST_ASSERT_EQUAL_UINT32(0, s_programs[SPONZA_SHADER_FULL].program.id);
-
-    load_stage(SPONZA_SHADER_FULL, NT_SHADER_STAGE_FRAGMENT);
-    load_stage(SPONZA_SHADER_DIFFUSE, NT_SHADER_STAGE_VERTEX);
-    nt_resource_step();
-    link_programs();
-    TEST_ASSERT_FALSE(nt_gfx_program_ready(nt_material_get_info(s_materials[0])->program));
-    nt_test_gfx_link_wait(nt_material_get_info(s_materials[0])->program, 0, 0);
-    TEST_ASSERT_EQUAL_UINT32(0, nt_material_get_info(s_materials[1])->program.id);
-    TEST_ASSERT_EQUAL_UINT32(0, nt_material_get_info(s_materials[2])->program.id);
-    assert_idle_link();
-
-    load_stage(SPONZA_SHADER_DIFFUSE, NT_SHADER_STAGE_FRAGMENT);
-    load_stage(SPONZA_SHADER_ALPHA, NT_SHADER_STAGE_VERTEX);
-    load_stage(SPONZA_SHADER_ALPHA, NT_SHADER_STAGE_FRAGMENT);
-    nt_resource_step();
-    link_programs();
-    wait_scene_links();
-    assert_scene_programs();
-    assert_idle_link();
-}
-
-static void test_context_restore_reassigns_existing_material_handles(void) {
+static void test_context_restore_gives_new_programs_to_existing_materials(void) {
     load_manifest();
     load_all_stages();
-    link_programs();
     wait_scene_links();
     assert_scene_programs();
     nt_material_t materials[TEST_NODE_COUNT];
-    nt_program_t programs[3];
+    nt_program_t programs[TEST_NODE_COUNT];
     memcpy(materials, s_materials, sizeof(materials));
-    for (uint32_t type = 0; type < 3U; type++) {
-        programs[type] = s_programs[type].program;
+    for (uint32_t i = 0; i < TEST_NODE_COUNT; i++) {
+        programs[i] = material_program(i);
     }
 
     nt_gfx_fake_set_context_lost(true);
@@ -247,24 +204,18 @@ static void test_context_restore_reassigns_existing_material_handles(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
-    drop_programs();
     nt_resource_restore_gpu();
     for (uint32_t i = 0; i < TEST_NODE_COUNT; i++) {
         TEST_ASSERT_EQUAL_UINT32(materials[i].id, s_materials[i].id);
-        TEST_ASSERT_FALSE(nt_gfx_program_ready(nt_material_get_info(s_materials[i])->program));
+        TEST_ASSERT_FALSE(nt_gfx_program_ready(material_program(i)));
     }
-    assert_idle_link();
 
-    nt_resource_step();
-    s_assignment_count = 0;
-    link_programs();
-    TEST_ASSERT_EQUAL_UINT32(TEST_NODE_COUNT, s_assignment_count);
-    for (uint32_t type = 0; type < 3U; type++) {
-        TEST_ASSERT_NOT_EQUAL_UINT32(programs[type].id, s_programs[type].program.id);
+    step_resources();
+    for (uint32_t i = 0; i < TEST_NODE_COUNT; i++) {
+        TEST_ASSERT_NOT_EQUAL_UINT32(programs[i].id, material_program(i).id);
     }
     wait_scene_links();
     assert_scene_programs();
-    assert_idle_link();
 }
 
 static void test_full_manifest_replaces_core(void) {
@@ -285,9 +236,8 @@ static void test_full_manifest_replaces_core(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_full_manifest_replaces_core);
-    RUN_TEST(test_stages_before_manifest_assigns_at_material_creation);
-    RUN_TEST(test_manifest_before_stages_assigns_all_programs_in_one_step);
-    RUN_TEST(test_shader_pairs_arrive_in_separate_steps);
-    RUN_TEST(test_context_restore_reassigns_existing_material_handles);
+    RUN_TEST(test_stages_before_manifest_gives_programs_at_material_creation);
+    RUN_TEST(test_manifest_before_stages_gives_all_programs_in_one_step);
+    RUN_TEST(test_context_restore_gives_new_programs_to_existing_materials);
     return UNITY_END();
 }

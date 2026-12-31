@@ -32,7 +32,6 @@ in the source; the sky and Mars images come from packs. See CREDITS.md.
 #include "input/nt_input.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "material/nt_program_ref.h"
 #include "math/nt_math.h"
 #include "memory/nt_mem_scratch.h"
 #include "nt_pack_format.h"
@@ -219,8 +218,13 @@ static uint32_t s_key_slot[AST_KEY_COUNT], s_key_capacity[AST_KEY_COUNT], s_key_
 static uint32_t s_slot_count;
 static nt_resource_t s_mars, s_sky_faces[6];
 static nt_texture_t s_noise;
-/* rock, planet, sky, text, noise */
-static nt_program_ref_t s_programs[5];
+/* These draw with their own pipelines, without a material. */
+enum { PROGRAM_ROCK, PROGRAM_PLANET, PROGRAM_SKY, PROGRAM_NOISE, PROGRAM_COUNT };
+static struct {
+    nt_resource_t vs, fs;
+    const char *label;
+    nt_program_t program; /* gfx owns it; invalid again after a context loss */
+} s_programs[PROGRAM_COUNT];
 static nt_pipeline_t s_pipelines[3];
 static nt_material_t s_text_material;
 static nt_font_t s_font;
@@ -236,7 +240,6 @@ static size_t s_ui_arena_size;
 static nt_ui_context_t *s_ui;
 static nt_ui_mapping_t s_ui_mapping;
 static nt_resource_t s_ui_atlas;
-static nt_program_ref_t s_ui_program;
 static nt_material_t s_ui_material;
 static nt_atlas_region_ref_t s_ui_panel_art;
 static nt_ui_button_style_t s_ui_button, s_ui_primary;
@@ -1081,34 +1084,29 @@ static void restore_gpu(void) {
     drop_generated();
     nt_text_renderer_shutdown();
     nt_sprite_renderer_shutdown();
-    nt_program_ref_drop(&s_ui_program);
     init_ui_styles();
-    for (uint32_t i = 0; i < 5; i++) {
-        nt_program_ref_drop(&s_programs[i]);
-    }
-    memset(s_pipelines, 0, sizeof(s_pipelines));
     nt_resource_restore_gpu();
 }
 
 static bool prepare_gpu(void) {
     bool ready = !g_nt_gfx.context_lost && s_generated;
-    for (uint32_t i = 0; i < 5; i++) {
-        if (nt_program_ref_update(&s_programs[i]) && i == 3) {
-            nt_material_set_program(s_text_material, s_programs[i].program);
+    for (uint32_t i = 0; i < PROGRAM_COUNT; i++) {
+        if (nt_resource_get_state(s_programs[i].vs) == NT_ASSET_STATE_READY && nt_resource_get_state(s_programs[i].fs) == NT_ASSET_STATE_READY) {
+            s_programs[i].program = nt_gfx_make_program((nt_shader_t){nt_resource_get(s_programs[i].vs)}, (nt_shader_t){nt_resource_get(s_programs[i].fs)}, s_programs[i].label);
         }
         ready = nt_gfx_program_ready(s_programs[i].program) && ready;
     }
+    ready = nt_material_ready(s_text_material) && ready;
     ready = nt_resource_is_ready(s_mars) && ready;
     for (uint32_t i = 0; i < 6; i++) {
         ready = nt_resource_is_ready(s_sky_faces[i]) && ready;
     }
     for (uint32_t i = 0; i < 3; i++) {
-        if (!nt_gfx_pipeline_valid(s_pipelines[i]) && nt_gfx_program_ready(s_programs[i].program)) {
+        if (nt_gfx_program_ready(s_programs[i].program)) {
             /* Rock and planet fronts are clockwise after the LH projection; the camera sits inside the sky. */
             s_pipelines[i] = nt_gfx_make_pipeline(
                 &(nt_pipeline_desc_t){.program = s_programs[i].program, .depth_test = true, .depth_write = i != 2, .depth_func = NT_DEPTH_GEQUAL, .cull_mode = i == 2 ? NT_CULL_NONE : NT_CULL_FRONT});
         }
-        ready = s_pipelines[i].id != 0 && ready;
     }
     return ready && !g_nt_gfx.context_lost;
 }
@@ -1266,11 +1264,15 @@ static void init_ui(void) {
     NT_ASSERT(s_ui != NULL);
     s_ui_atlas = nt_resource_declare(ASSET_ATLAS_ASTEROIDS_UI_ATLAS, NT_ASSET_ATLAS);
     nt_ui_set_atlas_white_region(s_ui, s_ui_atlas, ASSET_ATLAS_REGION_ASTEROIDS_UI_ATLAS__WHITE.value);
-    s_ui_program.vs = nt_resource_declare(nt_hash64_str("assets/shaders/sprite.vert"), NT_ASSET_SHADER_CODE);
-    s_ui_program.label = "asteroids/ui";
-    s_ui_program.fs = nt_resource_declare(nt_hash64_str("assets/shaders/sprite.frag"), NT_ASSET_SHADER_CODE);
-    s_ui_material =
-        nt_material_create(&(nt_material_create_desc_t){.blend = nt_blend_alpha_premultiplied(), .depth_test = false, .depth_write = false, .cull_mode = NT_CULL_NONE, .label = "asteroids_controls"});
+    s_ui_material = nt_material_create(&(nt_material_create_desc_t){
+        .vertex_shader = nt_resource_declare(nt_hash64_str("assets/shaders/sprite.vert"), NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(nt_hash64_str("assets/shaders/sprite.frag"), NT_ASSET_SHADER_CODE),
+        .blend = nt_blend_alpha_premultiplied(),
+        .depth_test = false,
+        .depth_write = false,
+        .cull_mode = NT_CULL_NONE,
+        .label = "asteroids_controls",
+    });
     nt_ui_set_sprite_material(s_ui, s_ui_material);
     nt_ui_set_text_material(s_ui, s_text_material);
     nt_ui_set_font(s_ui, 0, s_font);
@@ -1459,10 +1461,7 @@ static void ui_panel(float width, float height) {
 static void build_ui(void) {
     s_ui_built = false;
     s_ui_modal_shown = false;
-    if (nt_program_ref_update(&s_ui_program)) {
-        nt_material_set_program(s_ui_material, s_ui_program.program);
-    }
-    if (!nt_resource_is_ready(s_ui_atlas) || !nt_gfx_program_ready(s_ui_program.program) || !nt_gfx_program_ready(s_programs[3].program) || nt_font_get_metrics(s_font).units_per_em == 0) {
+    if (!nt_resource_is_ready(s_ui_atlas) || !nt_material_ready(s_ui_material) || !nt_material_ready(s_text_material) || nt_font_get_metrics(s_font).units_per_em == 0) {
         return;
     }
     if (g_nt_window.width == 0 || g_nt_window.height == 0 || g_nt_window.fb_width == 0 || g_nt_window.fb_height == 0) {
@@ -2150,14 +2149,15 @@ static void frame(void) {
         }
     }
     nt_resource_step();
+    nt_material_step();
     nt_font_step();
     const bool ready = prepare_gpu();
     /* The notice frame is presented before the blocking generation starts. */
     if (!s_generated && !g_nt_gfx.context_lost) {
         if (s_notice[0] == '\0') {
             (void)snprintf(s_notice, sizeof(s_notice), "Generating asteroids...");
-        } else if (!s_noise_pending && nt_gfx_program_ready(s_programs[4].program)) {
-            start_content(s_programs[4].program);
+        } else if (!s_noise_pending && nt_gfx_program_ready(s_programs[PROGRAM_NOISE].program)) {
+            start_content(s_programs[PROGRAM_NOISE].program);
         }
     } else if (s_requested_level != s_level) {
         select_level(s_requested_level);
@@ -2302,12 +2302,18 @@ int main(int argc, char **argv) {
     s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 128, .measure_cache_size = 128});
 
     nt_material_init(&(nt_material_desc_t){.max_materials = 2});
-    s_text_material = nt_material_create(&(nt_material_create_desc_t){.blend = nt_blend_alpha_premultiplied(), .cull_mode = NT_CULL_NONE, .label = "asteroids_text"});
+    s_text_material = nt_material_create(&(nt_material_create_desc_t){
+        .vertex_shader = nt_resource_declare(nt_hash64_str("assets/shaders/slug_text.vert"), NT_ASSET_SHADER_CODE),
+        .fragment_shader = nt_resource_declare(nt_hash64_str("assets/shaders/slug_text.frag"), NT_ASSET_SHADER_CODE),
+        .blend = nt_blend_alpha_premultiplied(),
+        .cull_mode = NT_CULL_NONE,
+        .label = "asteroids_text",
+    });
     init_ui();
-    const char *vertices[] = {"scene", "planet", "sky"};
-    const char *fragments[] = {"rock", "planet", "sky"};
-    static const char *const labels[] = {"asteroids/rock", "asteroids/planet", "asteroids/sky"};
-    for (uint32_t i = 0; i < 3; i++) {
+    const char *vertices[PROGRAM_COUNT] = {"scene", "planet", "sky", "noise"};
+    const char *fragments[PROGRAM_COUNT] = {"rock", "planet", "sky", "noise"};
+    static const char *const labels[PROGRAM_COUNT] = {"asteroids/rock", "asteroids/planet", "asteroids/sky", "asteroids/noise"};
+    for (uint32_t i = 0; i < PROGRAM_COUNT; i++) {
         char path[128];
         (void)snprintf(path, sizeof(path), "examples/asteroids/shaders/%s.vert", vertices[i]);
         s_programs[i].vs = nt_resource_declare(nt_hash64_str(path), NT_ASSET_SHADER_CODE);
@@ -2315,12 +2321,6 @@ int main(int argc, char **argv) {
         s_programs[i].fs = nt_resource_declare(nt_hash64_str(path), NT_ASSET_SHADER_CODE);
         s_programs[i].label = labels[i];
     }
-    s_programs[3].vs = nt_resource_declare(nt_hash64_str("assets/shaders/slug_text.vert"), NT_ASSET_SHADER_CODE);
-    s_programs[3].fs = nt_resource_declare(nt_hash64_str("assets/shaders/slug_text.frag"), NT_ASSET_SHADER_CODE);
-    s_programs[3].label = "asteroids/text";
-    s_programs[4].vs = nt_resource_declare(nt_hash64_str("examples/asteroids/shaders/noise.vert"), NT_ASSET_SHADER_CODE);
-    s_programs[4].fs = nt_resource_declare(nt_hash64_str("examples/asteroids/shaders/noise.frag"), NT_ASSET_SHADER_CODE);
-    s_programs[4].label = "asteroids/noise";
     s_mars = nt_resource_declare(nt_hash64_str("asteroids/mars"), NT_ASSET_TEXTURE);
     const char *sky_names[] = {"u_sky_px", "u_sky_nx", "u_sky_py", "u_sky_ny", "u_sky_pz", "u_sky_nz"};
     for (uint32_t i = 0; i < 6; i++) {
@@ -2350,15 +2350,11 @@ int main(int argc, char **argv) {
     nt_ui_module_shutdown();
     nt_sprite_renderer_shutdown();
     nt_material_destroy(s_ui_material);
-    nt_program_ref_drop(&s_ui_program);
     free(s_ui_arena);
     nt_text_renderer_shutdown();
     nt_font_destroy(s_font);
     nt_font_shutdown();
     nt_material_destroy(s_text_material);
-    for (uint32_t i = 0; i < 5; i++) {
-        nt_program_ref_drop(&s_programs[i]);
-    }
     nt_material_shutdown();
     nt_resource_shutdown();
     nt_atlas_shutdown();
