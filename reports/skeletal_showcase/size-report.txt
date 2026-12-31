@@ -1,5 +1,5 @@
 # Size Report: skeletal_showcase (wasm-analysis-paired)
-# Commit: 26ff11d
+# Commit: 5fdb1db
 
 ## WASM Section Sizes
 
@@ -7,26 +7,26 @@ Section                Size
 ---------------- ----------
 Type                 498 B
 Import               689 B
-Function             344 B
+Function             343 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                35 B
 Elem                 152 B
-Code              412027 B
-Data               28661 B
-Custom             10769 B
+Code              410543 B
+Data               28595 B
+Custom             10748 B
 ---------------- ----------
-TOTAL             453196 B
+TOTAL             451624 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-79388 B   frame
-24407 B   main
-16667 B   walk_command
-13114 B   create_gpu
+79489 B   frame
+23931 B   main
+16503 B   walk_command
+12940 B   create_gpu
  9599 B   mixing_declare_controls
  8771 B   Clay__ConfigureOpenElementPtr
  6513 B   skinned_prepare
@@ -34,15 +34,15 @@ TOTAL             453196 B
  6205 B   nt_ui_internal_scroll_begin
  6042 B   Clay__SizeContainersAlongAxis
  5644 B   Clay__InitializeEphemeralMemory
- 5591 B   baked_crowd_declare_controls
+ 5590 B   baked_crowd_declare_controls
  5556 B   stress_declare_controls
  5552 B   mixing_update
  5518 B   declare_properties
  5034 B   slider_core
- 4933 B   skinned_declare_controls
+ 4932 B   skinned_declare_controls
  4569 B   nt_window_web_on_input
  4495 B   make_humanoid_mesh
- 4035 B   root_motion_declare_controls
+ 4034 B   root_motion_declare_controls
  4019 B   Clay__MeasureTextCached
  3987 B   nt_gfx_make_texture
  3663 B   root_motion_update
@@ -54,8 +54,8 @@ TOTAL             453196 B
  3124 B   baked_crowd_prepare
  3030 B   fmt_fp
 
-Total functions: 342
-Total code size: 411431 B
+Total functions: 341
+Total code size: 409949 B
 
 ## Built Engine Archives
 
@@ -79,8 +79,8 @@ libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
 libnt_font.a               63862 B
-libnt_gfx.a               117006 B
-libnt_gfx_stub.a            6844 B
+libnt_gfx.a               116256 B
+libnt_gfx_stub.a            6620 B
 libnt_hash.a                6038 B
 libnt_http.a               18280 B
 libnt_http_stub.a          13190 B
@@ -89,33 +89,33 @@ libnt_introspect.a           922 B
 libnt_log.a                11768 B
 libnt_log_ring.a             710 B
 libnt_log_stub.a             760 B
-libnt_material.a            4946 B
+libnt_material.a            4974 B
 libnt_material_comp.a       2118 B
 libnt_memory.a              1184 B
 libnt_mesh_comp.a           2042 B
-libnt_mesh_renderer.a       4752 B
+libnt_mesh_renderer.a       4240 B
 libnt_meshwire.a            3334 B
 libnt_meshwire_encoder.a    3520 B
 libnt_meshwire_stub.a        736 B
 libnt_metrics.a             1544 B
 libnt_platform.a             838 B
 libnt_pool.a                1418 B
-libnt_postfx_blur.a         6670 B
-libnt_postfx_present.a      7564 B
+libnt_postfx_blur.a         7130 B
+libnt_postfx_present.a      7372 B
 libnt_recorder.a           16282 B
 libnt_render.a              7724 B
 libnt_resource.a           83524 B
-libnt_shape_renderer.a    911154 B
+libnt_shape_renderer.a    910880 B
 libnt_skeletal.a           13628 B
 libnt_skeletal_assets.a     3840 B
 libnt_skeletal_gpu.a        6586 B
 libnt_sort.a                 484 B
 libnt_sprite_comp.a         6772 B
-libnt_sprite_renderer.a    15744 B
-libnt_text_renderer.a       7776 B
+libnt_sprite_renderer.a    15446 B
+libnt_text_renderer.a       7544 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
-libnt_ui.a                352466 B
+libnt_ui.a                352458 B
 libnt_ui_rich.a            41318 B
 libnt_ui_rich_fx.a          3068 B
 libnt_ui_stub.a             1092 B
@@ -124,9 +124,9 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2517948 B
+TOTAL (archives)         2515946 B
 
 ## Data Segments Summary
 
 Segments: 107
-Total data size: 27903 B
+Total data size: 27837 B
