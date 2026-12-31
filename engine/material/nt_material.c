@@ -168,13 +168,13 @@ static nt_material_record_t *get_record(nt_material_t mat) {
     return &s_mat.slots[nt_pool_slot_index(mat.id)];
 }
 
-/* The record for a read of its pipeline, which only nt_material_step keeps current. */
-static const nt_material_record_t *get_stepped_record(nt_material_t mat) {
-    NT_ASSERT(s_mat.resource_epoch == nt_resource_publication_epoch() && "call nt_material_step right after nt_resource_step");
-    return get_record(mat);
-}
+/* Before a read of a record's pipeline, which only nt_material_step keeps current. */
+static void assert_stepped(void) { NT_ASSERT(s_mat.resource_epoch == nt_resource_publication_epoch() && "call nt_material_step right after nt_resource_step"); }
 
-const nt_material_info_t *nt_material_get_info(nt_material_t mat) { return &get_stepped_record(mat)->info; }
+const nt_material_info_t *nt_material_get_info(nt_material_t mat) {
+    assert_stepped();
+    return &get_record(mat)->info;
+}
 
 /* ---- Params and apply ---- */
 
@@ -193,7 +193,8 @@ bool nt_material_ready(nt_material_t mat) {
     if (!nt_material_valid(mat)) {
         return false;
     }
-    const nt_material_record_t *rec = get_stepped_record(mat);
+    assert_stepped();
+    const nt_material_record_t *rec = &s_mat.slots[nt_pool_slot_index(mat.id)];
     if (!nt_gfx_pipeline_ready(rec->info.pipeline)) {
         return false;
     }
@@ -212,7 +213,8 @@ void nt_material_set_params(nt_material_t mat, const void *params, uint32_t size
 }
 
 void nt_material_apply(nt_material_t mat, const nt_gfx_texture_binding_t *draw_textures, uint8_t count) {
-    const nt_material_record_t *rec = get_stepped_record(mat);
+    assert_stepped();
+    const nt_material_record_t *rec = get_record(mat);
     NT_ASSERT((draw_textures != NULL || count == 0) && rec->tex_count + count <= NT_GFX_MAX_TEXTURE_SLOTS && "nt_material_apply: draw textures");
     /* First: the texture set lands on its program. */
     nt_gfx_bind_pipeline(rec->info.pipeline);

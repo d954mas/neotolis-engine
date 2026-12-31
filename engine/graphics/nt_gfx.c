@@ -1646,7 +1646,7 @@ static nt_gfx_result_t make_pipeline(const nt_pipeline_desc_t *desc, nt_pipeline
     NT_ASSERT(id != 0 && "pipeline pool full -- raise nt_gfx_desc_t.max_pipelines");
 
     uint32_t slot = nt_pool_slot_index(id);
-    nt_gfx_backend_create_pipeline(&desc->state, nt_pool_slot_index(program), slot);
+    nt_gfx_backend_create_pipeline(&key.state, nt_pool_slot_index(program), slot);
     s_gfx.pipeline_keys[slot] = key;
 
     out->id = id;
