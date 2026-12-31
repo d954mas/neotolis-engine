@@ -13858,5 +13858,55 @@
       "raw": 1185038,
       "gzip": 856355
     }
+  },
+  {
+    "commit": "a6cdd52",
+    "date": "2026-12-31T07:51:19Z",
+    "files": {
+      "index.html": {
+        "raw": 1767,
+        "gzip": 998
+      },
+      "index_simd.wasm": {
+        "raw": 105140,
+        "gzip": 45532
+      },
+      "index.wasm": {
+        "raw": 101782,
+        "gzip": 44850
+      },
+      "index_simd.js": {
+        "raw": 21835,
+        "gzip": 8945
+      },
+      "index.js": {
+        "raw": 21835,
+        "gzip": 8940
+      },
+      "assets/base.ntpack": {
+        "raw": 3504,
+        "gzip": 880
+      },
+      "assets/lenna_hires.ntpack": {
+        "raw": 1048636,
+        "gzip": 796447
+      },
+      "assets/lenna_pixel.ntpack": {
+        "raw": 4156,
+        "gzip": 3553
+      }
+    },
+    "engine": {
+      "raw": 128742,
+      "gzip": 55475
+    },
+    "resources": {
+      "raw": 1056296,
+      "gzip": 800880
+    },
+    "total": {
+      "raw": 1185038,
+      "gzip": 856355
+    }
   }
 ]

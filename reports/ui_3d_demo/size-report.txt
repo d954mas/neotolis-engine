@@ -1,5 +1,5 @@
 # Size Report: ui_3d_demo (wasm-analysis-paired)
-# Commit: 8f8757b
+# Commit: a6cdd52
 
 ## WASM Section Sizes
 
