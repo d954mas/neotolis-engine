@@ -91,7 +91,6 @@ static nt_test_shaders_t s_skin_prog;
 static nt_test_shaders_t s_ref_prog;
 static nt_test_shaders_t s_skin_depth_prog;
 static nt_test_shaders_t s_ref_depth_prog;
-static nt_program_t s_raw_prog;
 static nt_pipeline_t s_raw_pip;
 static nt_buffer_t s_quad_vbo;
 static nt_vertex_input_t s_quad_vi;
@@ -183,8 +182,7 @@ void setUp(void) {
     char *skin_src = NULL;
     char *ref_src = NULL;
     char *fs_src = NULL;
-    nt_gfx_init(
-        &NT_GFX_TEST_DESC(.max_shaders = 16, .max_programs = 12, .max_pipelines = 16, .max_buffers = 32, .max_textures = 16, .max_meshes = 16, .max_vertex_inputs = 64, .max_render_targets = 4));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 16, .max_pipelines = 16, .max_buffers = 32, .max_textures = 16, .max_meshes = 16, .max_vertex_inputs = 64, .max_render_targets = 4));
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_resource_init();
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 16});
@@ -212,8 +210,8 @@ void setUp(void) {
     s_ref_prog = nt_test_shaders(s_ref_vs, s_fs);
     s_skin_depth_prog = nt_test_shaders(s_skin_vs, s_depth_fs);
     s_ref_depth_prog = nt_test_shaders(s_ref_vs, s_depth_fs);
-    s_raw_prog = nt_gfx_make_program(s_raw_vs, s_raw_fs, "gate/raw_depth");
-    s_raw_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_raw_prog, .depth_test = false, .depth_write = false, .depth_func = NT_DEPTH_ALWAYS});
+    s_raw_pip = nt_gfx_make_pipeline(
+        &(nt_pipeline_desc_t){.vertex_shader = s_raw_vs, .fragment_shader = s_raw_fs, .depth_test = false, .depth_write = false, .depth_func = NT_DEPTH_ALWAYS, .label = "gate/raw_depth"});
 
     static const float qv[6 * 4] = {-1, -1, 0, 0, 1, -1, 1, 0, 1, 1, 1, 1, -1, -1, 0, 0, 1, 1, 1, 1, -1, 1, 0, 1};
     s_quad_vbo = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_IMMUTABLE, .size = (uint32_t)sizeof qv, .data = qv});
@@ -270,7 +268,6 @@ void tearDown(void) {
     s_quad_vi = (nt_vertex_input_t){0};
     s_quad_vbo = (nt_buffer_t){0};
     s_raw_pip = (nt_pipeline_t){0};
-    s_raw_prog = (nt_program_t){0};
     s_ref_depth_prog = (nt_test_shaders_t){0};
     s_skin_depth_prog = (nt_test_shaders_t){0};
     s_ref_prog = (nt_test_shaders_t){0};

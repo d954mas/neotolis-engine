@@ -40,7 +40,7 @@ static inline void nt_test_frame_next(void) {
 }
 
 /* With the test pass open and nothing drawn yet: the next begin_frame finishes the fake's pending
- * program links, so a test calls this after making its programs and before it draws. */
+ * links, so a test calls this after making its pipelines and before it draws. */
 static inline void nt_test_frame_finish_links(void) { nt_test_frame_next(); }
 
 /* A driver with parallel compile may need several polls to finish a link, so a link wait is
@@ -54,17 +54,17 @@ static inline struct timespec nt_test_link_wait_start(void) {
 static inline void nt_test_link_wait_check(const struct timespec *start) {
     struct timespec now;
     (void)timespec_get(&now, TIME_UTC);
-    NT_ASSERT(now.tv_sec - start->tv_sec < 10 && "program link did not finish within 10 s");
+    NT_ASSERT(now.tv_sec - start->tv_sec < 10 && "pipeline link did not finish within 10 s");
 }
 
-/* In an open frame with no pass: starts fb_width x fb_height frames until the program's link finished,
+/* In an open frame with no pass: starts fb_width x fb_height frames until the pipeline's link finished,
  * leaving a frame open. */
-static inline void nt_test_gfx_link_wait(nt_program_t program, uint32_t fb_width, uint32_t fb_height) {
+static inline void nt_test_gfx_link_wait(nt_pipeline_t pipeline, uint32_t fb_width, uint32_t fb_height) {
     const struct timespec start = nt_test_link_wait_start();
     for (;;) {
         nt_gfx_end_frame();
         nt_gfx_begin_frame(fb_width, fb_height);
-        if (nt_gfx_program_ready(program)) {
+        if (nt_gfx_pipeline_ready(pipeline)) {
             return;
         }
         nt_test_link_wait_check(&start);

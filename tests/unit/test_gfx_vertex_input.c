@@ -59,8 +59,7 @@ static nt_instance_layout_t s_inst; /* inst_layout(), registered per gfx init */
 static nt_vertex_layout_t inst_layout(void) { return (nt_vertex_layout_t){.attr_count = 1, .stride = 16, .attrs = {{.location = 4, .type = NT_VERTEX_FLOAT, .count = 4}}}; }
 
 void setUp(void) {
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 4, .max_meshes = 4, .max_vertex_inputs = TEST_MAX_VERTEX_INPUTS,
-                                  .max_render_targets = 4));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = 8, .max_textures = 4, .max_meshes = 4, .max_vertex_inputs = TEST_MAX_VERTEX_INPUTS, .max_render_targets = 4));
     const nt_vertex_layout_t inst = inst_layout();
     s_inst = nt_gfx_make_instance_layout(&inst);
     nt_gfx_begin_frame(0, 0);
@@ -100,8 +99,8 @@ static nt_buffer_t make_instance_buffer(void) { return nt_gfx_make_buffer(&(nt_b
 static void init_with_streams(uint32_t count) {
     nt_gfx_end_frame();
     nt_gfx_shutdown();
-    nt_gfx_desc_t desc = NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = (uint16_t)(8 + count), .max_textures = 4, .max_meshes = 4,
-                                          .max_vertex_inputs = TEST_MAX_VERTEX_INPUTS, .max_render_targets = 4);
+    nt_gfx_desc_t desc = NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = (uint16_t)(8 + count), .max_textures = 4, .max_meshes = 4, .max_vertex_inputs = TEST_MAX_VERTEX_INPUTS,
+                                          .max_render_targets = 4);
     for (uint32_t k = 1; k < count; k++) {
         desc.frame_capacity[NT_GFX_FRAME_VERTEX + k] = 1024;
     }
@@ -115,9 +114,9 @@ static void init_with_streams(uint32_t count) {
 static nt_pipeline_t make_test_pipeline(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "v"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "f"});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, 0, 0);
-    return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(pipeline, 0, 0);
+    return pipeline;
 }
 
 /* --- Lifecycle --- */

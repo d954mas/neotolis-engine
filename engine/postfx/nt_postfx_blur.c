@@ -58,7 +58,6 @@ static const char *s_blur_fs_src = "precision mediump float;\n"
 static struct {
     nt_shader_t vs;
     nt_shader_t fs;
-    nt_program_t program;
     nt_pipeline_t pipeline;
     nt_buffer_t triangle_vbo;
     nt_vertex_input_t vertex_input;
@@ -143,7 +142,6 @@ static void destroy_gpu_resources(void) {
     s_blur.vertex_input = NT_VERTEX_INPUT_INVALID;
     s_blur.triangle_vbo = (nt_buffer_t){0};
     s_blur.pipeline = (nt_pipeline_t){0};
-    s_blur.program = NT_PROGRAM_INVALID;
     s_blur.fs = (nt_shader_t){0};
     s_blur.vs = (nt_shader_t){0};
 }
@@ -161,13 +159,14 @@ static void make_gpu_resources(void) {
     /* A sampler-less bind falls back to the source's default filter, and the taps need NEAREST. */
     s_blur.vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_blur_vs_src, .label = "postfx_blur_vs"});
     s_blur.fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_blur_fs_src, .label = "postfx_blur_fs"});
-    s_blur.program = nt_gfx_make_program(s_blur.vs, s_blur.fs, "postfx/blur");
     s_blur.pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .program = s_blur.program,
+        .vertex_shader = s_blur.vs,
+        .fragment_shader = s_blur.fs,
         .depth_test = false,
         .depth_write = false,
         .depth_func = NT_DEPTH_ALWAYS,
         .cull_mode = 0,
+        .label = "postfx/blur",
     });
     s_blur.triangle_vbo = nt_gfx_make_buffer(&(nt_buffer_desc_t){
         .type = NT_BUFFER_VERTEX,
@@ -286,8 +285,8 @@ static bool validate_pass(const nt_postfx_blur_pass_t *pass, uint32_t *out_radiu
     validate_no_aliasing(pass, &targets);
     validate_kernel_parameters(pass);
     build_validated_kernel(pass, out_radius, out_weights);
-    /* After the checks, so a misused pass asserts while the program still links. */
-    return nt_gfx_program_ready(s_blur.program);
+    /* After the checks, so a misused pass asserts while the shaders still link. */
+    return nt_gfx_pipeline_ready(s_blur.pipeline);
 }
 
 static void draw_blur_pass(nt_texture_t source, nt_render_target_t target, const float direction[4], uint32_t radius, const float packed[20]) {

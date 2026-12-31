@@ -57,7 +57,7 @@ static const uint16_t s_test_rg16ui_4x4[4 * 4 * 2] = {
 };
 
 void setUp(void) {
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
 }
 
@@ -204,7 +204,7 @@ void test_gfx_init_shutdown(void) {
     nt_gfx_shutdown();
     TEST_ASSERT_FALSE(g_nt_gfx.initialized);
     /* Re-init for tearDown */
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
 }
 
@@ -246,7 +246,7 @@ void test_gfx_defaults_applied(void) {
 
     /* Re-init for tearDown */
     nt_gfx_shutdown();
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
 }
 
@@ -255,13 +255,10 @@ void test_gfx_defaults_applied(void) {
 void test_gfx_make_pipeline(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "v"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "f"});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
     TEST_ASSERT_NOT_EQUAL_UINT32(0, vs.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, fs.id);
 
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .program = prog,
-    });
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
 }
 
@@ -282,14 +279,16 @@ void test_gfx_double_destroy_shader(void) {
     nt_gfx_destroy_shader(shd);
 }
 
-/* Zero also fills the stages of a free program slot, so the invalid handle must match no program. */
+/* Zero also fills the stages of a free program slot, so the invalid handle must match none. */
 void test_gfx_destroy_shader_ignores_the_invalid_handle(void) {
-    nt_program_t prog =
-        nt_gfx_make_program(nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "v"}), nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "f"}), NULL);
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
+        .vertex_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "v"}),
+        .fragment_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "f"}),
+    });
     const uint32_t destroys = g_nt_gfx.counters.accepted[NT_GFX_OP_DESTROY];
     nt_gfx_destroy_shader((nt_shader_t){0});
     TEST_ASSERT_EQUAL_UINT32(destroys, g_nt_gfx.counters.accepted[NT_GFX_OP_DESTROY]);
-    TEST_ASSERT_TRUE(nt_gfx_program_valid(prog));
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip));
 }
 
 /* ---- Double destroy: buffer ---- */
@@ -300,11 +299,7 @@ void test_gfx_double_destroy_buffer(void) {
     nt_gfx_destroy_buffer(buf);
 }
 
-/* ---- Pipeline: an invalid program is a developer error ---- */
-
-void test_gfx_pipeline_asserts_invalid_program(void) { EXPECT_ASSERT(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = NT_PROGRAM_INVALID})); }
-
-/* ---- Program: helpers ---- */
+/* ---- Shader helpers ---- */
 
 static nt_shader_t make_test_vs(void) { return nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "v"}); }
 
@@ -324,30 +319,31 @@ static void bind_test_vertex_input(void) {
     }));
 }
 
-/* ---- Program: one per shader pair ---- */
+/* ---- One link per shader pair ---- */
 
-void test_gfx_make_program_returns_the_program_of_an_equal_pair(void) {
+void test_gfx_equal_shader_pairs_share_one_link(void) {
     nt_gfx_fake_reset();
     nt_shader_t vs = make_test_vs();
     nt_shader_t fs = make_test_fs();
     const uint32_t accepted = g_nt_gfx.counters.accepted[NT_GFX_OP_CREATE];
 
-    nt_program_t first = nt_gfx_make_program(vs, fs, "first");
-    nt_program_t linking = nt_gfx_make_program(vs, fs, "second");
-    TEST_ASSERT_EQUAL_UINT32(accepted + 1U, g_nt_gfx.counters.accepted[NT_GFX_OP_CREATE]); /* a hit is CACHE */
+    nt_pipeline_t first = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .label = "first"});
+    TEST_ASSERT_EQUAL_UINT32(accepted + 2U, g_nt_gfx.counters.accepted[NT_GFX_OP_CREATE]); /* the link and the pipeline */
+    nt_pipeline_t linking = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = true, .label = "second"});
+    TEST_ASSERT_EQUAL_UINT32(accepted + 3U, g_nt_gfx.counters.accepted[NT_GFX_OP_CREATE]);
     nt_test_gfx_link_wait(first, 0, 0);
-    nt_program_t ready = nt_gfx_make_program(vs, fs, NULL);
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(linking));
+    nt_pipeline_t late = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_write = true});
 
     TEST_ASSERT_NOT_EQUAL_UINT32(0, first.id);
-    TEST_ASSERT_EQUAL_UINT32(first.id, linking.id);
-    TEST_ASSERT_EQUAL_UINT32(first.id, ready.id);
-    TEST_ASSERT_TRUE(nt_gfx_program_ready(ready)); /* a hit does not start the link again */
+    TEST_ASSERT_NOT_EQUAL_UINT32(first.id, linking.id);
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(late)); /* a new state on a linked pair is ready at once */
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_program_create_count());
     TEST_ASSERT_EQUAL_STRING("first", nt_gfx_fake_last_program_label());
 }
 
 /* Handles are consecutive, so v0+f1 and v1+f0 meet in any linear fold of a pair. */
-void test_gfx_programs_of_neighbouring_pairs_stay_distinct(void) {
+void test_gfx_neighbouring_shader_pairs_stay_distinct(void) {
     nt_gfx_fake_reset();
     nt_shader_t vs[2];
     nt_shader_t fs[2];
@@ -356,73 +352,74 @@ void test_gfx_programs_of_neighbouring_pairs_stay_distinct(void) {
         fs[i] = make_test_fs();
     }
     TEST_ASSERT_EQUAL_UINT32(vs[0].id + fs[1].id, vs[1].id + fs[0].id);
-    nt_program_t programs[4];
+    nt_pipeline_t pips[4];
     for (uint32_t i = 0; i < 4; i++) {
-        programs[i] = nt_gfx_make_program(vs[i >> 1U], fs[i & 1U], NULL);
-        TEST_ASSERT_NOT_EQUAL_UINT32(0, programs[i].id);
+        pips[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs[i >> 1U], .fragment_shader = fs[i & 1U]});
+        TEST_ASSERT_NOT_EQUAL_UINT32(0, pips[i].id);
         for (uint32_t j = 0; j < i; j++) {
-            TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(programs[j].id, programs[i].id, "two distinct pairs share a program");
+            TEST_ASSERT_NOT_EQUAL_UINT32_MESSAGE(pips[j].id, pips[i].id, "two distinct pairs share a pipeline");
         }
     }
     for (uint32_t i = 0; i < 4; i++) {
-        TEST_ASSERT_EQUAL_UINT32(programs[i].id, nt_gfx_make_program(vs[i >> 1U], fs[i & 1U], NULL).id);
+        TEST_ASSERT_EQUAL_UINT32(pips[i].id, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs[i >> 1U], .fragment_shader = fs[i & 1U]}).id);
     }
     TEST_ASSERT_EQUAL_UINT32(4, nt_gfx_fake_program_create_count());
 }
 
-/* ---- Program: valid after create, ready once a begin_frame finished the link ---- */
+/* ---- Pipeline: valid after create, ready once a begin_frame finished the link ---- */
 
-void test_gfx_program_valid_and_ready(void) {
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    TEST_ASSERT_TRUE(nt_gfx_program_valid(prog));
-    TEST_ASSERT_FALSE(nt_gfx_program_ready(prog));
-    nt_test_gfx_link_wait(prog, 0, 0);
-    TEST_ASSERT_TRUE(nt_gfx_program_ready(prog));
+void test_gfx_pipeline_valid_and_ready(void) {
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()});
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip));
+    nt_test_gfx_link_wait(pip, 0, 0);
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(pip));
 }
 
-/* ---- Program: either stage takes it along ---- */
+/* ---- Pipeline: either stage takes it along ---- */
 
-void test_gfx_destroying_either_shader_invalidates_the_program(void) {
+void test_gfx_destroying_either_shader_invalidates_the_pipeline(void) {
     for (uint32_t role = 0; role < 2; role++) {
         const nt_shader_t stages[2] = {make_test_vs(), make_test_fs()};
-        nt_program_t prog = nt_gfx_make_program(stages[0], stages[1], NULL);
-        nt_test_gfx_link_wait(prog, 0, 0);
+        nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = stages[0], .fragment_shader = stages[1]});
+        nt_test_gfx_link_wait(pip, 0, 0);
         nt_gfx_destroy_shader(stages[role]);
-        TEST_ASSERT_FALSE(nt_gfx_program_valid(prog));
-        TEST_ASSERT_FALSE(nt_gfx_program_ready(prog));
-        EXPECT_ASSERT(nt_gfx_make_program(stages[0], stages[1], NULL)); /* the pair is gone with its shader */
+        TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip));
+        TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip));
+        EXPECT_ASSERT(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = stages[0], .fragment_shader = stages[1]})); /* the pair is gone with its shader */
     }
 }
 
-/* ---- Program: destroyed slot is reusable ---- */
+/* ---- Pipeline: destroyed slot is reusable, its link slot too ---- */
 
-void test_gfx_program_slot_reused_after_destroy(void) {
+void test_gfx_pipeline_slot_reused_after_shader_destroy(void) {
     nt_shader_t vs = make_test_vs();
     for (int i = 0; i < 8; i++) { /* twice the pool capacity */
         nt_shader_t fs = make_test_fs();
-        nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-        nt_test_gfx_link_wait(prog, 0, 0);
-        TEST_ASSERT_TRUE(nt_gfx_program_ready(prog));
+        nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+        nt_test_gfx_link_wait(pip, 0, 0);
+        TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(pip));
         nt_gfx_destroy_shader(fs);
     }
 }
 
-/* ---- Program: exhausting the pool is a configuration error ---- */
+/* ---- As many shader pairs as pipelines: the next pair is a configuration error ---- */
 
 void test_gfx_program_pool_full_asserts(void) {
     nt_shader_t vs = make_test_vs();
     nt_shader_t fs[5];
-    nt_program_t programs[4];
+    nt_pipeline_t pips[4];
     for (uint32_t i = 0; i < 5; i++) {
         fs[i] = make_test_fs();
     }
-    for (uint32_t i = 0; i < 4; i++) { /* setUp: max_programs = 4 */
-        programs[i] = nt_gfx_make_program(vs, fs[i], NULL);
-        TEST_ASSERT_NOT_EQUAL_UINT32(0, programs[i].id);
+    for (uint32_t i = 0; i < 4; i++) { /* setUp: max_pipelines = 4 */
+        pips[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs[i]});
+        TEST_ASSERT_NOT_EQUAL_UINT32(0, pips[i].id);
     }
-    TEST_ASSERT_EQUAL_UINT32(programs[3].id, nt_gfx_make_program(vs, fs[3], NULL).id); /* a hit needs no slot */
-    EXPECT_ASSERT(nt_gfx_make_program(vs, fs[4], NULL));
+    TEST_ASSERT_EQUAL_UINT32(pips[3].id, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs[3]}).id); /* a hit needs no slot */
+    EXPECT_ASSERT(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs[4]}));
     TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "program pool full"));
+    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "max_pipelines"));
 }
 
 /* ---- Shader: exhausting the pool is a configuration error ---- */
@@ -446,40 +443,39 @@ void test_gfx_shader_pool_full_while_lost_returns_invalid(void) {
     TEST_ASSERT_EQUAL_UINT32(0, make_test_vs().id);
 }
 
-/* ---- Program: invalid stage handle asserts ---- */
+/* ---- Pipeline: invalid stage handle asserts ---- */
 
-void test_gfx_make_program_asserts_invalid_shader(void) {
+void test_gfx_make_pipeline_asserts_invalid_shader(void) {
     nt_shader_t vs = make_test_vs();
     nt_shader_t fs = make_test_fs();
-    EXPECT_ASSERT(nt_gfx_make_program((nt_shader_t){0}, fs, NULL));
-    EXPECT_ASSERT(nt_gfx_make_program(vs, (nt_shader_t){0}, NULL));
+    EXPECT_ASSERT(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.fragment_shader = fs}));
+    EXPECT_ASSERT(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs}));
 }
 
-/* ---- Program: the link runs across frames and only a begin_frame finishes it ---- */
+/* ---- The link runs across frames and only a begin_frame finishes it ---- */
 
-void test_gfx_program_links_at_a_begin_frame(void) {
+void test_gfx_pipeline_links_at_a_begin_frame(void) {
     nt_gfx_fake_hold_program_links(true);
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    TEST_ASSERT_TRUE(nt_gfx_program_valid(prog));
-    TEST_ASSERT_FALSE(nt_gfx_program_ready(prog));
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog});
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()});
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip));
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     EXPECT_ASSERT(nt_gfx_bind_pipeline(pip));
-    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "program is not ready"));
+    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "pipeline is not ready"));
     nt_gfx_end_pass();
     for (int i = 0; i < 3; i++) {
         nt_gfx_end_frame();
         nt_gfx_begin_frame(0, 0);
-        TEST_ASSERT_FALSE(nt_gfx_program_ready(prog));
+        TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip));
     }
 
     nt_gfx_fake_hold_program_links(false);
-    TEST_ASSERT_FALSE(nt_gfx_program_ready(prog)); /* readiness changes only at a frame boundary */
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip)); /* readiness changes only at a frame boundary */
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
-    TEST_ASSERT_TRUE(nt_gfx_program_ready(prog));
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(pip));
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pip);
     bind_test_vertex_input();
@@ -488,43 +484,41 @@ void test_gfx_program_links_at_a_begin_frame(void) {
     nt_gfx_end_pass();
 }
 
-/* ---- Program: destroying a stage of a pending link drops the link and frees the slot ---- */
+/* ---- Destroying a stage of a pending link drops the link and frees the slot ---- */
 
 void test_gfx_destroy_shader_while_linking_frees_the_slot(void) {
     nt_gfx_fake_hold_program_links(true);
     nt_shader_t vs = make_test_vs();
     nt_shader_t doomed_fs = make_test_fs();
-    nt_program_t neighbour = nt_gfx_make_program(vs, make_test_fs(), NULL);
-    nt_program_t pending = nt_gfx_make_program(vs, doomed_fs, NULL);
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = pending});
+    nt_pipeline_t neighbour = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = make_test_fs()});
+    nt_pipeline_t pending = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = doomed_fs});
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0); /* one poll found both links unfinished */
     nt_gfx_destroy_shader(doomed_fs);
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(pending));
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip));
-    TEST_ASSERT_TRUE(nt_gfx_program_valid(neighbour));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pending));
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(neighbour));
 
     /* The destroyed link is gone: the fake's per-slot record asserts if begin_frame finished it. */
     nt_gfx_fake_hold_program_links(false);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
-    TEST_ASSERT_TRUE(nt_gfx_program_ready(neighbour));
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(neighbour));
 
-    nt_program_t reused = nt_gfx_make_program(vs, make_test_fs(), NULL);
+    nt_pipeline_t reused = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = make_test_fs()});
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(pending.id), nt_pool_slot_index(reused.id));
     TEST_ASSERT_NOT_EQUAL_UINT32(pending.id, reused.id);
-    TEST_ASSERT_FALSE(nt_gfx_program_ready(reused));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(reused));
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
-    TEST_ASSERT_TRUE(nt_gfx_program_ready(reused));
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(pending));
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(reused));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pending));
 }
 
 /* ---- A backend failure on a context that reads live waits for the browser's loss report ---- */
 
 /* Latches the failure, then runs the wait up to its last frame: nothing restores before the report. */
-static nt_program_t fail_link_and_wait(void) {
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
+static nt_pipeline_t fail_link_and_wait(void) {
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()});
     nt_gfx_fake_fail_program_link();
     for (int i = 0; i < NT_GFX_LOSS_REPORT_FRAMES; i++) {
         nt_gfx_end_frame();
@@ -532,7 +526,7 @@ static nt_program_t fail_link_and_wait(void) {
         TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
         TEST_ASSERT_FALSE(g_nt_gfx.context_restored);
     }
-    return prog;
+    return pip;
 }
 
 void test_gfx_unreported_loss_asserts_after_the_wait(void) {
@@ -542,43 +536,43 @@ void test_gfx_unreported_loss_asserts_after_the_wait(void) {
 }
 
 void test_gfx_late_loss_report_recovers(void) {
-    nt_program_t prog = fail_link_and_wait();
+    nt_pipeline_t pip = fail_link_and_wait();
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(prog)); /* the reported loss frees the program with its link */
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip)); /* the reported loss frees the pipeline with its link */
 
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
-    nt_program_t fresh = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
+    nt_pipeline_t fresh = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()});
     nt_test_gfx_link_wait(fresh, 0, 0);
-    TEST_ASSERT_TRUE(nt_gfx_program_ready(fresh));
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(prog));
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(fresh));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip));
 }
 
-/* ---- Program: a lost context yields an invalid handle, not an assert ---- */
+/* ---- Pipeline: a lost context yields an invalid handle, not an assert ---- */
 
-void test_gfx_make_program_context_lost_returns_invalid(void) {
+void test_gfx_link_that_meets_a_loss_returns_invalid(void) {
     nt_shader_t vs = make_test_vs();
     nt_shader_t fs = make_test_fs();
 
     /* No begin_frame in between: g_nt_gfx.context_lost is still false, so the
      * failed backend create reports the loss. */
     nt_gfx_fake_set_context_lost(true);
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
     nt_gfx_fake_set_context_lost(false);
 
-    TEST_ASSERT_EQUAL_UINT32(0, prog.id);
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(prog));
+    TEST_ASSERT_EQUAL_UINT32(0, pip.id);
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip));
 }
 
 /* The aftermath of a loss, not the loss itself: the context is back, the stage
  * handles are still live, but their GPU objects are gone until the owner
  * recreates them. That is recoverable, so linking rejects instead of trapping. */
-void test_gfx_make_program_rejects_a_stage_left_unready_by_a_loss(void) {
+void test_gfx_make_pipeline_rejects_a_stage_left_unready_by_a_loss(void) {
     nt_gfx_fake_reset();
     nt_shader_t vs = make_test_vs();
     nt_shader_t fs = make_test_fs();
@@ -602,46 +596,46 @@ void test_gfx_make_program_rejects_a_stage_left_unready_by_a_loss(void) {
         nt_assert_handler = NULL;
         TEST_FAIL_MESSAGE("a stage left unready by a context loss must return invalid without asserting");
     }
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
     /* Each dead stage rejects on its own, also next to a live one. */
-    nt_program_t dead_vs = nt_gfx_make_program(vs, live_fs, NULL);
-    nt_program_t dead_fs = nt_gfx_make_program(live_vs, fs, NULL);
+    nt_pipeline_t dead_vs = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = live_fs});
+    nt_pipeline_t dead_fs = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = live_vs, .fragment_shader = fs});
     nt_assert_handler = NULL;
 
-    TEST_ASSERT_EQUAL_UINT32(0, prog.id);
+    TEST_ASSERT_EQUAL_UINT32(0, pip.id);
     TEST_ASSERT_EQUAL_UINT32(0, dead_vs.id);
     TEST_ASSERT_EQUAL_UINT32(0, dead_fs.id);
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(prog));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip));
     /* Rejected before the backend, so no GL program leaked on the way out. */
     TEST_ASSERT_EQUAL_UINT32(links_before, nt_gfx_fake_program_create_count());
 }
 
-/* ---- Program: a context loss frees every slot, linking or ready ---- */
+/* ---- A context loss frees every link and pipeline slot, linking or ready ---- */
 
-static void make_program_grid(nt_shader_t stages[4], nt_program_t out[4]) {
+static void make_pair_grid(nt_shader_t stages[4], nt_pipeline_t out[4]) {
     for (uint32_t i = 0; i < 4; i++) {
         stages[i] = i < 2 ? make_test_vs() : make_test_fs();
     }
-    for (uint32_t i = 0; i < 4; i++) { /* setUp: max_programs = 4 */
-        out[i] = nt_gfx_make_program(stages[i >> 1U], stages[2U + (i & 1U)], i == 3 ? "held" : NULL);
+    for (uint32_t i = 0; i < 4; i++) { /* setUp: max_pipelines = 4 */
+        out[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = stages[i >> 1U], .fragment_shader = stages[2U + (i & 1U)], .label = i == 3 ? "held" : NULL});
         TEST_ASSERT_NOT_EQUAL_UINT32(0, out[i].id);
     }
 }
 
-void test_gfx_context_loss_frees_every_program_slot(void) {
+void test_gfx_context_loss_frees_every_shader_pair(void) {
     nt_shader_t old_stages[4];
-    nt_program_t old[4];
+    nt_pipeline_t old[4];
     nt_gfx_fake_hold_program_link("held");
-    make_program_grid(old_stages, old);
+    make_pair_grid(old_stages, old);
     nt_test_gfx_link_wait(old[0], 0, 0);
-    TEST_ASSERT_FALSE(nt_gfx_program_ready(old[3])); /* the loss meets one link pending */
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(old[3])); /* the loss meets one link pending */
 
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     for (uint32_t i = 0; i < 4; i++) {
-        TEST_ASSERT_FALSE(nt_gfx_program_valid(old[i]));
-        TEST_ASSERT_FALSE(nt_gfx_program_ready(old[i]));
+        TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(old[i]));
+        TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(old[i]));
     }
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_fake_hold_program_link(NULL);
@@ -651,69 +645,56 @@ void test_gfx_context_loss_frees_every_program_slot(void) {
 
     /* The dead stages are still there and take no slot of the new set. */
     nt_shader_t stages[4];
-    nt_program_t fresh[4];
-    make_program_grid(stages, fresh);
-    TEST_ASSERT_EQUAL_UINT32(1, nt_pool_slot_index(fresh[0].id)); /* low slots first, where make_program scans */
+    nt_pipeline_t fresh[4];
+    make_pair_grid(stages, fresh);
+    TEST_ASSERT_EQUAL_UINT32(1, nt_pool_slot_index(fresh[0].id)); /* low slots first, where make_pipeline scans */
     for (uint32_t i = 0; i < 4; i++) {
         nt_gfx_destroy_shader(old_stages[i]);
     }
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     for (uint32_t i = 0; i < 4; i++) {
-        TEST_ASSERT_TRUE(nt_gfx_program_ready(fresh[i]));
-        TEST_ASSERT_FALSE(nt_gfx_program_valid(old[i]));
+        TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(fresh[i]));
+        TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(old[i]));
     }
 }
 
-/* ---- Program: pipelines share it, they never link ---- */
+/* ---- Sampler units of a linked shader pair ---- */
 
-void test_gfx_two_pipelines_share_one_program(void) {
-    nt_gfx_fake_reset();
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-
-    nt_pipeline_t a = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog, .depth_test = false});
-    nt_pipeline_t b = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog, .depth_test = true});
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, a.id);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, b.id);
-    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_program_create_count());
-}
-
-/* ---- Program-owned sampler units ---- */
-
-static nt_program_t make_sampler_program(const char *const *names, uint8_t count) {
-    nt_program_t prog = nt_gfx_fake_make_program(names, count);
-    nt_test_gfx_link_wait(prog, 0, 0);
-    return prog;
+static nt_pipeline_t make_sampler_pipeline(const char *const *names, uint8_t count) {
+    nt_pipeline_t pip = nt_gfx_fake_make_pipeline(names, count);
+    nt_test_gfx_link_wait(pip, 0, 0);
+    return pip;
 }
 
 void test_gfx_sampler_queries_use_each_program_backend(void) {
-    nt_program_t first = make_sampler_program((const char *const[]){"u_a", "u_b"}, 2);
-    nt_program_t second = make_sampler_program((const char *const[]){"u_b"}, 1);
+    nt_pipeline_t first = make_sampler_pipeline((const char *const[]){"u_a", "u_b"}, 2);
+    nt_pipeline_t second = make_sampler_pipeline((const char *const[]){"u_b"}, 1);
 
-    TEST_ASSERT_EQUAL_INT(0, nt_gfx_test_program_sampler_unit(first, nt_hash32_str("u_a")));
-    TEST_ASSERT_EQUAL_INT(1, nt_gfx_test_program_sampler_unit(first, nt_hash32_str("u_b")));
-    TEST_ASSERT_EQUAL_UINT32(0x3U, nt_gfx_test_program_sampler_mask(first));
-    TEST_ASSERT_EQUAL_INT(-1, nt_gfx_test_program_sampler_unit(first, nt_hash32_str("u_missing")));
+    TEST_ASSERT_EQUAL_INT(0, nt_gfx_test_pipeline_sampler_unit(first, nt_hash32_str("u_a")));
+    TEST_ASSERT_EQUAL_INT(1, nt_gfx_test_pipeline_sampler_unit(first, nt_hash32_str("u_b")));
+    TEST_ASSERT_EQUAL_UINT32(0x3U, nt_gfx_test_pipeline_sampler_mask(first));
+    TEST_ASSERT_EQUAL_INT(-1, nt_gfx_test_pipeline_sampler_unit(first, nt_hash32_str("u_missing")));
 
     /* The second program's table is its own: same name, its own unit. */
-    TEST_ASSERT_EQUAL_INT(0, nt_gfx_test_program_sampler_unit(second, nt_hash32_str("u_b")));
-    TEST_ASSERT_EQUAL_INT(-1, nt_gfx_test_program_sampler_unit(second, nt_hash32_str("u_a")));
-    TEST_ASSERT_EQUAL_UINT32(0x1U, nt_gfx_test_program_sampler_mask(second));
+    TEST_ASSERT_EQUAL_INT(0, nt_gfx_test_pipeline_sampler_unit(second, nt_hash32_str("u_b")));
+    TEST_ASSERT_EQUAL_INT(-1, nt_gfx_test_pipeline_sampler_unit(second, nt_hash32_str("u_a")));
+    TEST_ASSERT_EQUAL_UINT32(0x1U, nt_gfx_test_pipeline_sampler_mask(second));
 }
 
 void test_gfx_new_program_does_not_inherit_a_destroyed_sampler_table(void) {
     nt_gfx_fake_set_samplers((const char *const[]){"u_a", "u_b"}, 2);
     nt_shader_t old_fs = make_test_fs();
-    nt_program_t old = nt_gfx_make_program(make_test_vs(), old_fs, NULL);
+    nt_pipeline_t old = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = old_fs});
     nt_test_gfx_link_wait(old, 0, 0);
-    TEST_ASSERT_EQUAL_UINT32(0x3U, nt_gfx_test_program_sampler_mask(old));
+    TEST_ASSERT_EQUAL_UINT32(0x3U, nt_gfx_test_pipeline_sampler_mask(old));
     nt_gfx_destroy_shader(old_fs);
 
-    nt_program_t fresh = make_sampler_program((const char *const[]){"u_c"}, 1);
+    nt_pipeline_t fresh = make_sampler_pipeline((const char *const[]){"u_c"}, 1);
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(old.id), nt_pool_slot_index(fresh.id));
-    TEST_ASSERT_EQUAL_INT(0, nt_gfx_test_program_sampler_unit(fresh, nt_hash32_str("u_c")));
-    TEST_ASSERT_EQUAL_INT(-1, nt_gfx_test_program_sampler_unit(fresh, nt_hash32_str("u_a")));
-    TEST_ASSERT_EQUAL_UINT32(0x1U, nt_gfx_test_program_sampler_mask(fresh));
+    TEST_ASSERT_EQUAL_INT(0, nt_gfx_test_pipeline_sampler_unit(fresh, nt_hash32_str("u_c")));
+    TEST_ASSERT_EQUAL_INT(-1, nt_gfx_test_pipeline_sampler_unit(fresh, nt_hash32_str("u_a")));
+    TEST_ASSERT_EQUAL_UINT32(0x1U, nt_gfx_test_pipeline_sampler_mask(fresh));
 }
 
 static nt_texture_t make_binding_test_texture(uint8_t marker) {
@@ -745,9 +726,7 @@ static nt_texture_t make_binding_test_texture_format(nt_texture_format_t format)
     return texture;
 }
 
-static void begin_texture_binding_test_pass(nt_program_t program) {
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, pipeline.id);
+static void begin_texture_binding_test_pass(nt_pipeline_t pipeline) {
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pipeline);
 }
@@ -764,10 +743,10 @@ static void apply_texture_set(const nt_gfx_texture_binding_t *bindings, uint8_t 
 }
 
 void test_gfx_apply_texture_bindings_maps_names_to_canonical_units(void) {
-    nt_program_t program = make_sampler_program((const char *const[]){"u_a", "u_b"}, 2);
+    nt_pipeline_t pipeline = make_sampler_pipeline((const char *const[]){"u_a", "u_b"}, 2);
     nt_texture_t texture_a = make_binding_test_texture(1);
     nt_texture_t texture_b = make_binding_test_texture(2);
-    begin_texture_binding_test_pass(program);
+    begin_texture_binding_test_pass(pipeline);
 
     const nt_gfx_texture_binding_t bindings[] = {
         {.name = nt_hash32_str("u_b"), .texture = texture_b, .sampler = NT_SAMPLER_DEFAULT},
@@ -784,8 +763,8 @@ void test_gfx_apply_texture_bindings_maps_names_to_canonical_units(void) {
 }
 
 void test_gfx_apply_texture_bindings_skips_backend_for_textureless_program(void) {
-    nt_program_t program = make_sampler_program(NULL, 0);
-    begin_texture_binding_test_pass(program);
+    nt_pipeline_t pipeline = make_sampler_pipeline(NULL, 0);
+    begin_texture_binding_test_pass(pipeline);
 
     /* bind_pipeline already applies the empty set, so a samplerless program draws without apply. */
     bind_test_vertex_input();
@@ -799,10 +778,10 @@ void test_gfx_apply_texture_bindings_skips_backend_for_textureless_program(void)
 }
 
 void test_gfx_apply_texture_bindings_rejects_partial_set_before_backend_bind(void) {
-    nt_program_t program = make_sampler_program((const char *const[]){"u_a", "u_b"}, 2);
+    nt_pipeline_t pipeline = make_sampler_pipeline((const char *const[]){"u_a", "u_b"}, 2);
     nt_texture_t texture_a = make_binding_test_texture(1);
     nt_texture_t texture_b = make_binding_test_texture(2);
-    begin_texture_binding_test_pass(program);
+    begin_texture_binding_test_pass(pipeline);
 
     const nt_gfx_texture_binding_t bindings[] = {
         {.name = nt_hash32_str("u_a"), .texture = texture_a, .sampler = NT_SAMPLER_DEFAULT},
@@ -821,9 +800,9 @@ void test_gfx_apply_texture_bindings_rejects_partial_set_before_backend_bind(voi
 }
 
 void test_gfx_apply_texture_bindings_ignores_inactive_entry_before_handle(void) {
-    nt_program_t program = make_sampler_program((const char *const[]){"u_active"}, 1);
+    nt_pipeline_t pipeline = make_sampler_pipeline((const char *const[]){"u_active"}, 1);
     nt_texture_t texture = make_binding_test_texture(1);
-    begin_texture_binding_test_pass(program);
+    begin_texture_binding_test_pass(pipeline);
 
     const nt_gfx_texture_binding_t bindings[] = {
         {.name = nt_hash32_str("u_inactive"), .texture = {0}, .sampler = NT_SAMPLER_DEFAULT},
@@ -837,9 +816,9 @@ void test_gfx_apply_texture_bindings_ignores_inactive_entry_before_handle(void) 
 }
 
 void test_gfx_apply_texture_bindings_rejects_duplicate_active_name_before_bind(void) {
-    nt_program_t program = make_sampler_program((const char *const[]){"u_active"}, 1);
+    nt_pipeline_t pipeline = make_sampler_pipeline((const char *const[]){"u_active"}, 1);
     nt_texture_t texture = make_binding_test_texture(1);
-    begin_texture_binding_test_pass(program);
+    begin_texture_binding_test_pass(pipeline);
 
     const nt_gfx_texture_binding_t bindings[] = {
         {.name = nt_hash32_str("u_active"), .texture = texture, .sampler = NT_SAMPLER_DEFAULT},
@@ -854,11 +833,11 @@ void test_gfx_apply_texture_bindings_rejects_duplicate_active_name_before_bind(v
 
 void test_gfx_apply_texture_bindings_enforces_uint_sampler_class(void) {
     const uint8_t sampler_class = NT_GFX_SAMPLER_CLASS_UINT;
-    nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_ids"}, &sampler_class, NULL, 1);
-    nt_test_gfx_link_wait(program, 0, 0);
+    nt_pipeline_t pipeline = nt_gfx_fake_make_pipeline_typed((const char *const[]){"u_ids"}, &sampler_class, NULL, 1);
+    nt_test_gfx_link_wait(pipeline, 0, 0);
     nt_texture_t color = make_binding_test_texture_format(NT_TEXTURE_FORMAT_RGBA8);
     nt_texture_t integer = make_binding_test_texture_format(NT_TEXTURE_FORMAT_RG16UI);
-    begin_texture_binding_test_pass(program);
+    begin_texture_binding_test_pass(pipeline);
 
     nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_ids"), .texture = color, .sampler = NT_SAMPLER_DEFAULT};
     EXPECT_ASSERT(nt_gfx_apply_texture_bindings(&binding, 1));
@@ -872,15 +851,15 @@ void test_gfx_apply_texture_bindings_enforces_uint_sampler_class(void) {
 
 void test_gfx_apply_texture_bindings_enforces_shadow_sampler_class(void) {
     const uint8_t sampler_class = NT_GFX_SAMPLER_CLASS_SHADOW;
-    nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_shadow"}, &sampler_class, NULL, 1);
-    nt_test_gfx_link_wait(program, 0, 0);
+    nt_pipeline_t pipeline = nt_gfx_fake_make_pipeline_typed((const char *const[]){"u_shadow"}, &sampler_class, NULL, 1);
+    nt_test_gfx_link_wait(pipeline, 0, 0);
     nt_texture_t depth = make_binding_test_texture_format(NT_TEXTURE_FORMAT_DEPTH24);
     nt_sampler_t compare = nt_gfx_make_sampler(&(nt_sampler_desc_t){
         .min_filter = NT_FILTER_NEAREST,
         .mag_filter = NT_FILTER_NEAREST,
         .compare_func = NT_COMPARE_LESS,
     });
-    begin_texture_binding_test_pass(program);
+    begin_texture_binding_test_pass(pipeline);
 
     /* Raw depth without comparison is a plain sampler2D read; a shadow sampler must compare. */
     nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_shadow"), .texture = depth, .sampler = NT_SAMPLER_DEFAULT};
@@ -895,7 +874,7 @@ void test_gfx_apply_texture_bindings_enforces_shadow_sampler_class(void) {
 
 /* sampler2D accepts colour and raw depth, but neither an integer texture nor a comparison sampler. */
 void test_gfx_apply_texture_bindings_enforces_float_sampler_class(void) {
-    nt_program_t program = make_sampler_program((const char *const[]){"u_tex"}, 1);
+    nt_pipeline_t pipeline = make_sampler_pipeline((const char *const[]){"u_tex"}, 1);
     nt_texture_t integer = make_binding_test_texture_format(NT_TEXTURE_FORMAT_RG16UI);
     nt_texture_t depth = make_binding_test_texture_format(NT_TEXTURE_FORMAT_DEPTH24);
     nt_sampler_t compare = nt_gfx_make_sampler(&(nt_sampler_desc_t){
@@ -903,7 +882,7 @@ void test_gfx_apply_texture_bindings_enforces_float_sampler_class(void) {
         .mag_filter = NT_FILTER_NEAREST,
         .compare_func = NT_COMPARE_LESS,
     });
-    begin_texture_binding_test_pass(program);
+    begin_texture_binding_test_pass(pipeline);
 
     nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_tex"), .texture = integer, .sampler = NT_SAMPLER_DEFAULT};
     EXPECT_ASSERT(nt_gfx_apply_texture_bindings(&binding, 1));
@@ -921,12 +900,12 @@ void test_gfx_apply_texture_bindings_enforces_float_sampler_class(void) {
 /* sampler2DArray takes an array and nothing else; sampler2D takes no array. */
 void test_gfx_apply_texture_bindings_enforces_sampler_texture_type(void) {
     const uint8_t types[2] = {NT_TEXTURE_2D_ARRAY, NT_TEXTURE_2D};
-    nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_layers", "u_tex"}, NULL, types, 2);
-    nt_test_gfx_link_wait(program, 0, 0);
+    nt_pipeline_t pipeline = nt_gfx_fake_make_pipeline_typed((const char *const[]){"u_layers", "u_tex"}, NULL, types, 2);
+    nt_test_gfx_link_wait(pipeline, 0, 0);
     nt_texture_t flat = make_binding_test_texture_format(NT_TEXTURE_FORMAT_RGBA8);
     nt_texture_t array = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY, .layers = 2});
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(array));
-    begin_texture_binding_test_pass(program);
+    begin_texture_binding_test_pass(pipeline);
 
     nt_gfx_texture_binding_t bindings[2] = {
         {.name = nt_hash32_str("u_layers"), .texture = flat, .sampler = NT_SAMPLER_DEFAULT},
@@ -946,9 +925,8 @@ void test_gfx_apply_texture_bindings_enforces_sampler_texture_type(void) {
 }
 
 void test_gfx_apply_texture_bindings_requires_pass_and_pipeline(void) {
-    nt_program_t program = make_sampler_program((const char *const[]){"u_tex"}, 1);
+    nt_pipeline_t pipeline = make_sampler_pipeline((const char *const[]){"u_tex"}, 1);
     nt_texture_t texture = make_binding_test_texture(1);
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
     /* Stale handle: the slot is live again under a new generation. */
     nt_texture_t stale = make_binding_test_texture(2);
     nt_gfx_destroy_texture(stale);
@@ -970,11 +948,11 @@ void test_gfx_apply_texture_bindings_requires_pass_and_pipeline(void) {
 }
 
 void test_gfx_pipeline_change_preserves_texture_set_only_for_same_program(void) {
-    nt_program_t first_program = make_sampler_program((const char *const[]){"u_tex"}, 1);
-    nt_program_t second_program = make_sampler_program((const char *const[]){"u_tex"}, 1);
-    nt_pipeline_t first_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = first_program});
-    nt_pipeline_t same_program_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = first_program, .depth_test = true});
-    nt_pipeline_t second_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = second_program});
+    nt_pipeline_desc_t desc = nt_gfx_fake_pipeline_desc((const char *const[]){"u_tex"}, 1);
+    nt_pipeline_t first_pipeline = nt_gfx_make_pipeline(&desc);
+    desc.depth_test = true;
+    nt_pipeline_t same_program_pipeline = nt_gfx_make_pipeline(&desc);
+    nt_pipeline_t second_pipeline = make_sampler_pipeline((const char *const[]){"u_tex"}, 1);
     nt_texture_t texture = make_binding_test_texture(1);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(first_pipeline);
@@ -995,8 +973,8 @@ void test_gfx_pipeline_change_preserves_texture_set_only_for_same_program(void) 
 }
 
 void test_gfx_draws_require_complete_texture_set_for_bound_program(void) {
-    nt_program_t program = make_sampler_program((const char *const[]){"u_tex"}, 1);
-    begin_texture_binding_test_pass(program);
+    nt_pipeline_t pipeline = make_sampler_pipeline((const char *const[]){"u_tex"}, 1);
+    begin_texture_binding_test_pass(pipeline);
     bind_test_vertex_input();
 
     EXPECT_ASSERT(nt_gfx_draw_instanced(0, 0, 1));
@@ -1008,9 +986,9 @@ void test_gfx_draws_require_complete_texture_set_for_bound_program(void) {
 }
 
 void test_gfx_apply_texture_bindings_publishes_nothing_while_context_is_lost(void) {
-    nt_program_t program = make_sampler_program((const char *const[]){"u_tex"}, 1);
+    nt_pipeline_t pipeline = make_sampler_pipeline((const char *const[]){"u_tex"}, 1);
     nt_texture_t texture = make_binding_test_texture(1);
-    begin_texture_binding_test_pass(program);
+    begin_texture_binding_test_pass(pipeline);
     const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_tex"), .texture = texture, .sampler = NT_SAMPLER_DEFAULT};
     apply_texture_set(&binding, 1);
 
@@ -1045,9 +1023,8 @@ void test_gfx_apply_texture_bindings_asserts_a_texture_husk(void) {
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_FALSE(nt_gfx_texture_ready(husk));
 
-    nt_program_t program = make_sampler_program((const char *const[]){"u_a", "u_b"}, 2);
+    nt_pipeline_t pipeline = make_sampler_pipeline((const char *const[]){"u_a", "u_b"}, 2);
     nt_texture_t live = make_binding_test_texture(2);
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pipeline);
     bind_test_vertex_input();
@@ -1073,10 +1050,10 @@ static void restore_lost_context(void) {
     TEST_ASSERT_FALSE(g_nt_gfx.context_lost);
 }
 
-/* Primary resources a loss left as husks, and the program it freed. */
+/* Primary resources a loss left as husks, and the pipeline it freed. */
 typedef struct {
     nt_shader_t vs, fs;
-    nt_program_t program;
+    nt_pipeline_t pipeline;
     nt_buffer_t buffer;
     nt_texture_t texture;
 } husks_t;
@@ -1088,7 +1065,7 @@ static husks_t make_primaries(void) {
         .buffer = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .size = 8}),
         .texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8, .data = s_test_pixels_4x4}),
     };
-    h.program = nt_gfx_make_program(h.vs, h.fs, NULL);
+    h.pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = h.vs, .fragment_shader = h.fs});
     return h;
 }
 
@@ -1098,7 +1075,7 @@ static husks_t make_husks(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(h.program));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(h.pipeline));
     TEST_ASSERT_FALSE(nt_gfx_texture_ready(h.texture));
     return h;
 }
@@ -1119,15 +1096,15 @@ void test_gfx_husks_skip_the_backend_and_their_slots_are_reused_after_restore(vo
     destroy_husks(h);
     TEST_ASSERT_EQUAL_UINT32(texture_destroys, nt_gfx_fake_texture_destroy_count());
     husks_t fresh = make_primaries();
-    TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(h.program.id), nt_pool_slot_index(fresh.program.id));
+    TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(h.pipeline.id), nt_pool_slot_index(fresh.pipeline.id));
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(h.texture.id), nt_pool_slot_index(fresh.texture.id));
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(h.program));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(h.pipeline));
     TEST_ASSERT_FALSE(nt_gfx_texture_ready(h.texture));
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(fresh.texture));
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(fresh.texture.id), nt_gfx_test_texture_backend_id(fresh.texture));
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(fresh.buffer.id), nt_gfx_test_buffer_backend_id(fresh.buffer));
-    nt_test_gfx_link_wait(fresh.program, 0, 0);
-    TEST_ASSERT_TRUE(nt_gfx_program_ready(fresh.program));
+    nt_test_gfx_link_wait(fresh.pipeline, 0, 0);
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(fresh.pipeline));
     destroy_husks(fresh);
 }
 
@@ -1143,7 +1120,7 @@ void test_gfx_husks_after_a_failed_restore_reach_no_backend_record(void) {
     nt_gfx_destroy_buffer(h.buffer);
     nt_gfx_shutdown(); /* shader and texture husks still in their pools */
     TEST_ASSERT_EQUAL_UINT32(texture_destroys, nt_gfx_fake_texture_destroy_count());
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
 }
 
@@ -1191,8 +1168,7 @@ void test_gfx_creates_that_meet_a_loss_free_their_pool_slots(void) {
 }
 
 void test_gfx_texture_set_clears_on_pass_begin_and_failed_bind(void) {
-    nt_program_t program = make_sampler_program((const char *const[]){"u_tex"}, 1);
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    nt_pipeline_t pipeline = make_sampler_pipeline((const char *const[]){"u_tex"}, 1);
     nt_texture_t texture = make_binding_test_texture(1);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pipeline);
@@ -1209,31 +1185,31 @@ void test_gfx_texture_set_clears_on_pass_begin_and_failed_bind(void) {
     end_texture_binding_test_pass();
 }
 
-/* A program is immutable: a lost context does not repair one, so recovery is a
+/* A pipeline is immutable: a lost context does not repair one, so recovery is a
  * new handle from a new link, never the old handle coming back to life. */
-void test_gfx_context_restore_yields_a_new_program_handle(void) {
+void test_gfx_context_restore_yields_a_new_pipeline_handle(void) {
     nt_gfx_shutdown();
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
-    desc.max_programs = 1;
+    desc.max_pipelines = 1;
     nt_gfx_init(&desc);
     nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_reset();
     nt_shader_t vs = make_test_vs();
     nt_shader_t fs = make_test_fs();
-    nt_program_t old = nt_gfx_make_program(vs, fs, NULL);
+    nt_pipeline_t old = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
     nt_test_gfx_link_wait(old, 0, 0);
 
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_set_context_lost(false);
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(old));
-    TEST_ASSERT_FALSE(nt_gfx_program_ready(old));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(old));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(old));
 
     nt_shader_t pending_vs = make_test_vs();
     nt_shader_t pending_fs = make_test_fs();
     uint32_t links_before = nt_gfx_fake_program_create_count();
-    nt_program_t pending = nt_gfx_make_program(pending_vs, pending_fs, NULL);
+    nt_pipeline_t pending = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = pending_vs, .fragment_shader = pending_fs});
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
     TEST_ASSERT_EQUAL_UINT32(0, pending.id);
     TEST_ASSERT_EQUAL_UINT32(links_before, nt_gfx_fake_program_create_count());
@@ -1243,12 +1219,12 @@ void test_gfx_context_restore_yields_a_new_program_handle(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
-    nt_program_t fresh = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
+    nt_pipeline_t fresh = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()});
     nt_test_gfx_link_wait(fresh, 0, 0);
 
     TEST_ASSERT_NOT_EQUAL_UINT32(old.id, fresh.id); /* generation moved on */
-    TEST_ASSERT_TRUE(nt_gfx_program_ready(fresh));
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(old));
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(fresh));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(old));
 }
 
 /* A background tab loses and restores the context between two iterations; the
@@ -1262,41 +1238,37 @@ void test_gfx_frame_boundary_syncs_loss_before_creates(void) {
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_FALSE(g_nt_gfx.context_lost);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
-    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_make_program(vs, fs, NULL).id); /* stages died with the old context */
-    nt_program_t fresh = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
+    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs}).id); /* stages died with the old context */
+    nt_pipeline_t fresh = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()});
     nt_test_gfx_link_wait(fresh, 0, 0);
-    TEST_ASSERT_TRUE(nt_gfx_program_ready(fresh));
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(fresh));
 }
 
-/* ---- Shader: destroying one reclaims its programs and the pipelines built on them ---- */
+/* ---- Shader: destroying one reclaims its links and the pipelines built on them ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_gfx_destroy_shader_destroys_only_its_programs_and_their_pipelines(void) {
+void test_gfx_destroy_shader_destroys_only_its_pipelines(void) {
     nt_shader_t vs = make_test_vs();
     nt_shader_t other_vs = make_test_vs();
     nt_shader_t doomed_fs = make_test_fs();
     nt_shader_t fs = make_test_fs();
-    nt_program_t prog = nt_gfx_make_program(vs, doomed_fs, NULL);
-    nt_program_t keep = nt_gfx_make_program(vs, fs, NULL); /* shares the other stage */
-    nt_program_t prog2 = nt_gfx_make_program(other_vs, doomed_fs, NULL);
-    nt_test_gfx_link_wait(keep, 0, 0);
-    TEST_ASSERT_TRUE(nt_gfx_program_ready(prog) && nt_gfx_program_ready(prog2));
-    nt_pipeline_t a = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog});
-    nt_pipeline_t untouched = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = keep});
-    nt_pipeline_t b = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog, .depth_test = true});
-    nt_pipeline_t c = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog2});
+    nt_pipeline_t a = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = doomed_fs});
+    nt_pipeline_t untouched = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs}); /* shares the other stage */
+    nt_pipeline_t b = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = doomed_fs, .depth_test = true});
+    nt_pipeline_t c = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = other_vs, .fragment_shader = doomed_fs});
+    nt_test_gfx_link_wait(untouched, 0, 0);
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(a) && nt_gfx_pipeline_ready(b) && nt_gfx_pipeline_ready(c));
     TEST_ASSERT_NOT_EQUAL_UINT32(a.id, b.id);
 
-    /* The shader, its two programs and their three pipelines are each their own accepted DESTROY. */
+    /* The shader, its two links and their three pipelines are each their own accepted DESTROY. */
     const uint32_t destroys = g_nt_gfx.counters.accepted[NT_GFX_OP_DESTROY];
     nt_gfx_destroy_shader(doomed_fs);
     TEST_ASSERT_EQUAL_UINT32(destroys + 6U, g_nt_gfx.counters.accepted[NT_GFX_OP_DESTROY]);
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(prog) || nt_gfx_program_valid(prog2));
     TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(a) || nt_gfx_pipeline_valid(b) || nt_gfx_pipeline_valid(c));
-    TEST_ASSERT_TRUE(nt_gfx_program_ready(keep) && nt_gfx_pipeline_valid(untouched));
-    TEST_ASSERT_EQUAL_UINT32(keep.id, nt_gfx_make_program(vs, fs, NULL).id);
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(untouched));
+    TEST_ASSERT_EQUAL_UINT32(untouched.id, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs}).id);
 
-    /* A pipeline of a neighbour program still draws. */
+    /* A pipeline of a neighbour pair still draws. */
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(untouched);
     bind_test_vertex_input();
@@ -1313,9 +1285,9 @@ void test_gfx_destroy_shader_destroys_only_its_programs_and_their_pipelines(void
 static void expect_pipeline_blend_assert(nt_blend_state_t blend) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "v"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "f"});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
     EXPECT_ASSERT(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .program = prog,
+        .vertex_shader = vs,
+        .fragment_shader = fs,
         .blend = blend,
     }));
 }
@@ -1323,11 +1295,7 @@ static void expect_pipeline_blend_assert(nt_blend_state_t blend) {
 static void expect_pipeline_blend_accept(nt_blend_state_t blend) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "v"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "f"});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .program = prog,
-        .blend = blend,
-    });
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .blend = blend});
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
@@ -1335,75 +1303,64 @@ static void expect_pipeline_blend_accept(nt_blend_state_t blend) {
 
 void test_gfx_pipeline_asserts_null_desc(void) { EXPECT_ASSERT(nt_gfx_make_pipeline(NULL)); }
 
-/* The loss freed the program, so while it is latched the handle must not read as the developer error of a stale program. */
+/* A shader the loss failed is 0, so while the loss is latched it must not read as the developer error of an invalid shader. */
 void test_gfx_pipeline_context_lost_returns_invalid(void) {
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    nt_test_gfx_link_wait(prog, 0, 0);
+    nt_pipeline_desc_t desc = {.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()};
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&desc);
+    nt_test_gfx_link_wait(pip, 0, 0);
 
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog});
+    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&desc).id);
+    desc.vertex_shader = make_test_vs();
+    TEST_ASSERT_EQUAL_UINT32(0, desc.vertex_shader.id);
+    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&desc).id);
     nt_gfx_fake_set_context_lost(false);
 
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(prog));
-    TEST_ASSERT_EQUAL_UINT32(0, pip.id);
-}
-
-/* After the restore the context is live again, so a program the loss discarded is a stale handle. */
-void test_gfx_pipeline_asserts_program_lost_before_restore(void) {
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    nt_test_gfx_link_wait(prog, 0, 0);
-
-    nt_gfx_fake_lose_and_restore_context();
-    nt_gfx_end_frame();
-    nt_gfx_begin_frame(0, 0);
-    TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(prog));
-
-    EXPECT_ASSERT(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog}));
-    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "stale program"));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip));
 }
 
 void test_gfx_pipeline_pool_full_asserts(void) {
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
+    nt_shader_t vs = make_test_vs();
+    nt_shader_t fs = make_test_fs();
     for (uint8_t cull = 0; cull < 2; cull++) { /* setUp: max_pipelines = 4; equal descs share one slot */
         for (int depth = 0; depth < 2; depth++) {
-            TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog, .depth_test = depth != 0, .cull_mode = cull}).id);
+            TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = depth != 0, .cull_mode = cull}).id);
         }
     }
-    EXPECT_ASSERT(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog, .cull_mode = 2}));
+    EXPECT_ASSERT(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .cull_mode = 2}));
 }
 
 /* ---- Pipeline deduplication ---- */
 
 void test_gfx_make_pipeline_returns_the_live_pipeline_of_an_equal_desc(void) {
     nt_gfx_fake_reset();
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
+    nt_shader_t vs = make_test_vs();
+    nt_shader_t fs = make_test_fs();
     const uint32_t accepted = g_nt_gfx.counters.accepted[NT_GFX_OP_CREATE];
-    nt_pipeline_t first = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog, .depth_test = true});
-    nt_pipeline_t again = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog, .depth_test = true});
+    nt_pipeline_t first = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = true});
+    nt_pipeline_t again = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = true});
     TEST_ASSERT_NOT_EQUAL_UINT32(0, first.id);
     TEST_ASSERT_EQUAL_UINT32(first.id, again.id);
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
-    TEST_ASSERT_EQUAL_UINT32(accepted + 1U, g_nt_gfx.counters.accepted[NT_GFX_OP_CREATE]); /* a hit is CACHE */
+    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_program_create_count());
+    TEST_ASSERT_EQUAL_UINT32(accepted + 2U, g_nt_gfx.counters.accepted[NT_GFX_OP_CREATE]); /* the link and the pipeline; a hit is CACHE */
 }
 
 /* make_pipeline scans from slot 1, so freed pipelines must come back low slots first: after a
  * full pool empties, the next pipeline is found on the first compare. */
 void test_gfx_freed_pipeline_slots_are_reused_low_first(void) {
+    nt_shader_t vs = make_test_vs();
     nt_shader_t fs = make_test_fs();
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), fs, NULL);
-    nt_test_gfx_link_wait(prog, 0, 0);
     for (uint8_t i = 0; i < 4; i++) { /* setUp: max_pipelines = 4 */
-        TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog, .depth_test = (i & 1U) != 0, .cull_mode = (uint8_t)(i >> 1U)}).id);
+        TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = (i & 1U) != 0, .cull_mode = (uint8_t)(i >> 1U)}).id);
     }
     nt_gfx_destroy_shader(fs);
-    prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    nt_test_gfx_link_wait(prog, 0, 0);
-    TEST_ASSERT_EQUAL_UINT32(1, nt_pool_slot_index(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog}).id));
+    fs = make_test_fs();
+    TEST_ASSERT_EQUAL_UINT32(1, nt_pool_slot_index(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs}).id));
     for (uint8_t i = 1; i < 4; i++) {
-        TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog, .depth_test = (i & 1U) != 0, .cull_mode = (uint8_t)(i >> 1U)}).id);
+        TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = (i & 1U) != 0, .cull_mode = (uint8_t)(i >> 1U)}).id);
     }
 
     nt_gfx_fake_set_context_lost(true);
@@ -1412,23 +1369,22 @@ void test_gfx_freed_pipeline_slots_are_reused_low_first(void) {
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0); /* recovery completes */
-    prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    TEST_ASSERT_EQUAL_UINT32(1, nt_pool_slot_index(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog}).id));
+    vs = make_test_vs();
+    fs = make_test_fs();
+    TEST_ASSERT_EQUAL_UINT32(1, nt_pool_slot_index(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs}).id));
 }
 
-/* A dead program's keys go with its slots: the program reusing the slot makes its own pipeline. */
-void test_gfx_make_pipeline_after_program_destroy_creates_again(void) {
+/* A dead pair's keys go with its slots: the pair reusing the link slot makes its own pipeline. */
+void test_gfx_make_pipeline_after_shader_destroy_creates_again(void) {
     nt_gfx_fake_reset();
     nt_shader_t vs = make_test_vs();
     nt_shader_t fs = make_test_fs();
-    nt_program_t old_prog = nt_gfx_make_program(vs, fs, NULL);
-    nt_pipeline_t old_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = old_prog});
+    nt_pipeline_t old_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
     nt_gfx_destroy_shader(fs);
     TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(old_pip));
 
-    nt_program_t prog = nt_gfx_make_program(vs, make_test_fs(), NULL);
-    TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(old_prog.id), nt_pool_slot_index(prog.id));
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog});
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = make_test_fs()});
+    TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(old_pip.id), nt_pool_slot_index(pip.id));
     TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip));
     TEST_ASSERT_NOT_EQUAL_UINT32(old_pip.id, pip.id);
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_pipeline_create_count());
@@ -1437,33 +1393,33 @@ void test_gfx_make_pipeline_after_program_destroy_creates_again(void) {
 /* A loss latched mid-frame keeps the slots until the next frame wipes them; make must not hand
  * one out in between. */
 void test_gfx_make_pipeline_misses_while_a_loss_is_latched(void) {
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    const nt_pipeline_desc_t desc = {.program = prog};
+    const nt_pipeline_desc_t desc = {.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()};
     TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&desc).id);
     g_nt_gfx.context_lost = true;
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&desc).id);
     g_nt_gfx.context_lost = false;
 }
 
-/* The wipe empties the keys, so a desc made before the loss still reaches the stale-program assert. */
-void test_gfx_make_pipeline_on_a_lost_program_asserts_even_after_a_hit(void) {
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    nt_test_gfx_link_wait(prog, 0, 0);
-    const nt_pipeline_desc_t desc = {.program = prog};
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&desc).id);
+/* The wipe empties the keys, so a desc that hit before the loss misses after it: its shaders have no GL object. */
+void test_gfx_make_pipeline_misses_after_a_loss_even_after_a_hit(void) {
+    const nt_pipeline_desc_t desc = {.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()};
+    nt_test_gfx_link_wait(nt_gfx_make_pipeline(&desc), 0, 0);
     nt_gfx_fake_lose_and_restore_context();
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
-    EXPECT_ASSERT(nt_gfx_make_pipeline(&desc));
-    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "stale program"));
+    TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
+    const uint32_t links = nt_gfx_fake_program_create_count();
+    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&desc).id);
+    TEST_ASSERT_EQUAL_UINT32(links, nt_gfx_fake_program_create_count());
 }
 
 /* ---- Pipeline identity ---- */
 
-static nt_pipeline_desc_t key_base_desc(uint32_t program_id) {
+static nt_pipeline_desc_t key_base_desc(nt_shader_t vs, nt_shader_t fs) {
     nt_pipeline_desc_t d;
     memset(&d, 0, sizeof(d));
-    d.program.id = program_id;
+    d.vertex_shader = vs;
+    d.fragment_shader = fs;
     d.depth_test = true;
     d.depth_write = true;
     d.blend = nt_blend_alpha();
@@ -1471,14 +1427,14 @@ static nt_pipeline_desc_t key_base_desc(uint32_t program_id) {
     return d;
 }
 
-/* One-step variants of every lane. Programs come out of the pool in creation
- * order, so a lane step on a neighbouring program must never reach the same key. */
-static uint32_t key_variant_descs(uint32_t program_id, nt_pipeline_desc_t *out) {
+/* One-step variants of every lane. Links come out of their pool in creation
+ * order, so a lane step on a neighbouring shader pair must never reach the same key. */
+static uint32_t key_variant_descs(nt_shader_t vs, nt_shader_t fs, nt_pipeline_desc_t *out) {
     uint32_t n = 0;
     nt_pipeline_desc_t d;
 #define VARIANT(stmt)                                                                                                                                                                                  \
     do {                                                                                                                                                                                               \
-        d = key_base_desc(program_id);                                                                                                                                                                 \
+        d = key_base_desc(vs, fs);                                                                                                                                                                     \
         stmt;                                                                                                                                                                                          \
         out[n++] = d;                                                                                                                                                                                  \
     } while (0)
@@ -1518,25 +1474,20 @@ static uint32_t key_variant_descs(uint32_t program_id, nt_pipeline_desc_t *out) 
 static void reinit_gfx_with_pipelines(uint16_t max_pipelines) {
     nt_gfx_shutdown();
     nt_gfx_fake_reset();
-    nt_gfx_init(
-        &NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = max_pipelines, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 4));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_pipelines = max_pipelines, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 4));
     nt_gfx_begin_frame(0, 0);
 }
 
-/* Programs come out of the pool in creation order: a one-lane step on the neighbouring program
+/* Links come out of their pool in creation order: a one-lane step on the neighbouring shader pair
  * must still make its own pipeline, and making every desc again must hit every one of them. */
-void test_gfx_make_pipeline_lane_variants_on_neighbouring_programs_stay_distinct(void) {
+void test_gfx_make_pipeline_lane_variants_on_neighbouring_pairs_stay_distinct(void) {
     reinit_gfx_with_pipelines(2 * KEY_VARIANT_COUNT);
     nt_shader_t vs = make_test_vs();
-    nt_shader_t fs = make_test_fs();
-    nt_program_t programs[2];
-    programs[0] = nt_gfx_make_program(vs, fs, NULL);
-    programs[1] = nt_gfx_make_program(vs, make_test_fs(), NULL);
-    TEST_ASSERT_EQUAL_UINT32(programs[0].id + 1U, programs[1].id);
+    const nt_shader_t fs[2] = {make_test_fs(), make_test_fs()};
     nt_pipeline_desc_t descs[2 * KEY_VARIANT_COUNT];
     uint32_t n = 0;
     for (uint32_t p = 0; p < 2; p++) {
-        TEST_ASSERT_EQUAL_UINT32(KEY_VARIANT_COUNT, key_variant_descs(programs[p].id, &descs[n]));
+        TEST_ASSERT_EQUAL_UINT32(KEY_VARIANT_COUNT, key_variant_descs(vs, fs[p], &descs[n]));
         n += KEY_VARIANT_COUNT;
     }
     nt_pipeline_t pips[2 * KEY_VARIANT_COUNT];
@@ -1551,16 +1502,18 @@ void test_gfx_make_pipeline_lane_variants_on_neighbouring_programs_stay_distinct
         TEST_ASSERT_EQUAL_UINT32(pips[i].id, nt_gfx_make_pipeline(&descs[i]).id);
     }
     TEST_ASSERT_EQUAL_UINT32(n, nt_gfx_fake_pipeline_create_count());
+    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_program_create_count());
 }
 
 /* Depth lanes are exact even when the depth test is off. */
 void test_gfx_make_pipeline_keeps_every_depth_lane_value(void) {
     reinit_gfx_with_pipelines(16);
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
+    nt_shader_t vs = make_test_vs();
+    nt_shader_t fs = make_test_fs();
     static const nt_depth_func_t functions[] = {NT_DEPTH_LESS, NT_DEPTH_LEQUAL, NT_DEPTH_ALWAYS, NT_DEPTH_GEQUAL, NT_DEPTH_GREATER, NT_DEPTH_EQUAL, NT_DEPTH_NOTEQUAL, NT_DEPTH_NEVER};
     nt_pipeline_t pips[16];
     for (uint32_t i = 0; i < 16; i++) {
-        pips[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog, .depth_test = i >= 8, .depth_write = true, .depth_func = functions[i % 8], .cull_mode = 2});
+        pips[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = i >= 8, .depth_write = true, .depth_func = functions[i % 8], .cull_mode = 2});
         TEST_ASSERT_NOT_EQUAL_UINT32(0, pips[i].id);
         for (uint32_t j = 0; j < i; j++) {
             TEST_ASSERT_NOT_EQUAL_UINT32(pips[j].id, pips[i].id);
@@ -1570,33 +1523,35 @@ void test_gfx_make_pipeline_keeps_every_depth_lane_value(void) {
 
 /* A disabled blend is opaque whatever its factors or constant say; a disabled offset ignores its values. */
 void test_gfx_make_pipeline_canonicalizes_disabled_blend_and_offset(void) {
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    nt_pipeline_desc_t opaque = key_base_desc(prog.id);
+    nt_shader_t vs = make_test_vs();
+    nt_shader_t fs = make_test_fs();
+    nt_pipeline_desc_t opaque = key_base_desc(vs, fs);
     opaque.blend = nt_blend_opaque();
-    nt_pipeline_desc_t disabled = key_base_desc(prog.id);
+    nt_pipeline_desc_t disabled = key_base_desc(vs, fs);
     disabled.blend.enabled = false;
     disabled.blend.constant_color[1] = 0.5F;
     disabled.blend.op_rgb = NT_BLEND_OP_MAX;
     disabled.blend.op_alpha = NT_BLEND_OP_MIN;
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_make_pipeline(&opaque).id, nt_gfx_make_pipeline(&disabled).id);
 
-    nt_pipeline_desc_t no_offset = key_base_desc(prog.id);
+    nt_pipeline_desc_t no_offset = key_base_desc(vs, fs);
     no_offset.polygon_offset_factor = 3.0F;
     no_offset.polygon_offset_units = 3.0F;
-    const nt_pipeline_desc_t base = key_base_desc(prog.id);
+    const nt_pipeline_desc_t base = key_base_desc(vs, fs);
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_make_pipeline(&base).id, nt_gfx_make_pipeline(&no_offset).id);
 }
 
 void test_gfx_make_pipeline_splits_on_float_payloads(void) {
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    const nt_pipeline_desc_t a = key_base_desc(prog.id);
+    nt_shader_t vs = make_test_vs();
+    nt_shader_t fs = make_test_fs();
+    const nt_pipeline_desc_t a = key_base_desc(vs, fs);
     const nt_pipeline_t pa = nt_gfx_make_pipeline(&a);
-    nt_pipeline_desc_t b = key_base_desc(prog.id);
+    nt_pipeline_desc_t b = key_base_desc(vs, fs);
     b.blend.constant_color[3] = 0.25F;
     TEST_ASSERT_NOT_EQUAL_UINT32(pa.id, nt_gfx_make_pipeline(&b).id);
 
     /* Bit patterns, not values: -0.0 is a different pipeline from +0.0. */
-    b = key_base_desc(prog.id);
+    b = key_base_desc(vs, fs);
     b.blend.constant_color[0] = -0.0F;
     TEST_ASSERT_NOT_EQUAL_UINT32(pa.id, nt_gfx_make_pipeline(&b).id);
 }
@@ -1604,22 +1559,23 @@ void test_gfx_make_pipeline_splits_on_float_payloads(void) {
 /* An out-of-range lane value must trap before it can truncate onto a valid neighbour
  * and turn into a hit on a desc make_pipeline would have rejected. */
 void test_gfx_make_pipeline_asserts_out_of_range_lanes(void) {
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    nt_pipeline_desc_t d = key_base_desc(prog.id);
+    nt_shader_t vs = make_test_vs();
+    nt_shader_t fs = make_test_fs();
+    nt_pipeline_desc_t d = key_base_desc(vs, fs);
     d.cull_mode = 3;
     EXPECT_ASSERT(nt_gfx_make_pipeline(&d));
-    d = key_base_desc(prog.id);
+    d = key_base_desc(vs, fs);
     const int bad_depth_func = NT_DEPTH_NEVER + 1; /* memcpy: an enum cast of a literal trips the analyzer */
     memcpy(&d.depth_func, &bad_depth_func, sizeof(d.depth_func));
     EXPECT_ASSERT(nt_gfx_make_pipeline(&d));
-    d = key_base_desc(prog.id);
+    d = key_base_desc(vs, fs);
     d.blend.src_rgb = 16;
     EXPECT_ASSERT(nt_gfx_make_pipeline(&d));
-    d = key_base_desc(prog.id);
+    d = key_base_desc(vs, fs);
     d.blend.op_alpha = 8;
     EXPECT_ASSERT(nt_gfx_make_pipeline(&d));
     /* Validity has no exceptions: a disabled blend's factors are still range-checked. */
-    d = key_base_desc(prog.id);
+    d = key_base_desc(vs, fs);
     d.blend.enabled = false;
     d.blend.dst_alpha = 16;
     EXPECT_ASSERT(nt_gfx_make_pipeline(&d));
@@ -1799,7 +1755,7 @@ void test_gfx_make_texture_gen_mipmaps(void) {
 /* ---- Texture: a single-level texture may carry a mipmap min_filter ---- */
 
 void test_gfx_make_texture_mipmap_filter_no_mipmaps(void) {
-    nt_program_t program = make_sampler_program((const char *const[]){"u_tex"}, 1);
+    nt_pipeline_t pipeline = make_sampler_pipeline((const char *const[]){"u_tex"}, 1);
     nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){
         .width = 4,
         .height = 4,
@@ -1810,7 +1766,7 @@ void test_gfx_make_texture_mipmap_filter_no_mipmaps(void) {
     });
     TEST_ASSERT_NOT_EQUAL_UINT32(0, tex.id);
 
-    begin_texture_binding_test_pass(program);
+    begin_texture_binding_test_pass(pipeline);
     nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_tex"), .texture = tex, .sampler = NT_SAMPLER_DEFAULT};
     apply_texture_set(&binding, 1);
     end_texture_binding_test_pass();
@@ -1871,7 +1827,7 @@ void test_gfx_make_texture_compressed_binds_with_color_samplers(void) {
         TEST_ASSERT_NOT_EQUAL_UINT32(0, textures[i].id);
     }
 
-    nt_program_t color_program = make_sampler_program((const char *const[]){"u_tex"}, 1);
+    nt_pipeline_t color_program = make_sampler_pipeline((const char *const[]){"u_tex"}, 1);
     begin_texture_binding_test_pass(color_program);
     for (size_t i = 0; i < format_count; i++) {
         nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_tex"), .texture = textures[i], .sampler = linear};
@@ -1884,7 +1840,7 @@ void test_gfx_make_texture_compressed_binds_with_color_samplers(void) {
     end_texture_binding_test_pass();
 
     nt_gfx_begin_frame(0, 0);
-    nt_program_t uint_program = nt_gfx_fake_make_program_typed((const char *const[]){"u_ids"}, &uint_class, NULL, 1);
+    nt_pipeline_t uint_program = nt_gfx_fake_make_pipeline_typed((const char *const[]){"u_ids"}, &uint_class, NULL, 1);
     nt_test_gfx_link_wait(uint_program, 0, 0);
     begin_texture_binding_test_pass(uint_program);
     for (size_t i = 0; i < format_count; i++) {
@@ -2421,7 +2377,6 @@ void test_activate_mesh_valid_blob(void) {
 typedef struct {
     nt_shader_t vs;
     nt_shader_t fs;
-    nt_program_t prog;
     nt_pipeline_t pip;
     nt_buffer_t vbo;
     nt_vertex_input_t vi;
@@ -2437,9 +2392,8 @@ static frame_rule_objects_t make_frame_rule_objects(void) {
     memset(blob, 0, sizeof(blob));
     fill_valid_mesh_blob(blob);
     frame_rule_objects_t o = {.vs = make_test_vs(), .fs = make_test_fs()};
-    o.prog = nt_gfx_make_program(o.vs, o.fs, NULL);
-    nt_test_gfx_link_wait(o.prog, 0, 0);
-    o.pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = o.prog});
+    o.pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = o.vs, .fragment_shader = o.fs});
+    nt_test_gfx_link_wait(o.pip, 0, 0);
     o.vbo = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_IMMUTABLE, .data = verts, .size = sizeof(verts)});
     o.vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){
         .layout = {.attr_count = 1, .stride = 12, .attrs = {{.location = 0, .type = NT_VERTEX_FLOAT, .count = 3}}},
@@ -2475,8 +2429,8 @@ void test_frame_rule_rejects_every_live_destroy_while_drawn(void) {
     EXPECT_FRAME_RULE(nt_gfx_deactivate_texture(o.color.id));
     EXPECT_FRAME_RULE(nt_gfx_deactivate_shader(o.fs.id));
     EXPECT_FRAME_RULE(nt_gfx_deactivate_mesh(o.mesh));
-    TEST_ASSERT_TRUE(nt_gfx_program_ready(o.prog) && nt_gfx_pipeline_valid(o.pip));
-    TEST_ASSERT_EQUAL_UINT32(o.prog.id, nt_gfx_make_program(o.vs, o.fs, NULL).id); /* asserts on a dead stage handle */
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(o.pip));
+    TEST_ASSERT_EQUAL_UINT32(o.pip.id, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = o.vs, .fragment_shader = o.fs}).id); /* asserts on a dead stage handle */
     TEST_ASSERT_TRUE(nt_gfx_vertex_input_valid(o.vi) && nt_gfx_texture_ready(o.tex) && nt_gfx_texture_ready(o.color) && nt_gfx_render_target_valid(o.rt));
     TEST_ASSERT_NOT_NULL(nt_gfx_get_mesh_info((nt_mesh_t){o.mesh}));
 
@@ -2488,7 +2442,6 @@ void test_frame_rule_rejects_every_live_destroy_while_drawn(void) {
     nt_gfx_destroy_shader(o.fs);
     TEST_ASSERT_FALSE(nt_gfx_render_target_valid(o.rt));
     TEST_ASSERT_FALSE(nt_gfx_vertex_input_valid(o.vi));
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(o.prog));
     TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(o.pip));
     nt_gfx_begin_frame(0, 0);
 }
@@ -2592,7 +2545,7 @@ void test_destroys_before_the_first_pass_leave_the_stream_pending(void) {
 void test_activate_mesh_asserts_when_the_mesh_pool_is_full(void) {
     nt_gfx_end_frame();
     nt_gfx_shutdown();
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 1, .max_vertex_inputs = 8, .max_render_targets = 16));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 1, .max_vertex_inputs = 8, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
     uint8_t blob[MESH_BLOB_BYTES];
     memset(blob, 0, sizeof(blob));
@@ -2602,7 +2555,7 @@ void test_activate_mesh_asserts_when_the_mesh_pool_is_full(void) {
     TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "mesh pool full"));
     nt_gfx_end_frame();
     nt_gfx_shutdown();
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
 }
 // #endregion
@@ -3172,10 +3125,10 @@ void test_gfx_rgba32f_mipmap_generation_requires_both_capabilities(void) {
 }
 
 void test_gfx_rgba32f_sampler_overrides_require_capability(void) {
-    nt_program_t program = make_sampler_program((const char *const[]){"u_tex"}, 1);
+    nt_pipeline_t pipeline = make_sampler_pipeline((const char *const[]){"u_tex"}, 1);
     /* A 1x1 chain isolates filtering support from mip completeness. */
     nt_texture_t texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .format = NT_TEXTURE_FORMAT_RGBA32F});
-    begin_texture_binding_test_pass(program);
+    begin_texture_binding_test_pass(pipeline);
     nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_tex"), .texture = texture};
     const nt_sampler_desc_t filtered[] = {
         {.min_filter = NT_FILTER_LINEAR}, {.min_filter = NT_FILTER_LINEAR_MIPMAP_NEAREST}, {.min_filter = NT_FILTER_NEAREST_MIPMAP_LINEAR}, {.min_filter = NT_FILTER_LINEAR_MIPMAP_LINEAR},
@@ -3304,9 +3257,8 @@ void test_gfx_update_texture_invalid_handle(void) {
  * input rule), the handle goes stale, the bind is the ordinary invalid path,
  * and every slot is allocatable again. */
 void test_gfx_pipeline_slots_freed_by_context_loss(void) {
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    nt_test_gfx_link_wait(prog, 0, 0);
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog});
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()});
+    nt_test_gfx_link_wait(pip, 0, 0);
 
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
@@ -3322,11 +3274,11 @@ void test_gfx_pipeline_slots_freed_by_context_loss(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
 
-    /* The loss freed the program too; a new pair links before new pipelines. */
-    nt_program_t fresh = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
+    nt_shader_t vs = make_test_vs();
+    nt_shader_t fs = make_test_fs();
     nt_pipeline_t pips[4];
     for (uint32_t i = 0; i < 4; i++) {
-        pips[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = fresh, .depth_test = (i & 1U) != 0, .cull_mode = (uint8_t)(i >> 1U)});
+        pips[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = (i & 1U) != 0, .cull_mode = (uint8_t)(i >> 1U)});
         TEST_ASSERT_NOT_EQUAL_UINT32(0, pips[i].id);
     }
 }
@@ -3385,9 +3337,8 @@ void test_gfx_restored_iteration_draws_what_it_rebuilds(void) {
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
 
-    nt_program_t program = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    nt_test_gfx_link_wait(program, 0, 0);
-    nt_pipeline_t rebuilt = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    nt_pipeline_t rebuilt = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()});
+    nt_test_gfx_link_wait(rebuilt, 0, 0);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(rebuilt);
     bind_test_vertex_input();
@@ -3401,16 +3352,11 @@ void test_gfx_failed_bind_drops_the_previous_pipeline(void) {
      * on bound_pipeline, so the new pipeline's vertices would go through it. */
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "v"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "f"});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog, 0, 0);
-    nt_pipeline_desc_t desc = {
-        .program = prog,
-    };
-    nt_pipeline_t live = nt_gfx_make_pipeline(&desc);
+    nt_pipeline_t live = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(live, 0, 0);
     nt_shader_t doomed_fs = make_test_fs();
-    nt_program_t doomed = nt_gfx_make_program(vs, doomed_fs, NULL);
-    nt_pipeline_t dead = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = doomed});
-    nt_gfx_destroy_shader(doomed_fs); /* takes the program and its pipeline: its handle keeps the id, the generation goes stale */
+    nt_pipeline_t dead = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = doomed_fs});
+    nt_gfx_destroy_shader(doomed_fs); /* takes the pipeline: its handle keeps the id, the generation goes stale */
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
 
@@ -3439,11 +3385,8 @@ void test_gfx_frame_draw_calls(void) {
     /* Minimal pipeline so draws have something bound (test backend accepts any handle). */
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "v"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "f"});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog, 0, 0);
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .program = prog,
-    });
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(pip, 0, 0);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
 
     /* setUp opened a fresh frame, so the counter starts at 0. */
@@ -3483,8 +3426,7 @@ void test_gfx_frame_draw_calls(void) {
 void test_gfx_binds_outside_a_pass_trap(void) {
     static const float verts[9] = {0};
     const float vec[4] = {1.0F, 2.0F, 3.0F, 4.0F};
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog});
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()});
     nt_buffer_t vbo = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_IMMUTABLE, .data = verts, .size = sizeof(verts)});
     nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){
         .layout = {.attr_count = 1, .stride = 12, .attrs = {{.location = 0, .type = NT_VERTEX_FLOAT, .count = 3}}},
@@ -3500,9 +3442,8 @@ void test_gfx_binds_outside_a_pass_trap(void) {
 /* The pass clear touches draw state, so begin_pass discards the bound pipeline
  * and vertex input rather than letting the next pass inherit them. */
 void test_gfx_begin_pass_discards_bound_state(void) {
-    nt_program_t prog = nt_gfx_make_program(make_test_vs(), make_test_fs(), NULL);
-    nt_test_gfx_link_wait(prog, 0, 0);
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog});
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()});
+    nt_test_gfx_link_wait(pip, 0, 0);
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pip);
@@ -3522,14 +3463,12 @@ void test_gfx_begin_pass_discards_bound_state(void) {
 void test_gfx_bound_pipeline_holds_the_generation(void) {
     nt_shader_t vs = make_test_vs();
     nt_shader_t fs = make_test_fs();
-    nt_program_t old_prog = nt_gfx_make_program(vs, fs, NULL);
-    nt_pipeline_t old_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = old_prog});
+    nt_pipeline_t old_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
     TEST_ASSERT_NOT_EQUAL_UINT32(0, old_pip.id);
     nt_gfx_destroy_shader(fs);
-    nt_program_t prog = nt_gfx_make_program(vs, make_test_fs(), NULL);
-    nt_test_gfx_link_wait(prog, 0, 0);
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = make_test_fs()});
+    nt_test_gfx_link_wait(pip, 0, 0);
 
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog});
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(old_pip.id), nt_pool_slot_index(pip.id));
     TEST_ASSERT_NOT_EQUAL_UINT32(old_pip.id, pip.id);
 
@@ -3581,7 +3520,7 @@ void test_bind_uniform_block_follows_probed_alignment(void) {
         nt_gfx_shutdown();
         nt_gfx_fake_reset();
         nt_gfx_fake_set_uniform_buffer_offset_alignment(alignments[i]);
-        nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16));
+        nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16));
         nt_gfx_begin_frame(0, 0);
         TEST_ASSERT_EQUAL_UINT32(alignments[i], g_nt_gfx.gpu_caps.uniform_buffer_offset_alignment);
         nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
@@ -3607,21 +3546,20 @@ void test_bind_uniform_block_follows_probed_alignment(void) {
 }
 
 // #region deferred draw-phase stream
-static nt_program_t s_stream_program;
+static nt_pipeline_t s_stream_pipeline;
 
 /* Before the test's first pass and baselines: linking advances frames. */
-static void link_stream_test_program(void) { s_stream_program = make_sampler_program(NULL, 0); }
+static void link_stream_test_pipeline(void) { s_stream_pipeline = make_sampler_pipeline(NULL, 0); }
 
 static nt_pipeline_t begin_stream_test_pass(void) {
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_stream_program});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    nt_gfx_bind_pipeline(pipeline);
+    nt_gfx_bind_pipeline(s_stream_pipeline);
     bind_test_vertex_input();
-    return pipeline;
+    return s_stream_pipeline;
 }
 
 void test_stream_executes_draws_in_call_order_at_end_frame(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     nt_gfx_fake_draw_trace_reset(true);
     nt_pipeline_t first = begin_stream_test_pass();
     const uint32_t before_draw = g_nt_gfx_stream.used;
@@ -3655,7 +3593,7 @@ void test_stream_executes_draws_in_call_order_at_end_frame(void) {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- one stream check per recorded call
 void test_stream_records_every_draw_phase_call(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     const float v[4] = {0};
     EXPECT_RECORDED(begin_stream_test_pass());
     EXPECT_RECORDED(nt_gfx_clear(&(nt_clear_desc_t){.color = true}));
@@ -3683,7 +3621,7 @@ void test_stream_records_every_draw_phase_call(void) {
 
 /* An equal bind ends CACHE: nothing recorded, not counted as accepted. */
 void test_equal_binds_record_nothing(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     nt_pipeline_t pipeline = begin_stream_test_pass();
     EXPECT_NOT_RECORDED(nt_gfx_bind_pipeline(pipeline));
     EXPECT_RECORDED(nt_gfx_set_viewport(0, 0, 4, 4));
@@ -3698,7 +3636,7 @@ void test_equal_binds_record_nothing(void) {
 /* Bytes equal to the slot's binding in this pass end CACHE without a copy; other bytes or another
  * slot copy again. */
 void test_uniform_block_dedups_equal_bytes_within_a_pass(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     begin_stream_test_pass();
     EXPECT_RECORDED(nt_gfx_bind_uniform_block(3, s_block_a, sizeof(s_block_a)));
     const uint32_t used = g_nt_gfx_frame_storage[NT_GFX_FRAME_UNIFORM].used;
@@ -3713,7 +3651,7 @@ void test_uniform_block_dedups_equal_bytes_within_a_pass(void) {
 /* A new pass binds the frame's staged copy of equal bytes again without copying; a slot keeps one
  * staged block, so other bytes copy. */
 void test_uniform_block_rebinds_the_frame_copy_in_a_new_pass(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     const nt_pipeline_t pipeline = begin_stream_test_pass();
     EXPECT_RECORDED(nt_gfx_bind_uniform_block(3, s_block_b, 32));
     nt_gfx_end_pass();
@@ -3731,7 +3669,7 @@ void test_uniform_block_rebinds_the_frame_copy_in_a_new_pass(void) {
 /* Dedup compares the whole of the slot's last binding: returning to earlier bytes or changing only
  * the last byte binds again. */
 void test_uniform_block_dedup_compares_the_whole_last_binding(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     begin_stream_test_pass();
     EXPECT_RECORDED(nt_gfx_bind_uniform_block(3, s_block_a, sizeof(s_block_a)));
     EXPECT_RECORDED(nt_gfx_bind_uniform_block(3, s_block_b, sizeof(s_block_b)));
@@ -3746,7 +3684,7 @@ void test_uniform_block_dedup_compares_the_whole_last_binding(void) {
 
 /* The next frame starts the stream at offset 0 again and uploads its own bytes to that range. */
 void test_uniform_block_uploads_the_frame_bytes_to_its_range(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     begin_stream_test_pass();
     nt_gfx_bind_uniform_block(3, s_block_a, sizeof(s_block_a));
     nt_gfx_end_pass();
@@ -3766,7 +3704,7 @@ void test_uniform_block_uploads_the_frame_bytes_to_its_range(void) {
 
 /* begin_frame forgets the staged blocks: equal bytes in the next frame copy and upload again. */
 void test_uniform_block_copies_equal_bytes_again_in_a_new_frame(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     begin_stream_test_pass();
     nt_gfx_bind_uniform_block(3, s_block_a, sizeof(s_block_a));
     nt_gfx_end_pass();
@@ -3784,14 +3722,13 @@ void test_uniform_block_copies_equal_bytes_again_in_a_new_frame(void) {
 
 /* A new program is checked again before its first draw, even with the blocks unchanged. */
 void test_draw_checks_the_blocks_again_after_a_program_change(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     nt_gfx_fake_set_block(NT_GFX_SLOT_MATERIAL, 32);
-    const nt_program_t reads_material = make_sampler_program(NULL, 0);
+    const nt_pipeline_t reads_material = make_sampler_pipeline(NULL, 0);
     nt_gfx_fake_set_block(NT_GFX_SLOT_MATERIAL, 0);
-    const nt_pipeline_t second = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = reads_material});
     begin_stream_test_pass();
     nt_gfx_draw(0, 3);
-    nt_gfx_bind_pipeline(second);
+    nt_gfx_bind_pipeline(reads_material);
     EXPECT_ASSERT(nt_gfx_draw(3, 3));
     TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "uniform block the program uses"));
     nt_gfx_end_pass();
@@ -3799,7 +3736,7 @@ void test_draw_checks_the_blocks_again_after_a_program_change(void) {
 
 /* A block size outside the std140 grain cannot match a C struct of 16-byte members. */
 void test_uniform_block_size_is_a_multiple_of_16(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     begin_stream_test_pass();
     EXPECT_ASSERT(nt_gfx_bind_uniform_block(3, s_block_a, 20));
     nt_gfx_end_pass();
@@ -3807,7 +3744,7 @@ void test_uniform_block_size_is_a_multiple_of_16(void) {
 
 /* An unbind records no backend call; an unbound slot ends CACHE. */
 void test_uniform_block_unbinds_logically(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     begin_stream_test_pass();
     EXPECT_RECORDED(nt_gfx_bind_uniform_block(NT_GFX_SLOT_MATERIAL, s_block_a, 32));
     EXPECT_NOT_RECORDED(nt_gfx_unbind_uniform_block(NT_GFX_SLOT_MATERIAL));
@@ -3825,7 +3762,7 @@ void test_uniform_block_unbinds_logically(void) {
 /* The first draw after a change checks every block its program uses, before it may merge. */
 void test_draw_asserts_an_unbound_or_short_block(void) {
     nt_gfx_fake_set_block(NT_GFX_SLOT_MATERIAL, 32);
-    link_stream_test_program();
+    link_stream_test_pipeline();
     nt_gfx_fake_set_block(NT_GFX_SLOT_MATERIAL, 0);
     const nt_pipeline_t pipeline = begin_stream_test_pass();
     EXPECT_ASSERT(nt_gfx_draw(0, 3));
@@ -3855,7 +3792,7 @@ void test_draw_asserts_an_unbound_or_short_block(void) {
 
 /* Pipeline, vertex input, viewport and the scissor rect are pass state: the next pass records them again. */
 void test_bind_mirrors_follow_their_contract_scope(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     nt_pipeline_t pipeline = begin_stream_test_pass();
     nt_gfx_set_viewport(0, 0, 4, 4);
     nt_gfx_set_scissor(1, 2, 3, 4);
@@ -3873,7 +3810,7 @@ void test_bind_mirrors_follow_their_contract_scope(void) {
 }
 
 void test_context_loss_clears_carried_over_bind_mirrors(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     begin_stream_test_pass();
     nt_gfx_set_scissor(1, 2, 3, 4);
     nt_gfx_end_pass();
@@ -3891,7 +3828,7 @@ void test_context_loss_clears_carried_over_bind_mirrors(void) {
 
 /* A restore replaces the uniform frame buffer; blocks bind to the new one up to the slot limit. */
 void test_restored_uniform_blocks_bind_again(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     begin_stream_test_pass();
     nt_gfx_bind_uniform_block(0, s_block_a, sizeof(s_block_a));
     nt_gfx_bind_uniform_block(NT_GFX_MAX_UNIFORM_BUFFER_SLOTS - 1, s_block_a, sizeof(s_block_a));
@@ -3909,11 +3846,11 @@ void test_restored_uniform_blocks_bind_again(void) {
 
 /* A texture set records only the units whose texture or sampler changed in the pass. */
 void test_texture_set_records_only_changed_units(void) {
-    nt_program_t program = make_sampler_program((const char *const[]){"u_a", "u_b"}, 2);
+    nt_pipeline_t pipeline = make_sampler_pipeline((const char *const[]){"u_a", "u_b"}, 2);
     nt_texture_t a = make_binding_test_texture(1);
     nt_texture_t b = make_binding_test_texture(2);
     nt_texture_t c = make_binding_test_texture(3);
-    begin_texture_binding_test_pass(program);
+    begin_texture_binding_test_pass(pipeline);
     nt_gfx_texture_binding_t set[] = {
         {.name = nt_hash32_str("u_a"), .texture = a, .sampler = NT_SAMPLER_DEFAULT},
         {.name = nt_hash32_str("u_b"), .texture = b, .sampler = NT_SAMPLER_DEFAULT},
@@ -3926,7 +3863,7 @@ void test_texture_set_records_only_changed_units(void) {
     TEST_ASSERT_EQUAL_UINT32(3, nt_gfx_fake_bound_texture_count());
 
     nt_gfx_begin_frame(0, 0);
-    begin_texture_binding_test_pass(program);
+    begin_texture_binding_test_pass(pipeline);
     apply_texture_set(set, 2); /* begin_pass discards the units */
     end_texture_binding_test_pass();
     TEST_ASSERT_EQUAL_UINT32(5, nt_gfx_fake_bound_texture_count());
@@ -3942,7 +3879,7 @@ static uint32_t merged_draws_after_end_frame(void) {
 
 /* Contiguous indexed draws with no state change between them become one backend draw. */
 void test_contiguous_indexed_draws_merge(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     nt_gfx_fake_draw_trace_reset(true);
     nt_pipeline_t pipeline = begin_stream_test_pass();
     nt_gfx_draw_indexed(0, 3, 3);
@@ -3960,7 +3897,7 @@ void test_contiguous_indexed_draws_merge(void) {
 
 /* Any recorded command or a gap in the range ends the merge. */
 void test_indexed_draw_merge_boundaries(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     nt_gfx_fake_draw_trace_reset(true);
     begin_stream_test_pass();
     nt_gfx_draw_indexed(0, 3, 3);
@@ -3989,12 +3926,11 @@ static void expect_init_assert(const nt_gfx_desc_t *desc, const char *message) {
     nt_gfx_shutdown();
     EXPECT_ASSERT(nt_gfx_init(desc));
     TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, message));
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
 }
 
-#define BLOCK_TEST_DESC(...)                                                                                                                                                                           \
-    NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16, __VA_ARGS__)
+#define BLOCK_TEST_DESC(...) NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16, __VA_ARGS__)
 
 /* A reserved name in the game's list would bind two slots by one name. */
 void test_global_block_with_a_reserved_name_asserts_at_init(void) {
@@ -4007,8 +3943,7 @@ void test_global_block_listed_twice_asserts_at_init(void) { expect_init_assert(&
 void test_full_global_block_list_inits(void) {
     nt_gfx_end_frame();
     nt_gfx_shutdown();
-    nt_gfx_desc_t desc =
-        NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16);
+    nt_gfx_desc_t desc = NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 8, .max_vertex_inputs = 8, .max_render_targets = 16);
     static const char *const names[NT_GFX_MAX_GAME_BLOCKS] = {"B0", "B1", "B2", "B3", "B4"};
     for (uint32_t i = 0; i < NT_GFX_MAX_GAME_BLOCKS; i++) {
         desc.game_blocks[i] = names[i];
@@ -4022,7 +3957,7 @@ void test_full_global_block_list_inits(void) {
 }
 
 void test_indexed_draw_merge_spans_texture_updates_but_not_passes(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     nt_texture_t texture = make_binding_test_texture(1);
     const uint8_t pixel[4] = {9, 9, 9, 9};
     nt_gfx_fake_draw_trace_reset(true);
@@ -4040,10 +3975,10 @@ void test_indexed_draw_merge_spans_texture_updates_but_not_passes(void) {
 
 /* Reapplying an unchanged texture set ends CACHE, so the draws around it still merge. */
 void test_unchanged_texture_set_ends_cache_and_keeps_the_merge(void) {
-    nt_program_t program = make_sampler_program((const char *const[]){"u_tex"}, 1);
+    nt_pipeline_t pipeline = make_sampler_pipeline((const char *const[]){"u_tex"}, 1);
     nt_texture_t live = make_binding_test_texture(2);
     nt_gfx_fake_draw_trace_reset(true);
-    begin_texture_binding_test_pass(program);
+    begin_texture_binding_test_pass(pipeline);
     bind_test_vertex_input();
     nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_tex"), .texture = live, .sampler = NT_SAMPLER_DEFAULT};
     apply_texture_set(&binding, 1);
@@ -4059,7 +3994,7 @@ void test_unchanged_texture_set_ends_cache_and_keeps_the_merge(void) {
 
 /* The backend passes the count as GLsizei: a sum past INT32_MAX records a second draw. */
 void test_indexed_draw_merge_keeps_the_count_in_glsizei(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     begin_stream_test_pass();
     const uint32_t big = 2147483646U; /* INT32_MAX - 1, divisible by 3 */
     nt_gfx_draw_indexed(0, big - 3U, 3);
@@ -4073,7 +4008,7 @@ void test_indexed_draw_merge_keeps_the_count_in_glsizei(void) {
 
 /* Plain draws follow the same rule; draws of different kinds never join. */
 void test_contiguous_plain_draws_merge(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     nt_gfx_fake_draw_trace_reset(true);
     begin_stream_test_pass();
     nt_gfx_draw(0, 3);
@@ -4089,7 +4024,7 @@ void test_contiguous_plain_draws_merge(void) {
 }
 
 void test_indexed_draws_assert_whole_triangles(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     begin_stream_test_pass();
     EXPECT_ASSERT(nt_gfx_draw_indexed(0, 4, 3));
     EXPECT_ASSERT(nt_gfx_draw_indexed_instanced(0, 5, 3, 2));
@@ -4122,7 +4057,7 @@ void test_stream_records_copies_of_descriptors(void) {
 
 /* Segments recorded in a frame execute at end_frame, so the toggle waits for the frame to end. */
 void test_gpu_timing_toggles_only_between_frames(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     EXPECT_ASSERT(nt_gfx_set_gpu_timing_enabled(false));
     TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "toggle between"));
     begin_stream_test_pass();
@@ -4137,7 +4072,7 @@ void test_gpu_timing_toggles_only_between_frames(void) {
 
 /* A write is not a stream boundary: earlier draws stay pending until end_frame. */
 void test_buffer_write_leaves_earlier_draws_pending(void) {
-    link_stream_test_program();
+    link_stream_test_pipeline();
     nt_gfx_fake_draw_trace_reset(true);
     nt_buffer_t buf = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_DYNAMIC, .size = 16});
     begin_stream_test_pass();
@@ -4192,9 +4127,6 @@ int main(void) {
     RUN_TEST(test_gfx_double_destroy_shader);
     RUN_TEST(test_gfx_destroy_shader_ignores_the_invalid_handle);
     RUN_TEST(test_gfx_double_destroy_buffer);
-    RUN_TEST(test_gfx_pipeline_asserts_invalid_program);
-    RUN_TEST(test_gfx_pipeline_asserts_program_lost_before_restore);
-    RUN_TEST(test_gfx_two_pipelines_share_one_program);
     RUN_TEST(test_gfx_sampler_queries_use_each_program_backend);
     RUN_TEST(test_gfx_new_program_does_not_inherit_a_destroyed_sampler_table);
     RUN_TEST(test_gfx_apply_texture_bindings_maps_names_to_canonical_units);
@@ -4216,34 +4148,34 @@ int main(void) {
     RUN_TEST(test_gfx_husks_after_a_failed_restore_reach_no_backend_record);
     RUN_TEST(test_gfx_texture_rolled_back_by_its_sampler_frees_its_slot);
     RUN_TEST(test_gfx_texture_set_clears_on_pass_begin_and_failed_bind);
-    RUN_TEST(test_gfx_context_restore_yields_a_new_program_handle);
+    RUN_TEST(test_gfx_context_restore_yields_a_new_pipeline_handle);
     RUN_TEST(test_gfx_frame_boundary_syncs_loss_before_creates);
-    RUN_TEST(test_gfx_destroy_shader_destroys_only_its_programs_and_their_pipelines);
-    RUN_TEST(test_gfx_make_program_returns_the_program_of_an_equal_pair);
-    RUN_TEST(test_gfx_programs_of_neighbouring_pairs_stay_distinct);
-    RUN_TEST(test_gfx_program_valid_and_ready);
-    RUN_TEST(test_gfx_destroying_either_shader_invalidates_the_program);
-    RUN_TEST(test_gfx_program_slot_reused_after_destroy);
+    RUN_TEST(test_gfx_destroy_shader_destroys_only_its_pipelines);
+    RUN_TEST(test_gfx_equal_shader_pairs_share_one_link);
+    RUN_TEST(test_gfx_neighbouring_shader_pairs_stay_distinct);
+    RUN_TEST(test_gfx_pipeline_valid_and_ready);
+    RUN_TEST(test_gfx_destroying_either_shader_invalidates_the_pipeline);
+    RUN_TEST(test_gfx_pipeline_slot_reused_after_shader_destroy);
     RUN_TEST(test_gfx_program_pool_full_asserts);
     RUN_TEST(test_gfx_shader_pool_full_asserts);
     RUN_TEST(test_gfx_shader_pool_full_while_lost_returns_invalid);
-    RUN_TEST(test_gfx_make_program_asserts_invalid_shader);
-    RUN_TEST(test_gfx_program_links_at_a_begin_frame);
+    RUN_TEST(test_gfx_make_pipeline_asserts_invalid_shader);
+    RUN_TEST(test_gfx_pipeline_links_at_a_begin_frame);
     RUN_TEST(test_gfx_destroy_shader_while_linking_frees_the_slot);
     RUN_TEST(test_gfx_unreported_loss_asserts_after_the_wait);
     RUN_TEST(test_gfx_late_loss_report_recovers);
-    RUN_TEST(test_gfx_make_program_context_lost_returns_invalid);
-    RUN_TEST(test_gfx_make_program_rejects_a_stage_left_unready_by_a_loss);
-    RUN_TEST(test_gfx_context_loss_frees_every_program_slot);
+    RUN_TEST(test_gfx_link_that_meets_a_loss_returns_invalid);
+    RUN_TEST(test_gfx_make_pipeline_rejects_a_stage_left_unready_by_a_loss);
+    RUN_TEST(test_gfx_context_loss_frees_every_shader_pair);
     RUN_TEST(test_gfx_pipeline_asserts_null_desc);
     RUN_TEST(test_gfx_pipeline_context_lost_returns_invalid);
     RUN_TEST(test_gfx_pipeline_pool_full_asserts);
     RUN_TEST(test_gfx_make_pipeline_returns_the_live_pipeline_of_an_equal_desc);
-    RUN_TEST(test_gfx_make_pipeline_lane_variants_on_neighbouring_programs_stay_distinct);
-    RUN_TEST(test_gfx_make_pipeline_after_program_destroy_creates_again);
+    RUN_TEST(test_gfx_make_pipeline_lane_variants_on_neighbouring_pairs_stay_distinct);
+    RUN_TEST(test_gfx_make_pipeline_after_shader_destroy_creates_again);
     RUN_TEST(test_gfx_freed_pipeline_slots_are_reused_low_first);
     RUN_TEST(test_gfx_make_pipeline_misses_while_a_loss_is_latched);
-    RUN_TEST(test_gfx_make_pipeline_on_a_lost_program_asserts_even_after_a_hit);
+    RUN_TEST(test_gfx_make_pipeline_misses_after_a_loss_even_after_a_hit);
     RUN_TEST(test_activate_mesh_asserts_misaligned_offset);
     RUN_TEST(test_activate_mesh_asserts_misaligned_stream);
     RUN_TEST(test_activate_mesh_two_stream_blob_valid);

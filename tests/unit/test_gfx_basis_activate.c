@@ -43,8 +43,7 @@ static void test_assert_handler(const char *expr, const char *file, int line) {
 #define TEST_MAX_TEXTURES 8
 
 void setUp(void) {
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 2, .max_pipelines = 2, .max_buffers = 8, .max_textures = TEST_MAX_TEXTURES, .max_meshes = 4, .max_vertex_inputs = 4,
-                                  .max_render_targets = 2));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_pipelines = 2, .max_buffers = 8, .max_textures = TEST_MAX_TEXTURES, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 2));
     nt_gfx_begin_frame(0, 0);
 }
 

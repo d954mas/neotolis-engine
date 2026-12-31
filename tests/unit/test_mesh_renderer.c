@@ -11,7 +11,6 @@
 /* clang-format off */
 /* NT_TEST_ACCESS defined via CMake target_compile_definitions */
 #include "renderers/nt_mesh_renderer.h"
-#include "renderers/nt_renderer_shared.h"
 #include "graphics/nt_gfx.h"
 #include "entity/nt_entity.h"
 #include "transform_comp/nt_transform_comp.h"
@@ -244,8 +243,8 @@ static void draw_list(const nt_render_item_t *items, uint32_t count) {
 void setUp(void) {
     nt_gfx_fake_reset();
     memset(s_test_tex_res, 0, sizeof(s_test_tex_res));
-    nt_gfx_init(&NT_GFX_TEST_DESC(.capture_capacity = 4096U, .capture_string_capacity = 16384U, .max_shaders = 32, .max_programs = 64, .max_pipelines = 64, .max_buffers = 256, .max_textures = 32,
-                                  .max_meshes = 32, .max_vertex_inputs = TEST_MAX_VERTEX_INPUTS, .max_render_targets = 16));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.capture_capacity = 4096U, .capture_string_capacity = 16384U, .max_shaders = 32, .max_pipelines = 64, .max_buffers = 256, .max_textures = 32, .max_meshes = 32,
+                                  .max_vertex_inputs = TEST_MAX_VERTEX_INPUTS, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
     nt_resource_init();
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 64});
@@ -382,7 +381,7 @@ void test_mesh_renderer_forwards_material_blend_state(void) {
 
     draw_list(&item, 1);
 
-    nt_blend_state_t actual = nt_gfx_fake_last_pipeline_blend();
+    nt_blend_state_t actual = nt_gfx_fake_last_pipeline_desc().blend;
     TEST_ASSERT_EQUAL_MEMORY(&blend, &actual, sizeof(blend));
 }
 
@@ -467,7 +466,7 @@ void test_draw_list_skips_a_run_whose_program_was_destroyed(void) {
     TEST_ASSERT_EQUAL_UINT32(0, drawn_calls());
 }
 
-/* A linking program is skipped like an invalid one: no pipeline, no bind, until a begin_frame finishes it. */
+/* A linking pipeline is skipped like an invalid one: no bind until a begin_frame finishes its link. */
 void test_draw_list_skips_a_linking_program_until_its_link_finishes(void) {
     nt_mesh_t mesh = create_test_mesh();
     const nt_test_shaders_t program = create_test_program();
@@ -483,12 +482,10 @@ void test_draw_list_skips_a_linking_program_until_its_link_finishes(void) {
     TEST_ASSERT_EQUAL_UINT32(0, drawn_calls());
     draw_list(&item, 1); /* later frames, link still held */
     TEST_ASSERT_EQUAL_UINT32(0, drawn_calls());
-    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_pipeline_create_count());
 
     nt_gfx_fake_hold_program_links(false);
     draw_list(&item, 1);
     TEST_ASSERT_EQUAL_UINT32(1, drawn_calls());
-    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
 }
 
 /* ---- Test 5: 2 items with different materials -> 2 draw calls ---- */
@@ -615,7 +612,6 @@ void test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines(void
     nt_mesh_t mesh = create_test_mesh();
     const nt_test_shaders_t p0 = create_test_program();
     const nt_test_shaders_t p1 = create_test_program();
-    TEST_ASSERT_EQUAL_UINT32(p0.program.id + 1, p1.program.id);
 
     nt_material_create_desc_t desc;
     memset(&desc, 0, sizeof(desc));
@@ -645,8 +641,8 @@ void test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines(void
 
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_pipeline_create_count());
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(p0.program.id, nt_gfx_fake_draw_trace_at(0).program.id);
-    TEST_ASSERT_EQUAL_UINT32(p1.program.id, nt_gfx_fake_draw_trace_at(1).program.id);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat_a)->pipeline.id, nt_gfx_fake_draw_trace_at(0).pipeline.id);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat_b)->pipeline.id, nt_gfx_fake_draw_trace_at(1).pipeline.id);
 }
 
 /* An unresolved slot would leave the previous material's texture on the unit, so the
@@ -970,7 +966,6 @@ void test_core_draw_from_a_game_buffer(void) {
     TEST_ASSERT_EQUAL_UINT32(sizeof(nt_mesh_instance_t), nt_gfx_fake_last_instance_offset());
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(nt_gfx_mesh_vertex_input(mesh, instances).id), nt_gfx_fake_last_instance_vertex_input());
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_vertex_input_create_count());
-    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
     const nt_vertex_layout_t owned = nt_gfx_fake_last_vertex_input_layout();
     nt_render_item_t item = {.entity = create_test_entity(mesh, mat).id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
     draw_list(&item, 1);
@@ -1196,7 +1191,6 @@ void test_state_render_state_split(void) {
     nt_gfx_fake_draw_trace_reset(true);
     draw_list(items, 3);
 
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_pipeline_create_count());
     TEST_ASSERT_EQUAL_UINT32(3, nt_gfx_fake_bind_pipeline_count());
     TEST_ASSERT_EQUAL_UINT32(3, nt_gfx_fake_draw_trace_count());
     const uint32_t pip_a = nt_gfx_fake_draw_trace_at(0).pipeline.id;
@@ -1244,7 +1238,7 @@ void test_state_program_replaced_between_calls(void) {
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_draw_trace_count());
     const nt_gfx_fake_draw_t first = nt_gfx_fake_draw_trace_at(0);
     const nt_gfx_fake_draw_t second = nt_gfx_fake_draw_trace_at(1);
-    TEST_ASSERT_EQUAL_UINT32(p2.program.id, second.program.id);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat)->pipeline.id, second.pipeline.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(first.pipeline.id, second.pipeline.id);
     /* Bound state is call-scoped, so the new program's unit is filled again. */
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_bound_texture_count());
@@ -1507,8 +1501,8 @@ void test_vertex_input_distinct_per_mesh(void) {
     nt_gfx_fake_reset();
     draw_list(items, 2);
 
-    /* One material state: one pipeline; two meshes: two vertex inputs. */
-    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
+    /* One material: one pipeline bind; two meshes: two vertex inputs. */
+    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_bind_pipeline_count());
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_vertex_input_create_count());
 }
 
@@ -1723,8 +1717,8 @@ void test_lists_read_bindings_at_the_call(void) {
     nt_mesh_renderer_draw_list(NT_GFX_FRAME_VERTEX, &item, 1);
     nt_test_frame_next();
     TEST_ASSERT_EQUAL_UINT32(2, drawn_calls());
-    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(plain)->program.id, nt_gfx_fake_draw_trace_at(s_draw_mark).program.id);
-    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(relocated)->program.id, nt_gfx_fake_draw_trace_at(s_draw_mark + 1).program.id);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(plain)->pipeline.id, nt_gfx_fake_draw_trace_at(s_draw_mark).pipeline.id);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(relocated)->pipeline.id, nt_gfx_fake_draw_trace_at(s_draw_mark + 1).pipeline.id);
     TEST_ASSERT_EQUAL_UINT32(sizeof(nt_mesh_instance_t), nt_gfx_fake_last_instance_offset()); /* instance blocks align to 4 */
 }
 
@@ -1736,6 +1730,7 @@ void test_list_after_a_program_change_reapplies_the_texture_set(void) {
     const nt_test_shaders_t program = create_test_tex_program();
     nt_material_t mat = create_test_material_textured(program, nt_blend_opaque(), NT_SAMPLER_DEFAULT);
     const nt_test_shaders_t p2 = create_test_tex_program();
+    (void)create_test_material_textured(p2, nt_blend_opaque(), NT_SAMPLER_DEFAULT); /* links the pair before the frame */
     nt_entity_t e = create_test_entity(mesh, mat);
     nt_render_item_t items[1];
     fill_items(items, &e, &mat, &mesh, 1);
@@ -1750,7 +1745,7 @@ void test_list_after_a_program_change_reapplies_the_texture_set(void) {
     nt_test_frame_next();
 
     TEST_ASSERT_EQUAL_UINT32(2, drawn_calls());
-    TEST_ASSERT_EQUAL_UINT32(p2.program.id, nt_gfx_fake_draw_trace_at(s_draw_mark + 1).program.id);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat)->pipeline.id, nt_gfx_fake_draw_trace_at(s_draw_mark + 1).pipeline.id);
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_bind_pipeline_count());
     /* The new program needs its set applied again; its units equal the pass state, so it ends CACHE. */
     TEST_ASSERT_EQUAL_UINT32(1, g_nt_gfx.last_frame.accepted[NT_GFX_OP_TEXTURE_SET]);

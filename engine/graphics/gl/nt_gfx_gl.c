@@ -333,7 +333,7 @@ void nt_gfx_backend_capture_initial_state(void) {
             }
         }
     }
-    for (uint32_t i = 1; i <= s_init_desc.max_programs; i++) {
+    for (uint32_t i = 1; i <= s_init_desc.max_pipelines; i++) {
         const nt_gfx_gl_program_t *program = &s_programs[i];
         if (program->program == 0) {
             continue;
@@ -373,7 +373,7 @@ void nt_gfx_backend_capture_initial_state(void) {
 // #endregion
 
 bool nt_gfx_backend_program_sampler_info(uint32_t program_backend, uint32_t name_hash, nt_gfx_sampler_info_t *out_info) {
-    NT_ASSERT(program_backend != 0 && program_backend <= s_init_desc.max_programs && s_programs[program_backend].program != 0 && "program_sampler_info: requires a live program");
+    NT_ASSERT(program_backend != 0 && program_backend <= s_init_desc.max_pipelines && s_programs[program_backend].program != 0 && "program_sampler_info: requires a live program");
     NT_ASSERT(out_info != NULL && "program_sampler_info: out_info is required");
     const nt_gfx_gl_program_t *prog = &s_programs[program_backend];
     for (uint8_t i = 0; i < prog->sampler_count; i++) {
@@ -388,13 +388,13 @@ bool nt_gfx_backend_program_sampler_info(uint32_t program_backend, uint32_t name
 }
 
 uint32_t nt_gfx_backend_program_sampler_mask(uint32_t program_backend) {
-    NT_ASSERT(program_backend != 0 && program_backend <= s_init_desc.max_programs && s_programs[program_backend].program != 0 && "program_sampler_mask: requires a live program");
+    NT_ASSERT(program_backend != 0 && program_backend <= s_init_desc.max_pipelines && s_programs[program_backend].program != 0 && "program_sampler_mask: requires a live program");
     /* Units are dense 0..n-1, so the count is the mask. */
     return (1U << s_programs[program_backend].sampler_count) - 1U;
 }
 
 const uint32_t *nt_gfx_backend_program_block_sizes(uint32_t program_backend) {
-    NT_ASSERT(program_backend != 0 && program_backend <= s_init_desc.max_programs && s_programs[program_backend].program != 0 && "program_block_sizes: requires a live program");
+    NT_ASSERT(program_backend != 0 && program_backend <= s_init_desc.max_pipelines && s_programs[program_backend].program != 0 && "program_block_sizes: requires a live program");
     return s_programs[program_backend].block_sizes;
 }
 
@@ -718,7 +718,7 @@ void nt_gfx_backend_init(const nt_gfx_desc_t *desc) {
     NT_ASSERT(created && "gfx context creation failed");
 
     /* Allocate backend resource arrays (+1 because slots are 1-based) */
-    s_programs = (nt_gfx_gl_program_t *)calloc(s_init_desc.max_programs + 1, sizeof(nt_gfx_gl_program_t));
+    s_programs = (nt_gfx_gl_program_t *)calloc(s_init_desc.max_pipelines + 1, sizeof(nt_gfx_gl_program_t));
     s_pipelines = (nt_gfx_gl_pipeline_t *)calloc(s_init_desc.max_pipelines + 1, sizeof(nt_gfx_gl_pipeline_t));
     s_vertex_inputs = (nt_gfx_gl_vertex_input_t *)calloc(s_init_desc.max_vertex_inputs + 1, sizeof(nt_gfx_gl_vertex_input_t));
     s_buffer_gl = (GLuint *)calloc(s_init_desc.max_buffers + 1, sizeof(GLuint));
@@ -1190,7 +1190,7 @@ void nt_gfx_backend_bind_pipeline(uint32_t backend_handle) {
     nt_gfx_gl_pipeline_t *pip = &s_pipelines[backend_handle];
     /* A zeroed record (context loss, destroyed pipeline) would bind program 0
      * and turn every following draw into a silent GL_INVALID_OPERATION. */
-    NT_ASSERT(pip->program_slot != 0 && pip->program_slot <= s_init_desc.max_programs && "bind_pipeline: pipeline record without a live program");
+    NT_ASSERT(pip->program_slot != 0 && pip->program_slot <= s_init_desc.max_pipelines && "bind_pipeline: pipeline record without a live program");
 
     GLuint program = s_programs[pip->program_slot].program;
     if (s_gl_cache.program != program) {
@@ -1686,7 +1686,7 @@ static void write_sampler_units(GLuint program, const nt_gfx_gl_program_t *rec) 
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- issued-call records expand at owning sites
 bool nt_gfx_backend_create_program(uint32_t vs_backend, uint32_t fs_backend, uint32_t slot, const char *label) {
-    NT_ASSERT(slot > 0 && slot <= s_init_desc.max_programs && s_programs[slot].program == 0 && "create_program: the record at the frontend slot must be empty");
+    NT_ASSERT(slot > 0 && slot <= s_init_desc.max_pipelines && s_programs[slot].program == 0 && "create_program: the record at the frontend slot must be empty");
     /* Emscripten's glCreateProgram throws on the null program some browsers return on a lost context. */
     if (nt_gfx_gl_ctx_query_lost()) {
         return false;
@@ -1708,7 +1708,7 @@ bool nt_gfx_backend_create_program(uint32_t vs_backend, uint32_t fs_backend, uin
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- issued-call records expand at owning sites
 nt_gfx_result_t nt_gfx_backend_finish_program(uint32_t backend_handle, bool poll) {
-    NT_ASSERT(backend_handle != 0 && backend_handle <= s_init_desc.max_programs && s_programs[backend_handle].program != 0);
+    NT_ASSERT(backend_handle != 0 && backend_handle <= s_init_desc.max_pipelines && s_programs[backend_handle].program != 0);
     nt_gfx_gl_program_t *rec = &s_programs[backend_handle];
     /* Any other program query before completion blocks until the driver finishes the link. */
     GLint done = GL_TRUE;
@@ -1748,7 +1748,7 @@ nt_gfx_result_t nt_gfx_backend_finish_program(uint32_t backend_handle, bool poll
 }
 
 void nt_gfx_backend_destroy_program(uint32_t backend_handle) {
-    NT_ASSERT(backend_handle != 0 && backend_handle <= s_init_desc.max_programs && s_programs[backend_handle].program != 0 && "destroy_program: requires a live record");
+    NT_ASSERT(backend_handle != 0 && backend_handle <= s_init_desc.max_pipelines && s_programs[backend_handle].program != 0 && "destroy_program: requires a live record");
     GLuint program = s_programs[backend_handle].program;
     /* GL defers deletion while a program remains current. */
     if (s_gl_cache.program == program) {
@@ -1761,7 +1761,7 @@ void nt_gfx_backend_destroy_program(uint32_t backend_handle) {
 
 void nt_gfx_backend_create_pipeline(const nt_pipeline_desc_t *desc, uint32_t program_backend, uint32_t slot) {
     /* The frontend pool owns slot allocation; the backend table mirrors it. */
-    NT_ASSERT(program_backend > 0 && program_backend <= s_init_desc.max_programs);
+    NT_ASSERT(program_backend > 0 && program_backend <= s_init_desc.max_pipelines);
     NT_ASSERT(slot > 0 && slot <= s_init_desc.max_pipelines && s_pipelines[slot].program_slot == 0);
 
     /* Store pipeline data (fixed-function state + the program's record only) */
@@ -2709,7 +2709,7 @@ bool nt_gfx_backend_recreate_all_resources(void) {
 
     /* Zero out all backend-side arrays -- old GL names are invalid. */
     if (s_programs) {
-        memset(s_programs, 0, (s_init_desc.max_programs + 1) * sizeof(nt_gfx_gl_program_t));
+        memset(s_programs, 0, (s_init_desc.max_pipelines + 1) * sizeof(nt_gfx_gl_program_t));
     }
     if (s_pipelines) {
         memset(s_pipelines, 0, (s_init_desc.max_pipelines + 1) * sizeof(nt_gfx_gl_pipeline_t));

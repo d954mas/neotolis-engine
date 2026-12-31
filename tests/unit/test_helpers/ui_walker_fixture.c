@@ -38,8 +38,6 @@ static nt_material_t make_material(nt_test_shaders_t shaders) {
     memset(&desc, 0, sizeof desc);
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    /* Programs the engine links later (shape renderer) must not inherit this template. */
-    nt_gfx_fake_set_samplers(NULL, 0);
     desc.depth_test = false;
     desc.depth_write = false;
     desc.cull_mode = NT_CULL_NONE;
@@ -47,6 +45,8 @@ static nt_material_t make_material(nt_test_shaders_t shaders) {
     desc.label = "walker_test_material";
 
     const nt_material_t mat = nt_material_create(&desc);
+    /* Pairs the engine links later (shape renderer) must not inherit this template. */
+    nt_gfx_fake_set_samplers(NULL, 0);
     return mat;
 }
 
@@ -63,8 +63,7 @@ void ui_walker_fixture_init(ui_walker_fixture_t *fx, void *arena, size_t arena_s
     memset(fx, 0, sizeof *fx);
 
     nt_arena_init(&g_nt_mem_scratch, s_scratch_mem, sizeof s_scratch_mem); /* NT_UI_DATA_LAYER / NT_UI_DATA_FULL allocate here. */
-    nt_gfx_init(
-        &NT_GFX_TEST_DESC(.max_shaders = 32, .max_programs = 16, .max_pipelines = 16, .max_buffers = 64, .max_textures = 32, .max_meshes = 16, .max_vertex_inputs = 16, .max_render_targets = 16));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 32, .max_pipelines = 16, .max_buffers = 64, .max_textures = 32, .max_meshes = 16, .max_vertex_inputs = 16, .max_render_targets = 16));
     nt_gfx_begin_frame(800, 600);
     nt_resource_init();
     nt_atlas_init(8);
@@ -85,9 +84,9 @@ void ui_walker_fixture_init(ui_walker_fixture_t *fx, void *arena, size_t arena_s
     fx->text_material = make_material(nt_test_fake_shaders((const char *const[]){"u_curve_texture"}, 1));
     fx->text_material_b = make_material(nt_test_fake_shaders((const char *const[]){"u_curve_texture"}, 1));
     /* Program links finish at a begin_frame, so wait for them before any pass. */
-    nt_test_gfx_link_wait(nt_material_get_info(fx->sprite_material)->program, 800, 600);
-    nt_test_gfx_link_wait(nt_material_get_info(fx->text_material)->program, 800, 600);
-    nt_test_gfx_link_wait(nt_material_get_info(fx->text_material_b)->program, 800, 600);
+    nt_test_gfx_link_wait(nt_material_get_info(fx->sprite_material)->pipeline, 800, 600);
+    nt_test_gfx_link_wait(nt_material_get_info(fx->text_material)->pipeline, 800, 600);
+    nt_test_gfx_link_wait(nt_material_get_info(fx->text_material_b)->pipeline, 800, 600);
 
     /* Open a pass so sprite/text renderers can draw_indexed without
      * tripping the stub gfx backend's "no active pass" guard (mirrors the
@@ -182,27 +181,27 @@ nt_font_t ui_walker_fixture_make_real_font(ui_walker_fixture_t *fx) {
     return font;
 }
 
-uint32_t ui_walker_fx_draw_count(nt_program_t program) {
+uint32_t ui_walker_fx_draw_count(nt_pipeline_t pipeline) {
     uint32_t count = 0;
     const uint32_t n = nt_gfx_fake_draw_trace_count();
     for (uint32_t i = 0; i < n; i++) {
-        count += (nt_gfx_fake_draw_trace_at(i).program.id == program.id) ? 1U : 0U;
+        count += (nt_gfx_fake_draw_trace_at(i).pipeline.id == pipeline.id) ? 1U : 0U;
     }
     return count;
 }
 
-nt_gfx_fake_draw_t ui_walker_fx_draw_at(nt_program_t program, uint32_t n) {
+nt_gfx_fake_draw_t ui_walker_fx_draw_at(nt_pipeline_t pipeline, uint32_t n) {
     const uint32_t total = nt_gfx_fake_draw_trace_count();
     for (uint32_t i = 0; i < total; i++) {
         const nt_gfx_fake_draw_t d = nt_gfx_fake_draw_trace_at(i);
-        if (d.program.id == program.id) {
+        if (d.pipeline.id == pipeline.id) {
             if (n == 0U) {
                 return d;
             }
             n--;
         }
     }
-    TEST_FAIL_MESSAGE("no such draw of the program in the trace");
+    TEST_FAIL_MESSAGE("no such draw of the pipeline in the trace");
     return (nt_gfx_fake_draw_t){0};
 }
 

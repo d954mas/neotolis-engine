@@ -119,7 +119,7 @@ static void setup_atlas_fixture(bool resolve_now) {
     uint8_t *pack_blob = build_pack_blob_for_atlas(atlas_rid, atlas_blob, atlas_blob_size, &pack_size);
 
     // #region Resource system init + parse + optional step
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 16, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_pipelines = 4, .max_buffers = 16, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
     nt_resource_init();
     nt_atlas_init(2);
 

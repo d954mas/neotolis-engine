@@ -9,7 +9,6 @@
 #include "mesh_comp/nt_mesh_comp.h"
 #include "nt_vertex_locations.h"
 #include "renderers/nt_mesh_renderer_internal.h"
-#include "renderers/nt_renderer_shared.h"
 #include "resource/nt_resource.h"
 #include "transform_comp/nt_transform_comp.h"
 
@@ -53,11 +52,11 @@ typedef struct {
 } nt_mesh_draw_t;
 
 /* Resolves pipeline and vertex input, reusing the previous run's on equal handles. False skips
- * the run: the program is not ready, a create met a loss, or the mesh awaits reconstruction.
+ * the run: the pipeline is not ready, a create met a loss, or the mesh awaits reconstruction.
  * The mesh's vertex input for this call's buffer does not depend on the material. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- Assert and capture macro expansions inflate the score.
 static bool mesh_resolve(nt_mesh_draw_t *d, nt_material_t material, const nt_material_info_t *mi, nt_mesh_t mesh) {
-    if (!nt_gfx_program_ready(mi->program)) {
+    if (!nt_gfx_pipeline_ready(mi->pipeline)) {
         NT_GFX_NOTE("mesh", NT_NOTE_STR("material", mi->label), NT_NOTE_U32("mesh", mesh.id), NT_NOTE_STR("drop", "program not ready"));
         return false;
     }
@@ -65,14 +64,12 @@ static bool mesh_resolve(nt_mesh_draw_t *d, nt_material_t material, const nt_mat
     if (material.id != d->material.id) {
         /* A mesh feeds every stream at its pack location; an attr_map would name locations no mesh uses. */
         NT_ASSERT(mi->attr_map_count == 0 && "mesh material: attr_map is sprite-only");
-        /* Program x render state; layouts live on the meshes' vertex inputs. */
-        const nt_pipeline_desc_t desc = nt_renderer_material_pipeline_desc(mi);
-        d->pipeline = nt_gfx_make_pipeline(&desc);
+        d->pipeline = mi->pipeline;
     }
     if (mesh.id != d->mesh.id) {
         d->vertex_input = nt_gfx_mesh_vertex_input(mesh, d->instances);
     }
-    if (d->pipeline.id == 0 || d->vertex_input.id == 0) {
+    if (d->vertex_input.id == 0) {
         NT_GFX_NOTE("mesh", NT_NOTE_STR("material", mi->label), NT_NOTE_U32("mesh", mesh.id), NT_NOTE_STR("drop", g_nt_gfx.context_lost ? "context lost" : "mesh not ready"));
         d->material = (nt_material_t){0};
         d->mesh = (nt_mesh_t){0};

@@ -757,9 +757,9 @@ static void test_content_is_generated_once_and_levels_reselect_instances(void) {
     gfx.frame_capacity[NT_GFX_FRAME_UNIFORM] = AST_MAX_TEXTURES * 512U;
     nt_gfx_init(&gfx);
     nt_gfx_fake_reset();
-    const nt_program_t noise_program = nt_gfx_fake_make_program(NULL, 0);
+    const nt_pipeline_t noise_pipeline = nt_gfx_fake_make_pipeline(NULL, 0);
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    start_content(noise_program);
+    start_content(noise_pipeline);
     TEST_ASSERT_FALSE(s_generated);
     nt_gfx_end_frame();
     collect_pending_noise();
@@ -994,13 +994,13 @@ static void test_grouped_submission_draws_exact_runs_textures_offsets_and_scene_
     nt_gfx_init(&gfx);
     const char *const samplers[] = {"u_noise"};
     s_noise_name = nt_hash32_str(samplers[0]);
-    s_pipelines[0] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = nt_gfx_fake_make_program(samplers, 1)});
+    s_pipelines[0] = nt_gfx_fake_make_pipeline(samplers, 1);
     /* Textureless tail programs isolate asteroid bindings while executing both real tail draws. */
-    s_pipelines[1] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = nt_gfx_fake_make_program(NULL, 0)});
-    s_pipelines[2] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = nt_gfx_fake_make_program(NULL, 0)});
-    const nt_program_t noise_program = nt_gfx_fake_make_program(NULL, 0);
+    s_pipelines[1] = nt_gfx_fake_make_pipeline(NULL, 0);
+    s_pipelines[2] = nt_gfx_fake_make_pipeline(NULL, 0);
+    const nt_pipeline_t noise_pipeline = nt_gfx_fake_make_pipeline(NULL, 0);
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    start_content(noise_program);
+    start_content(noise_pipeline);
     nt_gfx_end_frame();
     collect_pending_noise();
     s_level = 0;

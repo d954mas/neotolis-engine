@@ -60,14 +60,11 @@ static uint8_t s_pixels[CAPTURE_BYTES];
 static nt_test_shaders_t make_shaders(const char *vs_src) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
-    const nt_test_shaders_t shaders = nt_test_shaders(vs, fs);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, shaders.program.id);
-    nt_test_gfx_link_wait(shaders.program, g_nt_window.fb_width, g_nt_window.fb_height);
-    return shaders;
+    return nt_test_shaders(vs, fs);
 }
 
 void setUp(void) {
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 8, .max_buffers = 16, .max_textures = 4, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 2));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 8, .max_buffers = 16, .max_textures = 4, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 2));
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_resource_init();
     nt_atlas_init(1);
@@ -92,6 +89,8 @@ void setUp(void) {
         .cull_mode = NT_CULL_NONE,
         .label = "native_sprite_tint",
     });
+    nt_test_gfx_link_wait(nt_material_get_info(s_plain)->pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_test_gfx_link_wait(nt_material_get_info(s_tint)->pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 void tearDown(void) {

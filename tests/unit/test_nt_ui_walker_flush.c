@@ -57,7 +57,7 @@ static void make_text(int idx, float x) {
 /* The fixture's stub font draws nothing; TEXT needs a font with glyphs. */
 static void bind_real_font(void) { nt_ui_set_font(s_fx.ctx, 0U, ui_walker_fixture_make_real_font(&s_fx)); }
 
-static uint32_t material_program_id(nt_material_t mat) { return nt_material_get_info(mat)->program.id; }
+static uint32_t material_pipeline_id(nt_material_t mat) { return nt_material_get_info(mat)->pipeline.id; }
 
 static void walk(void) { nt_ui_walk(s_fx.ctx); }
 
@@ -89,10 +89,10 @@ static void test_sprite_text_sprite_records_in_command_order(void) {
     const nt_gfx_fake_draw_t first = nt_gfx_fake_draw_trace_at(0);
     const nt_gfx_fake_draw_t text = nt_gfx_fake_draw_trace_at(1);
     const nt_gfx_fake_draw_t second = nt_gfx_fake_draw_trace_at(2);
-    const uint32_t sprite_program = material_program_id(s_fx.sprite_material);
-    TEST_ASSERT_EQUAL_UINT32(sprite_program, first.program.id);
-    TEST_ASSERT_EQUAL_UINT32(material_program_id(s_fx.text_material), text.program.id);
-    TEST_ASSERT_EQUAL_UINT32(sprite_program, second.program.id);
+    const uint32_t sprite_pipeline = material_pipeline_id(s_fx.sprite_material);
+    TEST_ASSERT_EQUAL_UINT32(sprite_pipeline, first.pipeline.id);
+    TEST_ASSERT_EQUAL_UINT32(material_pipeline_id(s_fx.text_material), text.pipeline.id);
+    TEST_ASSERT_EQUAL_UINT32(sprite_pipeline, second.pipeline.id);
     TEST_ASSERT_EQUAL_UINT32(6U, first.num_indices);
     TEST_ASSERT_EQUAL_UINT32(6U, second.num_indices);
     TEST_ASSERT_GREATER_OR_EQUAL_UINT32(first.first_index + first.num_indices, second.first_index);
@@ -201,7 +201,7 @@ static void test_one_material_two_passes_rebinds(void) {
     const nt_gfx_fake_draw_t first = nt_gfx_fake_draw_trace_at(0);
     const nt_gfx_fake_draw_t second = nt_gfx_fake_draw_trace_at(1);
     TEST_ASSERT_EQUAL_UINT32(first.pipeline.id, second.pipeline.id);
-    TEST_ASSERT_EQUAL_UINT32(material_program_id(s_fx.sprite_material), second.program.id);
+    TEST_ASSERT_EQUAL_UINT32(material_pipeline_id(s_fx.sprite_material), second.pipeline.id);
 }
 
 int main(void) {

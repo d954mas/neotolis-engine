@@ -37,7 +37,7 @@ static nt_render_target_t make_blur_target(uint16_t width, uint16_t height) {
 }
 
 void setUp(void) {
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 8, .max_pipelines = 8, .max_buffers = 8, .max_textures = 12, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 4));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 8, .max_buffers = 8, .max_textures = 12, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 4));
     nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_reset();
     nt_gfx_fake_set_samplers((const char *const[]){"u_source"}, 1);

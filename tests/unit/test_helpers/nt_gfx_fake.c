@@ -50,7 +50,8 @@ static nt_gfx_fake_program_t s_fake_program_template;
 /* Separate from the sampler template, which every sampler setter replaces whole. */
 static uint32_t s_fake_block_template[NT_GFX_MAX_UNIFORM_BUFFER_SLOTS];
 static nt_gfx_fake_program_t *s_fake_program_table;
-static uint32_t s_fake_max_programs;
+static uint32_t *s_fake_pipeline_programs; /* the program slot each pipeline was created with */
+static uint32_t s_fake_max_pipelines;      /* the program pool has the same size */
 /* Buffer and texture records at the frontend slot, as the GL tables: a create into a live record
  * or a destroy of an empty one asserts. A restore clears them like GL's memset. */
 static bool *s_fake_buffer_live;
@@ -70,17 +71,28 @@ void nt_gfx_fake_set_samplers_typed(const char *const *names, const uint8_t *sam
     }
 }
 
-nt_program_t nt_gfx_fake_make_program(const char *const *names, uint8_t count) { return nt_gfx_fake_make_program_typed(names, NULL, NULL, count); }
+static nt_pipeline_desc_t fake_new_pair(void) {
+    return (nt_pipeline_desc_t){
+        .vertex_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"}),
+        .fragment_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"}),
+    };
+}
 
-nt_program_t nt_gfx_fake_make_program_typed(const char *const *names, const uint8_t *sampler_classes, const uint8_t *texture_types, uint8_t count) {
+nt_pipeline_desc_t nt_gfx_fake_pipeline_desc(const char *const *names, uint8_t count) {
+    nt_gfx_fake_set_samplers(names, count);
+    return fake_new_pair();
+}
+
+nt_pipeline_t nt_gfx_fake_make_pipeline(const char *const *names, uint8_t count) { return nt_gfx_fake_make_pipeline_typed(names, NULL, NULL, count); }
+
+nt_pipeline_t nt_gfx_fake_make_pipeline_typed(const char *const *names, const uint8_t *sampler_classes, const uint8_t *texture_types, uint8_t count) {
     nt_gfx_fake_set_samplers_typed(names, sampler_classes, texture_types, count);
-    const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
-    const nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
-    return nt_gfx_make_program(vs, fs, NULL);
+    const nt_pipeline_desc_t desc = fake_new_pair();
+    return nt_gfx_make_pipeline(&desc);
 }
 
 bool nt_gfx_backend_program_sampler_info(uint32_t program_backend, uint32_t name_hash, nt_gfx_sampler_info_t *out_info) {
-    NT_ASSERT(program_backend != 0 && program_backend <= s_fake_max_programs && s_fake_program_table[program_backend].used && "program_sampler_info: requires a live program");
+    NT_ASSERT(program_backend != 0 && program_backend <= s_fake_max_pipelines && s_fake_program_table[program_backend].used && "program_sampler_info: requires a live program");
     NT_ASSERT(out_info != NULL && "program_sampler_info: out_info is required");
     const nt_gfx_fake_program_t *rec = &s_fake_program_table[program_backend];
     for (uint8_t i = 0; i < rec->sampler_count; i++) {
@@ -95,7 +107,7 @@ bool nt_gfx_backend_program_sampler_info(uint32_t program_backend, uint32_t name
 }
 
 uint32_t nt_gfx_backend_program_sampler_mask(uint32_t program_backend) {
-    NT_ASSERT(program_backend != 0 && program_backend <= s_fake_max_programs && s_fake_program_table[program_backend].used && "program_sampler_mask: requires a live program");
+    NT_ASSERT(program_backend != 0 && program_backend <= s_fake_max_pipelines && s_fake_program_table[program_backend].used && "program_sampler_mask: requires a live program");
     return (1U << s_fake_program_table[program_backend].sampler_count) - 1U;
 }
 
@@ -105,7 +117,7 @@ void nt_gfx_fake_set_block(uint32_t slot, uint32_t size) {
 }
 
 const uint32_t *nt_gfx_backend_program_block_sizes(uint32_t program_backend) {
-    NT_ASSERT(program_backend != 0 && program_backend <= s_fake_max_programs && s_fake_program_table[program_backend].used && "program_block_sizes: requires a live program");
+    NT_ASSERT(program_backend != 0 && program_backend <= s_fake_max_pipelines && s_fake_program_table[program_backend].used && "program_block_sizes: requires a live program");
     return s_fake_program_table[program_backend].block_sizes;
 }
 // #endregion
@@ -167,7 +179,7 @@ static uint32_t s_fake_last_instance_offset;
 static uint32_t s_fake_last_instance_vertex_input; /* recorder: last VI handle an instanced bind named */
 static uint32_t s_fake_last_instance_buffer;       /* recorder: instance buffer backend of the last instanced bind */
 static uint32_t s_fake_last_instance_layout;       /* recorder: instance layout slot of the last instanced bind */
-static nt_blend_state_t s_fake_last_pipeline_blend;
+static nt_pipeline_desc_t s_fake_last_pipeline_desc;
 static uint32_t s_fake_vertex_input_create_count;
 static uint32_t s_fake_bind_vertex_input_count;
 static uint32_t s_fake_last_bound_vertex_input;            /* recorder: last handle bind_vertex_input received */
@@ -244,7 +256,7 @@ uint32_t nt_gfx_fake_last_instance_offset(void) { return s_fake_last_instance_of
 uint32_t nt_gfx_fake_last_instance_vertex_input(void) { return s_fake_last_instance_vertex_input; }
 uint32_t nt_gfx_fake_last_instance_buffer(void) { return s_fake_last_instance_buffer; }
 uint32_t nt_gfx_fake_last_instance_layout(void) { return s_fake_last_instance_layout; }
-nt_blend_state_t nt_gfx_fake_last_pipeline_blend(void) { return s_fake_last_pipeline_blend; }
+nt_pipeline_desc_t nt_gfx_fake_last_pipeline_desc(void) { return s_fake_last_pipeline_desc; }
 uint32_t nt_gfx_fake_vertex_input_create_count(void) { return s_fake_vertex_input_create_count; }
 uint32_t nt_gfx_fake_bind_vertex_input_count(void) { return s_fake_bind_vertex_input_count; }
 uint32_t nt_gfx_fake_last_bound_vertex_input(void) { return s_fake_last_bound_vertex_input; }
@@ -293,7 +305,7 @@ void nt_gfx_fake_reset(void) {
     s_fake_last_instance_vertex_input = 0;
     s_fake_last_instance_buffer = 0;
     s_fake_last_instance_layout = 0;
-    s_fake_last_pipeline_blend = (nt_blend_state_t){0};
+    s_fake_last_pipeline_desc = (nt_pipeline_desc_t){0};
     s_fake_vertex_input_create_count = 0;
     s_fake_bind_vertex_input_count = 0;
     s_fake_last_bound_vertex_input = 0;
@@ -341,10 +353,9 @@ static void fake_record_draw(uint32_t first_index, uint32_t num_indices, uint32_
         s_fake_draw_overflow = true;
         return;
     }
-    nt_pipeline_t pipeline = nt_gfx_test_pipeline_of_backend(s_fake_bound_pipeline);
     s_fake_draws[s_fake_draw_count++] = (nt_gfx_fake_draw_t){
-        .pipeline = pipeline,
-        .program = nt_gfx_pipeline_program(pipeline),
+        .pipeline = nt_gfx_test_pipeline_of_backend(s_fake_bound_pipeline),
+        .program = s_fake_pipeline_programs[s_fake_bound_pipeline],
         .first_index = first_index,
         .num_indices = num_indices,
         .first_vertex = first_vertex,
@@ -359,32 +370,36 @@ void nt_gfx_backend_init(const nt_gfx_desc_t *desc) {
     nt_gfx_fake_draw_trace_reset(false);
     s_fake_bound_pipeline = 0;
     free(s_fake_program_table);
+    free(s_fake_pipeline_programs);
     free(s_fake_buffer_live);
     free(s_fake_texture_live);
-    s_fake_max_programs = desc->max_programs;
+    s_fake_max_pipelines = desc->max_pipelines;
     s_fake_max_buffers = desc->max_buffers;
     s_fake_max_textures = desc->max_textures;
     nt_gfx_fake_set_samplers(NULL, 0);
     memset(s_fake_block_template, 0, sizeof(s_fake_block_template));
     /* Init-only: a mid-test reset must never forget a record that is still live. */
-    s_fake_program_table = (nt_gfx_fake_program_t *)calloc((size_t)s_fake_max_programs + 1U, sizeof(nt_gfx_fake_program_t));
+    s_fake_program_table = (nt_gfx_fake_program_t *)calloc((size_t)s_fake_max_pipelines + 1U, sizeof(nt_gfx_fake_program_t));
+    s_fake_pipeline_programs = (uint32_t *)calloc((size_t)s_fake_max_pipelines + 1U, sizeof(uint32_t));
     s_fake_buffer_live = (bool *)calloc((size_t)s_fake_max_buffers + 1U, sizeof(bool));
     s_fake_texture_live = (bool *)calloc((size_t)s_fake_max_textures + 1U, sizeof(bool));
-    NT_ASSERT(s_fake_program_table && s_fake_buffer_live && s_fake_texture_live && "gfx fake backend init: out of memory");
+    NT_ASSERT(s_fake_program_table && s_fake_pipeline_programs && s_fake_buffer_live && s_fake_texture_live && "gfx fake backend init: out of memory");
 }
 
 void nt_gfx_backend_shutdown(void) {
     free(s_fake_program_table);
+    free(s_fake_pipeline_programs);
     free(s_fake_buffer_live);
     free(s_fake_texture_live);
     free(s_fake_last_texture_data);
     s_fake_program_table = NULL;
+    s_fake_pipeline_programs = NULL;
     s_fake_buffer_live = NULL;
     s_fake_texture_live = NULL;
     s_fake_capture_texture_data = false;
     s_fake_last_texture_data = NULL;
     s_fake_last_texture_data_size = 0;
-    s_fake_max_programs = 0;
+    s_fake_max_pipelines = 0;
     s_fake_max_buffers = 0;
     s_fake_max_textures = 0;
 }
@@ -507,7 +522,7 @@ void nt_gfx_backend_destroy_shader(uint32_t backend_handle) { (void)backend_hand
 bool nt_gfx_backend_create_program(uint32_t vs_backend, uint32_t fs_backend, uint32_t slot, const char *label) {
     s_fake_last_program_label = label;
     s_fake_program_create_count++;
-    NT_ASSERT(slot > 0 && slot <= s_fake_max_programs && !s_fake_program_table[slot].used && "create_program: the record at the frontend slot must be empty");
+    NT_ASSERT(slot > 0 && slot <= s_fake_max_pipelines && !s_fake_program_table[slot].used && "create_program: the record at the frontend slot must be empty");
     if (s_fake_context_lost) {
         return false; /* GL creates no name on a lost context */
     }
@@ -521,7 +536,7 @@ bool nt_gfx_backend_create_program(uint32_t vs_backend, uint32_t fs_backend, uin
 
 nt_gfx_result_t nt_gfx_backend_finish_program(uint32_t backend_handle, bool poll) {
     (void)poll;
-    NT_ASSERT(backend_handle != 0 && backend_handle <= s_fake_max_programs && s_fake_program_table[backend_handle].used && "finish_program: requires a live record");
+    NT_ASSERT(backend_handle != 0 && backend_handle <= s_fake_max_pipelines && s_fake_program_table[backend_handle].used && "finish_program: requires a live record");
     if (s_fake_fail_program_link) {
         s_fake_fail_program_link = false;
         return NT_GFX_RESULT_CONTEXT_LOST;
@@ -534,15 +549,14 @@ nt_gfx_result_t nt_gfx_backend_finish_program(uint32_t backend_handle, bool poll
 }
 
 void nt_gfx_backend_destroy_program(uint32_t backend_handle) {
-    NT_ASSERT(backend_handle != 0 && backend_handle <= s_fake_max_programs && s_fake_program_table[backend_handle].used && "destroy_program: requires a live record");
+    NT_ASSERT(backend_handle != 0 && backend_handle <= s_fake_max_pipelines && s_fake_program_table[backend_handle].used && "destroy_program: requires a live record");
     memset(&s_fake_program_table[backend_handle], 0, sizeof(s_fake_program_table[backend_handle]));
 }
 
 void nt_gfx_backend_create_pipeline(const nt_pipeline_desc_t *desc, uint32_t program_backend, uint32_t slot) {
     s_fake_pipeline_create_count++;
-    s_fake_last_pipeline_blend = desc->blend;
-    (void)program_backend;
-    (void)slot;
+    s_fake_last_pipeline_desc = *desc;
+    s_fake_pipeline_programs[slot] = program_backend;
 }
 
 void nt_gfx_backend_destroy_pipeline(uint32_t backend_handle) { (void)backend_handle; }
@@ -759,7 +773,7 @@ bool nt_gfx_backend_recreate_all_resources(void) {
         return false;
     }
     /* The front-end drops husks without a destroy call, so the tables are released here, as in GL. */
-    memset(s_fake_program_table, 0, ((size_t)s_fake_max_programs + 1U) * sizeof(nt_gfx_fake_program_t));
+    memset(s_fake_program_table, 0, ((size_t)s_fake_max_pipelines + 1U) * sizeof(nt_gfx_fake_program_t));
     memset(s_fake_buffer_live, 0, ((size_t)s_fake_max_buffers + 1U) * sizeof(bool));
     memset(s_fake_texture_live, 0, ((size_t)s_fake_max_textures + 1U) * sizeof(bool));
     if (s_fake_lose_context_during_next_restore) {

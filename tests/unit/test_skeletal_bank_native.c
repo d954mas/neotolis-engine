@@ -240,7 +240,7 @@ void setUp(void) {
     char *skin_source = NULL;
     char *ref_source = NULL;
     char *frag_source = NULL;
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 8, .max_pipelines = 8, .max_buffers = 32, .max_textures = 16, .max_meshes = 16, .max_vertex_inputs = 64, .max_render_targets = 4));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 8, .max_buffers = 32, .max_textures = 16, .max_meshes = 16, .max_vertex_inputs = 64, .max_render_targets = 4));
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_resource_init();
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 32});
@@ -263,8 +263,6 @@ void setUp(void) {
     free(skin_source);
     free(ref_source);
     free(frag_source);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0U, s_skin.program.id);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0U, s_ref.program.id);
 
     s_target = nt_gfx_make_render_target(&(nt_render_target_desc_t){
         .color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = RT_W, .height = RT_H, .format = NT_TEXTURE_FORMAT_RGBA8}),
@@ -520,8 +518,6 @@ static void test_bank_native_aba_split_and_sampler_reapply(void) {
     s_surf_ref_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = k_surf_ref_frag, .label = "bank_surf_ref_fs"});
     s_surf_skin = nt_test_shaders(s_skin_vs, s_surf_fs);
     s_surf_ref = nt_test_shaders(s_ref_vs, s_surf_ref_fs);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0U, s_surf_skin.program.id);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0U, s_surf_ref.program.id);
 
     static const uint8_t k_surf_rgba[4] = {180U, 120U, 220U, 255U};
     s_surf_tex = nt_gfx_make_texture(&(nt_texture_desc_t){

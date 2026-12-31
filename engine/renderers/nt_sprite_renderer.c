@@ -18,7 +18,6 @@
 #include "material/nt_material.h"
 #include "material_comp/nt_material_comp.h"
 #include "render/nt_render_defs.h"
-#include "renderers/nt_renderer_shared.h"
 #include "sprite_comp/nt_sprite_comp.h"
 #include "transform_comp/nt_transform_comp.h"
 
@@ -139,17 +138,6 @@ static uint64_t nt_sprite_layout_key(const nt_material_info_t *mat_info) {
     return key;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static nt_pipeline_t find_or_create_pipeline(const nt_material_info_t *mat_info) {
-    /* No program yet, one still linking, or one that died with the context or a shader. */
-    if (!nt_gfx_program_ready(mat_info->program)) {
-        return (nt_pipeline_t){0};
-    }
-    /* Vertex-inputs own layouts; the pipeline is program x state. */
-    const nt_pipeline_desc_t desc = nt_renderer_material_pipeline_desc(mat_info);
-    return nt_gfx_make_pipeline(&desc);
-}
-
 /* Entries are weak: a context loss frees vertex-input slots, so a hit validates and a dead
  * entry recreates in place over the current frame buffers. */
 static nt_vertex_input_t find_or_create_vertex_input(const nt_material_info_t *mat_info) {
@@ -192,8 +180,8 @@ static nt_vertex_input_t find_or_create_vertex_input(const nt_material_info_t *m
 // #endregion
 
 // #region material
-/* A failed pipeline or vertex input leaves the material not drawable (pipeline 0) until the
- * next resolve retries. */
+/* A pipeline not ready or a failed vertex input leaves the material not drawable (pipeline 0)
+ * until the next resolve retries. */
 static void resolve_material(nt_material_t mat, const nt_material_info_t *mi, nt_sprite_material_t *out) {
     /* A zero budget would make every sprite silently vanish. */
     NT_ASSERT(g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX].capacity > 0 && g_nt_gfx_frame_storage[NT_GFX_FRAME_INDEX].capacity > 0 &&
@@ -201,11 +189,8 @@ static void resolve_material(nt_material_t mat, const nt_material_info_t *mi, nt
     out->material = mat;
     out->info = mi;
     out->stride = (uint32_t)NT_SPRITE_BASE_STRIDE + ((uint32_t)mi->attr_map_count * 16U);
-    out->pipeline = find_or_create_pipeline(mi);
-    out->vertex_input = (out->pipeline.id != 0) ? find_or_create_vertex_input(mi) : NT_VERTEX_INPUT_INVALID;
-    if (out->vertex_input.id == 0) {
-        out->pipeline = (nt_pipeline_t){0};
-    }
+    out->vertex_input = nt_gfx_pipeline_ready(mi->pipeline) ? find_or_create_vertex_input(mi) : NT_VERTEX_INPUT_INVALID;
+    out->pipeline = out->vertex_input.id != 0 ? mi->pipeline : (nt_pipeline_t){0};
     if (s_sprite.page_name.value == 0) {
         s_sprite.page_name = nt_hash32_str("u_texture");
     }
@@ -224,7 +209,7 @@ void nt_sprite_renderer_set_material(nt_material_t mat) {
     const nt_material_info_t *mi = nt_material_get_info(mat);
     NT_ASSERT(mi != NULL && "nt_sprite_renderer_set_material: invalid material");
     nt_sprite_material_t *c = &s_sprite.current;
-    /* Selection follows nt_material_step, and programs do not change after it: one resolve holds for the frame. */
+    /* Selection follows nt_material_step, and pipelines do not change after it: one resolve holds for the frame. */
     const uint64_t frame = g_nt_gfx.counters.frame_sequence;
     if (mat.id == c->material.id && frame == c->frame) {
         return;
@@ -767,7 +752,7 @@ void nt_sprite_renderer_draw_list(const nt_render_item_t *items, uint32_t count)
     nt_drawable_comp_view_t dv = nt_drawable_comp_view();
 
     /* Runs split per atlas page too, so consecutive runs often share a material;
-     * nothing can replace its program inside this call, so the last resolve holds. */
+     * nothing can replace its pipeline inside this call, so the last resolve holds. */
     nt_sprite_material_t m = {0};
     uint32_t run_start = 0;
     while (run_start < count) {
@@ -787,7 +772,7 @@ void nt_sprite_renderer_draw_list(const nt_render_item_t *items, uint32_t count)
         /* Checked before the per-item assert: the run takes its page from the leader. */
         NT_ASSERT((sv.flags[leader_sprite] & NT_SPRITE_FLAG_RESOLVED) != 0 && "sprite render item: sprite is unresolved");
         const uint32_t page_tex = sv.resolved[leader_sprite].page.id;
-        /* Before the resolve, so the run's pipeline and vertex-input creates fall under its note. */
+        /* Before the resolve, so the run's vertex-input create falls under its note. */
         NT_GFX_NOTE("sprite", NT_NOTE_STR("material", mat_info->label), NT_NOTE_HANDLE("page", NT_GFX_OBJECT_TEXTURE, page_tex));
         if (mat->id != m.material.id) {
             resolve_material(*mat, mat_info, &m);

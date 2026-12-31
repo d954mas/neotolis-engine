@@ -343,9 +343,10 @@ uint32_t nt_gfx_test_bound_pipeline(void);
 nt_pipeline_t nt_gfx_test_pipeline_of_backend(uint32_t backend_handle);
 uint32_t nt_gfx_test_bound_vertex_input(void);
 bool nt_gfx_test_texture_set_applied(void);
-bool nt_gfx_test_program_sampler_info(nt_program_t prog, nt_hash32_t name, nt_gfx_sampler_info_t *out_info);
-int nt_gfx_test_program_sampler_unit(nt_program_t prog, nt_hash32_t name);
-uint32_t nt_gfx_test_program_sampler_mask(nt_program_t prog);
+/* The active samplers of a ready pipeline's program. */
+bool nt_gfx_test_pipeline_sampler_info(nt_pipeline_t pip, nt_hash32_t name, nt_gfx_sampler_info_t *out_info);
+int nt_gfx_test_pipeline_sampler_unit(nt_pipeline_t pip, nt_hash32_t name);
+uint32_t nt_gfx_test_pipeline_sampler_mask(nt_pipeline_t pip);
 /* Activation staging buffer: current capacity and base pointer (0 / NULL once
  * the idle timer has freed it). Mesh decode and Basis transcode share it. */
 uint32_t nt_gfx_test_stage_size(void);

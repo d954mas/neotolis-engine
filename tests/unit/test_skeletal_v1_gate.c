@@ -360,7 +360,6 @@ static void init_v1_stack_with_textures(uint16_t max_skeletal_assets, uint16_t m
     gfx.max_buffers = 32;
     gfx.max_meshes = 8;
     gfx.max_pipelines = 16;
-    gfx.max_programs = 8;
     gfx.max_shaders = 16;
     gfx.max_render_targets = 4;
     gfx.frame_capacity[NT_GFX_FRAME_VERTEX] = 16U * 1024U;
@@ -927,7 +926,7 @@ static void test_hard_switches_and_context_loss_restore_all_modes(void) {
 
         /* Next frame finishes async program link so draw_skinned actually records a draw. */
         nt_gfx_begin_frame(0, 0);
-        TEST_ASSERT_TRUE(nt_gfx_program_ready(nt_material_get_info(mat)->program));
+        TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(nt_material_get_info(mat)->pipeline));
         nt_deformation_binding_t b;
         if (!use_baked) {
             nt_skeletal_trs_t local[GATE_JOINTS];

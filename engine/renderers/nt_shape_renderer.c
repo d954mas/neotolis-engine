@@ -261,10 +261,6 @@ static struct {
         nt_shader_t batch_vs;
         nt_shader_t wire_vs;
         nt_shader_t line_vs;
-        nt_program_t fill_prog;
-        nt_program_t batch_prog;
-        nt_program_t wire_prog;
-        nt_program_t line_prog;
         nt_pipeline_t fill_pip[2];
         nt_pipeline_t batch_pip[2];
         nt_pipeline_t wire_pip[2];
@@ -412,9 +408,10 @@ static const nt_vertex_layout_t k_line_instance_layout = {
 };
 
 /* Filled geometry gets a depth bias so strokes over it win the depth test. */
-static nt_pipeline_t make_fill_pipeline(nt_program_t program, bool depth) {
+static nt_pipeline_t make_fill_pipeline(nt_shader_t vs, bool depth, const char *label) {
     return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .program = program,
+        .vertex_shader = vs,
+        .fragment_shader = s_shape.gpu.fs,
         .depth_test = depth,
         .depth_write = depth,
         .depth_func = NT_DEPTH_LEQUAL,
@@ -422,16 +419,19 @@ static nt_pipeline_t make_fill_pipeline(nt_program_t program, bool depth) {
         .polygon_offset = depth,
         .polygon_offset_factor = depth ? 1.0F : 0.0F,
         .polygon_offset_units = depth ? 1.0F : 0.0F,
+        .label = label,
     });
 }
 
-static nt_pipeline_t make_stroke_pipeline(nt_program_t program, bool depth) {
+static nt_pipeline_t make_stroke_pipeline(nt_shader_t vs, bool depth, const char *label) {
     return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .program = program,
+        .vertex_shader = vs,
+        .fragment_shader = s_shape.gpu.fs,
         .depth_test = depth,
         .depth_write = depth,
         .depth_func = NT_DEPTH_LEQUAL,
         .cull_mode = 0,
+        .label = label,
     });
 }
 
@@ -854,15 +854,11 @@ static void create_gpu(void) {
     s_shape.gpu.batch_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_shape_vs_src, .label = "shape_batch_vs"});
     s_shape.gpu.wire_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_wire_vs_src, .label = "shape_wire_vs"});
     s_shape.gpu.line_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_line_vs_src, .label = "shape_line_vs"});
-    s_shape.gpu.fill_prog = nt_gfx_make_program(s_shape.gpu.fill_vs, s_shape.gpu.fs, "shape/fill");
-    s_shape.gpu.batch_prog = nt_gfx_make_program(s_shape.gpu.batch_vs, s_shape.gpu.fs, "shape/batch");
-    s_shape.gpu.wire_prog = nt_gfx_make_program(s_shape.gpu.wire_vs, s_shape.gpu.fs, "shape/wire");
-    s_shape.gpu.line_prog = nt_gfx_make_program(s_shape.gpu.line_vs, s_shape.gpu.fs, "shape/line");
     for (int depth = 0; depth < 2; depth++) {
-        s_shape.gpu.fill_pip[depth] = make_fill_pipeline(s_shape.gpu.fill_prog, depth != 0);
-        s_shape.gpu.batch_pip[depth] = make_fill_pipeline(s_shape.gpu.batch_prog, depth != 0);
-        s_shape.gpu.wire_pip[depth] = make_stroke_pipeline(s_shape.gpu.wire_prog, depth != 0);
-        s_shape.gpu.line_pip[depth] = make_stroke_pipeline(s_shape.gpu.line_prog, depth != 0);
+        s_shape.gpu.fill_pip[depth] = make_fill_pipeline(s_shape.gpu.fill_vs, depth != 0, "shape/fill");
+        s_shape.gpu.batch_pip[depth] = make_fill_pipeline(s_shape.gpu.batch_vs, depth != 0, "shape/batch");
+        s_shape.gpu.wire_pip[depth] = make_stroke_pipeline(s_shape.gpu.wire_vs, depth != 0, "shape/wire");
+        s_shape.gpu.line_pip[depth] = make_stroke_pipeline(s_shape.gpu.line_vs, depth != 0, "shape/line");
     }
 
     uint32_t fill_vertices = 0;
@@ -883,7 +879,7 @@ static void create_gpu(void) {
     make_stream_vertex_inputs(s_shape.stream);
 }
 
-/* A buffer takes its vertex inputs along and a shader its programs and their pipelines: the instanced vertex inputs
+/* A buffer takes its vertex inputs along and a shader its pipelines: the instanced vertex inputs
  * die with their template buffers; the batch vertex input has only a borrowed one. */
 static void destroy_gpu(void) {
     nt_gfx_destroy_vertex_input(s_shape.gpu.batch_vi);
@@ -970,13 +966,14 @@ void nt_shape_renderer_flush(void) {
     if (queues_empty()) {
         return;
     }
-    /* Each program finishes linking on its own frame; until all do, queued shapes are dropped. */
-    if (!nt_gfx_program_ready(s_shape.gpu.fill_prog) || !nt_gfx_program_ready(s_shape.gpu.batch_prog) || !nt_gfx_program_ready(s_shape.gpu.wire_prog) || !nt_gfx_program_ready(s_shape.gpu.line_prog)) {
+    const int d = s_shape.depth_enabled ? 1 : 0;
+    /* Each shader pair finishes linking on its own frame; until all do, queued shapes are dropped. */
+    if (!nt_gfx_pipeline_ready(s_shape.gpu.fill_pip[d]) || !nt_gfx_pipeline_ready(s_shape.gpu.batch_pip[d]) || !nt_gfx_pipeline_ready(s_shape.gpu.wire_pip[d]) ||
+        !nt_gfx_pipeline_ready(s_shape.gpu.line_pip[d])) {
         NT_GFX_NOTE("shape", NT_NOTE_STR("drop", "program not ready"));
         drop_queues();
         return;
     }
-    const int d = s_shape.depth_enabled ? 1 : 0;
     const uint32_t k = s_shape.stream - NT_GFX_FRAME_VERTEX;
     for (int type = 0; type < NT_SHAPE_TYPE_COUNT; type++) {
         const uint32_t count = s_shape.fill_counts[type];

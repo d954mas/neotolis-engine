@@ -125,8 +125,8 @@ static void test_assert_handler(const char *expr, const char *file, int line) {
 void setUp(void) {
     nt_assert_handler = test_assert_handler;
     nt_gfx_fake_reset();
-    nt_gfx_init(&NT_GFX_TEST_DESC(.capture_capacity = 4096U, .capture_string_capacity = 16384U, .max_shaders = 16, .max_programs = 8, .max_pipelines = 8, .max_buffers = 16, .max_textures = 32,
-                                  .max_meshes = 8, .max_vertex_inputs = 16, .max_render_targets = 16));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.capture_capacity = 4096U, .capture_string_capacity = 16384U, .max_shaders = 16, .max_pipelines = 8, .max_buffers = 16, .max_textures = 32, .max_meshes = 8,
+                                  .max_vertex_inputs = 16, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_set_samplers((const char *const[]){"u_curve_texture"}, 1);
     nt_resource_init();
@@ -147,7 +147,7 @@ void setUp(void) {
 
     s_shaders = make_shaders();
     const nt_material_t material = create_test_material_on(s_shaders, nt_blend_alpha());
-    nt_test_gfx_link_wait(nt_material_get_info(material)->program, 0, 0);
+    nt_test_gfx_link_wait(nt_material_get_info(material)->pipeline, 0, 0);
     select_material(material);
     nt_test_frame_begin_pass();
 }
@@ -184,14 +184,14 @@ void test_text_renderer_forwards_material_blend_state(void) {
     blend.dst_alpha = NT_BLEND_ONE_MINUS_DST_ALPHA;
     blend.op_rgb = NT_BLEND_OP_SUBTRACT;
     blend.op_alpha = NT_BLEND_OP_MAX;
+    nt_gfx_fake_reset();
     nt_material_t material = create_test_material_with_blend(blend);
 
     nt_test_frame_finish_links();
-    nt_gfx_fake_reset();
     select_material(material);
     draw_and_execute();
 
-    nt_blend_state_t actual = nt_gfx_fake_last_pipeline_blend();
+    nt_blend_state_t actual = nt_gfx_fake_last_pipeline_desc().blend;
     TEST_ASSERT_EQUAL_MEMORY(&blend, &actual, sizeof(blend));
 }
 
@@ -203,8 +203,8 @@ void test_text_renderer_font_texture_lands_on_its_program_unit(void) {
     select_material(material);
     draw_and_execute();
 
-    const nt_program_t prog = nt_material_get_info(material)->program;
-    const int curve_unit = nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("u_curve_texture"));
+    const nt_pipeline_t pipeline = nt_material_get_info(material)->pipeline;
+    const int curve_unit = nt_gfx_test_pipeline_sampler_unit(pipeline, nt_hash32_str("u_curve_texture"));
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_bound_texture_count());
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(nt_font_get_curve_texture(s_font)), nt_gfx_fake_bound_texture_at(0));
     TEST_ASSERT_EQUAL_UINT32((uint32_t)curve_unit, nt_gfx_fake_bound_texture_slot_at(0));
@@ -536,12 +536,12 @@ void test_material_params_bind_once_per_change(void) {
 /* Two materials on one program and one render state are one pipeline: the key is
  * the pipeline signature, not the material's identity. */
 void test_materials_sharing_a_program_share_one_pipeline(void) {
+    nt_gfx_fake_reset();
     const nt_test_shaders_t shared = make_shaders();
     nt_material_t a = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
     nt_material_t b = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
 
     nt_test_frame_finish_links();
-    nt_gfx_fake_reset();
     select_material(a);
     draw_and_execute();
     select_material(b);
@@ -552,12 +552,12 @@ void test_materials_sharing_a_program_share_one_pipeline(void) {
 
 /* Render state is folded in, so one program with two states is two pipelines. */
 void test_one_program_with_two_render_states_builds_two_pipelines(void) {
+    nt_gfx_fake_reset();
     const nt_test_shaders_t shared = make_shaders();
     nt_material_t opaque_mat = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_opaque(), .cull_mode = NT_CULL_NONE});
     nt_material_t blended = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
 
     nt_test_frame_finish_links();
-    nt_gfx_fake_reset();
     select_material(opaque_mat);
     draw_and_execute();
     select_material(blended);
@@ -569,14 +569,13 @@ void test_one_program_with_two_render_states_builds_two_pipelines(void) {
 /* Programs come out of the pool in creation order, so two shader pairs get
  * neighbouring ids; one cull step on the neighbour must not land on the same key. */
 void test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines(void) {
+    nt_gfx_fake_reset();
     const nt_test_shaders_t p0 = make_shaders();
     const nt_test_shaders_t p1 = make_shaders();
-    TEST_ASSERT_EQUAL_UINT32(p0.program.id + 1, p1.program.id);
     nt_material_t a = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(p0), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_BACK});
     nt_material_t b = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(p1), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
 
     nt_test_frame_finish_links();
-    nt_gfx_fake_reset();
     nt_gfx_fake_draw_trace_reset(true);
     select_material(a);
     draw_and_execute();
@@ -585,8 +584,8 @@ void test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines(void
 
     TEST_ASSERT_EQUAL_UINT32(2U, nt_gfx_fake_pipeline_create_count());
     TEST_ASSERT_EQUAL_UINT32(2U, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(p0.program.id, nt_gfx_fake_draw_trace_at(0).program.id);
-    TEST_ASSERT_EQUAL_UINT32(p1.program.id, nt_gfx_fake_draw_trace_at(1).program.id);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(a)->pipeline.id, nt_gfx_fake_draw_trace_at(0).pipeline.id);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(b)->pipeline.id, nt_gfx_fake_draw_trace_at(1).pipeline.id);
 }
 
 /* Reusing the program slot changes its generation. The next selection must resolve
@@ -594,11 +593,11 @@ void test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines(void
 void test_a_reused_program_slot_does_not_hit_the_dead_entry(void) {
     const nt_shader_t fs = make_stage(NT_SHADER_FRAGMENT);
     const nt_test_shaders_t shaders = nt_test_shaders(make_stage(NT_SHADER_VERTEX), fs);
+    nt_gfx_fake_reset();
     nt_material_t mat = create_test_material_on(shaders, nt_blend_opaque());
-    const nt_program_t dead = shaders.program;
+    const nt_pipeline_t dead = nt_material_get_info(mat)->pipeline;
 
     nt_test_frame_finish_links();
-    nt_gfx_fake_reset();
     select_material(mat);
     draw_and_execute();
     TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_pipeline_create_count());
@@ -607,9 +606,9 @@ void test_a_reused_program_slot_does_not_hit_the_dead_entry(void) {
     nt_resource_clear(shaders.fs);
     nt_gfx_destroy_shader(fs);
     const nt_test_shaders_t reborn = make_shaders(); /* same pool slot, new generation */
-    TEST_ASSERT_NOT_EQUAL_UINT32(dead.id, reborn.program.id);
 
     nt_test_use_shaders(shaders, reborn);
+    TEST_ASSERT_NOT_EQUAL_UINT32(dead.id, nt_material_get_info(mat)->pipeline.id);
     open_frame();
 
     select_material(mat);
@@ -664,7 +663,7 @@ void test_decoration_only_run_draws(void) {
     nt_test_frame_close();
     TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_draw_trace_count());
     nt_gfx_fake_draw_t draw = nt_gfx_fake_draw_trace_at(0U);
-    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(s_mat)->program.id, draw.program.id);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(s_mat)->pipeline.id, draw.pipeline.id);
     TEST_ASSERT_EQUAL_UINT32(12U, draw.num_indices);
     TEST_ASSERT_EQUAL_UINT64(8U, g_nt_gfx.counters.vertices); /* glyph + decoration quad */
     TEST_ASSERT_FALSE(nt_gfx_fake_draw_trace_overflowed());
@@ -691,7 +690,7 @@ void test_unready_font_skips_glyph_and_decoration_uploads(void) {
     /* The game reloads the material's shaders, so only the font gates the draws below. */
     const nt_test_shaders_t relinked = make_shaders();
     nt_test_use_shaders(s_shaders, relinked);
-    nt_test_gfx_link_wait(relinked.program, 0, 0);
+    nt_test_gfx_link_wait(nt_material_get_info(s_mat)->pipeline, 0, 0);
 
     s_error_count = 0;
     const uint32_t uploads = nt_gfx_fake_update_texture_count();
@@ -732,11 +731,11 @@ void test_unready_font_skips_glyph_and_decoration_uploads(void) {
 
 /* Alternating UI materials should reuse cached pipelines instead of rebuilding their VAOs. */
 void test_switching_back_to_a_material_reuses_its_pipeline(void) {
+    nt_gfx_fake_reset();
     nt_material_t a = create_test_material_with_blend(nt_blend_alpha());
     nt_material_t b = create_test_material_with_blend(nt_blend_opaque());
 
     nt_test_frame_finish_links();
-    nt_gfx_fake_reset();
     select_material(a);
     draw_and_execute();
     select_material(b);
@@ -752,11 +751,11 @@ void test_switching_back_to_a_material_reuses_its_pipeline(void) {
  * program rather than reusing the entry built on the old one. */
 void test_a_new_program_after_shutdown_does_not_reuse_the_old_pipeline(void) {
     const nt_test_shaders_t shaders = make_shaders();
+    nt_gfx_fake_reset();
     nt_material_t mat = create_test_material_on(shaders, nt_blend_opaque());
     const nt_test_shaders_t next = make_shaders();
 
     nt_test_frame_finish_links();
-    nt_gfx_fake_reset();
     select_material(mat);
     draw_and_execute();
     TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_pipeline_create_count());
@@ -820,21 +819,21 @@ void test_vertex_input_create_that_meets_a_loss_draws_nothing(void) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_context_loss_recovers_without_a_restore_call(void) {
     const nt_test_shaders_t shaders = make_shaders();
+    nt_gfx_fake_reset();
     nt_material_t material = create_test_material_on(shaders, nt_blend_opaque());
-    const nt_program_t first = shaders.program;
+    const nt_pipeline_t first = nt_material_get_info(material)->pipeline;
 
     nt_test_frame_finish_links();
-    nt_gfx_fake_reset();
     select_material(material);
     draw_and_execute();
     TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_pipeline_create_count());
 
-    /* Context dies: gfx frees the programs. */
+    /* Context dies: gfx frees the pipelines. */
     nt_gfx_end_pass();
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(first));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(first));
 
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
@@ -842,12 +841,12 @@ void test_context_loss_recovers_without_a_restore_call(void) {
     TEST_ASSERT_TRUE(nt_material_valid(material));
 
     /* The game reloads the shaders under the same names. */
+    nt_gfx_fake_reset();
     const nt_test_shaders_t second = make_shaders();
     nt_test_use_shaders(shaders, second);
-    nt_test_gfx_link_wait(second.program, 0, 0);
+    nt_test_gfx_link_wait(nt_material_get_info(material)->pipeline, 0, 0);
     nt_font_step();
 
-    nt_gfx_fake_reset();
     nt_gfx_fake_draw_trace_reset(true);
     select_material(material);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
@@ -855,7 +854,7 @@ void test_context_loss_recovers_without_a_restore_call(void) {
 
     TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_pipeline_create_count());
     TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(second.program.id, nt_gfx_fake_draw_trace_at(0).program.id);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(material)->pipeline.id, nt_gfx_fake_draw_trace_at(0).pipeline.id);
     TEST_ASSERT_EQUAL_UINT64(12U, g_nt_gfx.last_frame.indices);
 }
 

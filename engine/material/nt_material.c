@@ -20,6 +20,7 @@ typedef struct {
     } textures[NT_MATERIAL_MAX_TEXTURES];
     nt_resource_t vertex_shader;
     nt_resource_t fragment_shader;
+    nt_pipeline_desc_t pipeline_desc; /* its shaders are the ones the pipeline was last asked with */
     uint8_t tex_count;
     uint16_t params_size;
     uint8_t params[NT_MATERIAL_MAX_PARAM_BYTES];
@@ -29,7 +30,7 @@ static struct {
     nt_pool_t pool;
     nt_material_record_t *slots; /* [capacity+1], index 0 reserved */
     nt_resource_t placeholder;   /* texture name, or INVALID */
-    uint32_t resource_epoch;     /* publication epoch the programs were taken at */
+    uint32_t resource_epoch;     /* publication epoch the pipelines were taken at */
     bool initialized;
 } s_mat;
 
@@ -59,15 +60,17 @@ void nt_material_shutdown(void) {
     memset(&s_mat, 0, sizeof(s_mat));
 }
 
-/* ---- Program ---- */
+/* ---- Pipeline ---- */
 
-static void update_program(nt_material_record_t *rec) {
+static void update_pipeline(nt_material_record_t *rec) {
     const nt_shader_t vs = {nt_resource_get(rec->vertex_shader)};
     const nt_shader_t fs = {nt_resource_get(rec->fragment_shader)};
     if (vs.id == 0 || fs.id == 0) {
-        rec->info.program = NT_PROGRAM_INVALID;
+        rec->info.pipeline = (nt_pipeline_t){0};
     } else if (nt_resource_get_state(rec->vertex_shader) == NT_ASSET_STATE_READY && nt_resource_get_state(rec->fragment_shader) == NT_ASSET_STATE_READY) {
-        rec->info.program = nt_gfx_make_program(vs, fs, rec->info.label);
+        rec->pipeline_desc.vertex_shader = vs;
+        rec->pipeline_desc.fragment_shader = fs;
+        rec->info.pipeline = nt_gfx_make_pipeline(&rec->pipeline_desc);
     }
     /* Otherwise a replacement is under way: one name may already show the new shader and the other still the old one. */
 }
@@ -81,7 +84,7 @@ void nt_material_step(void) {
     s_mat.resource_epoch = epoch;
     for (uint32_t i = 1; i <= s_mat.pool.capacity; i++) {
         if (nt_pool_slot_alive(&s_mat.pool, i)) {
-            update_program(&s_mat.slots[i]);
+            update_pipeline(&s_mat.slots[i]);
         }
     }
 }
@@ -148,21 +151,22 @@ nt_material_t nt_material_create(const nt_material_create_desc_t *desc) {
     }
     info->has_attr_defaults = desc->has_attr_defaults;
 
-    /* Render state */
-    info->blend = desc->blend;
-    info->blend._reserved = 0;
-    info->depth_test = desc->depth_test;
-    info->depth_write = desc->depth_write;
-    info->depth_func = desc->depth_func;
-    info->cull_mode = desc->cull_mode;
-
     info->label = desc->label != NULL ? desc->label : "";
+
+    rec->pipeline_desc = (nt_pipeline_desc_t){
+        .depth_test = desc->depth_test,
+        .depth_write = desc->depth_write,
+        .depth_func = desc->depth_func,
+        .cull_mode = (uint8_t)desc->cull_mode,
+        .blend = desc->blend,
+        .label = info->label,
+    };
 
     rec->params_size = desc->params_size;
     if (desc->params_size > 0) {
         memcpy(rec->params, desc->params, desc->params_size);
     }
-    update_program(rec);
+    update_pipeline(rec);
 
     return (nt_material_t){.id = id};
 }
@@ -188,7 +192,7 @@ static nt_material_record_t *get_record(nt_material_t mat) {
     return &s_mat.slots[nt_pool_slot_index(mat.id)];
 }
 
-/* The record for a read of its program, which only nt_material_step keeps current. */
+/* The record for a read of its pipeline, which only nt_material_step keeps current. */
 static const nt_material_record_t *get_stepped_record(nt_material_t mat) {
     NT_ASSERT(s_mat.resource_epoch == nt_resource_publication_epoch() && "call nt_material_step right after nt_resource_step");
     return get_record(mat);
@@ -214,7 +218,7 @@ static nt_texture_t resolve_texture(nt_resource_t name) {
 
 bool nt_material_ready(nt_material_t mat) {
     const nt_material_record_t *rec = get_stepped_record(mat);
-    if (rec == NULL || !nt_gfx_program_ready(rec->info.program)) {
+    if (rec == NULL || !nt_gfx_pipeline_ready(rec->info.pipeline)) {
         return false;
     }
     for (uint8_t t = 0; t < rec->tex_count; t++) {

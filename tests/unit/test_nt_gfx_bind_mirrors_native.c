@@ -84,9 +84,9 @@ static nt_vertex_input_t make_vi(nt_buffer_t vbo, nt_buffer_t ibo) { return nt_g
 static nt_pipeline_t make_red_pipeline(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
+    return pipeline;
 }
 
 /* Between frames: reads the window center through the public readback. */
@@ -115,14 +115,10 @@ static uint8_t center_red_in_pass(void) {
 static nt_pipeline_t make_pipeline_ex(const char *vs_src, const char *fs_src, bool depth_test, bool depth_write, bool blend) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_src});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .program = program,
-        .depth_test = depth_test,
-        .depth_write = depth_write,
-        .blend = blend ? nt_blend_alpha() : nt_blend_opaque(),
-    });
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(
+        &(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = depth_test, .depth_write = depth_write, .blend = blend ? nt_blend_alpha() : nt_blend_opaque()});
+    nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
+    return pipeline;
 }
 
 static void begin_black_pass(void) { nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.0F, 0.0F, 0.0F, 1.0F}, .clear_depth = 1.0F}); }
@@ -473,9 +469,9 @@ static void write_instance_offsets(uint32_t stream, uint32_t at, float x0, float
 static nt_pipeline_t make_offset_pipeline(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_offset_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
+    return pipeline;
 }
 
 static nt_vertex_input_t make_offset_vi(nt_buffer_t ibo) { return make_vi(make_vbo(s_full), ibo); }
@@ -821,8 +817,8 @@ static void test_index_data_ops_do_not_rewire_bound_vertex_input(void) {
 static void test_rejected_pipeline_bind_preserves_vertex_input(void) {
     nt_pipeline_t pip = make_red_pipeline();
     nt_shader_t doomed_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
-    nt_program_t doomed = nt_gfx_make_program(nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src}), doomed_fs, NULL);
-    nt_pipeline_t stale = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = doomed});
+    nt_pipeline_t stale =
+        nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src}), .fragment_shader = doomed_fs});
     nt_gfx_destroy_shader(doomed_fs);
     TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(stale));
 
@@ -877,9 +873,8 @@ static const char *s_vertexid_vs_src = "precision mediump float;\n"
 static void test_empty_vertex_input_draws_fullscreen(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vertexid_vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(pip, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
 
     begin_black_pass();
@@ -1314,9 +1309,8 @@ static void test_recreate_all_resources_grounds_cache(void) {
     static const uint8_t layers[2 * 4] = {0};
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t blend_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program, .depth_write = true, .blend = nt_blend_alpha()});
+    nt_pipeline_t blend_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_write = true, .blend = nt_blend_alpha()});
+    nt_test_gfx_link_wait(blend_pip, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_buffer_t vbo = make_vbo(s_full);
     nt_vertex_input_t vi = make_vi(vbo, (nt_buffer_t){0});
     /* A backend-only array record: it stays bound across the recreate, and no frontend texture is left live on a wiped record. */
@@ -1538,9 +1532,8 @@ static void test_upload_burst_costs_one_active_texture_switch(void) {
 static void test_destroy_current_program_then_relink_reissues_use_program(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
-    nt_program_t prog_p = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog_p, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t pip_p = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog_p});
+    nt_pipeline_t pip_p = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(pip_p, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_vertex_input_t vi = make_vi(make_vbo(s_full), (nt_buffer_t){0});
 
     begin_black_pass();
@@ -1554,7 +1547,7 @@ static void test_destroy_current_program_then_relink_reissues_use_program(void) 
     GLint old_program = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &old_program);
     TEST_ASSERT_NOT_EQUAL_INT(0, old_program);
-    nt_gfx_destroy_shader(fs); /* cascades into prog_p and pip_p */
+    nt_gfx_destroy_shader(fs); /* cascades into the program and pip_p */
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_gl_test_cached_program());
 
     begin_black_pass();
@@ -1566,9 +1559,8 @@ static void test_destroy_current_program_then_relink_reissues_use_program(void) 
     TEST_ASSERT_EQUAL_INT(0, current_program);
 
     nt_shader_t fs_q = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
-    nt_program_t prog_q = nt_gfx_make_program(vs, fs_q, NULL);
-    nt_test_gfx_link_wait(prog_q, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t pip_q = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog_q});
+    nt_pipeline_t pip_q = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs_q});
+    nt_test_gfx_link_wait(pip_q, g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip_q));
 
     begin_black_pass();

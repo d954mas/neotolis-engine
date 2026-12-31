@@ -124,7 +124,6 @@ static struct {
     nt_texture_t white;
     nt_shader_t quad_vs;
     nt_shader_t quad_fs;
-    nt_program_t quad_program;
     nt_pipeline_t quad_pipeline;
     nt_buffer_t quad_vbo;
     nt_vertex_input_t quad_vi;
@@ -158,7 +157,6 @@ static void destroy_quad_resources(void) {
     s_demo.quad_vi = NT_VERTEX_INPUT_INVALID;
     s_demo.quad_vbo = (nt_buffer_t){0};
     s_demo.quad_pipeline = (nt_pipeline_t){0};
-    s_demo.quad_program = NT_PROGRAM_INVALID;
     s_demo.quad_fs = (nt_shader_t){0};
     s_demo.quad_vs = (nt_shader_t){0};
     s_demo.white = (nt_texture_t){0};
@@ -168,14 +166,15 @@ static void destroy_quad_resources(void) {
 static void make_quad_resources(void) {
     s_demo.quad_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_quad_vs_src, .label = "rtt_quad_vs"});
     s_demo.quad_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_quad_fs_src, .label = "rtt_quad_fs"});
-    s_demo.quad_program = nt_gfx_make_program(s_demo.quad_vs, s_demo.quad_fs, "rtt_showcase/quad");
 
     s_demo.quad_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .program = s_demo.quad_program,
+        .vertex_shader = s_demo.quad_vs,
+        .fragment_shader = s_demo.quad_fs,
         .depth_test = false,
         .depth_write = false,
         .depth_func = NT_DEPTH_ALWAYS,
         .cull_mode = 0,
+        .label = "rtt_showcase/quad",
     });
     rtt_quad_vertex_t verts[QUAD_COUNT * 6];
     for (uint32_t q = 0; q < QUAD_COUNT; q++) {
@@ -480,8 +479,8 @@ static void render_frame(void) {
     });
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.015F, 0.018F, 0.025F, 1.0F}, .clear_depth = 1.0F});
-    /* The quad program links over the next frames, at startup and after a restore. */
-    if (nt_gfx_program_ready(s_demo.quad_program)) {
+    /* The quad shaders link over the next frames, at startup and after a restore. */
+    if (nt_gfx_pipeline_ready(s_demo.quad_pipeline)) {
         draw_default_frame(blurred);
     }
     draw_ui_overlay();
@@ -548,7 +547,6 @@ int main(void) {
      * 256 B or less each, plus any offset alignment up to 256. */
     gfx_desc.max_render_targets = 8;
     gfx_desc.max_textures = 32;
-    gfx_desc.max_pipelines = 32;
     gfx_desc.frame_capacity[NT_GFX_FRAME_VERTEX] = RTT_SHOWCASE_VERTEX_BYTES;
     gfx_desc.frame_capacity[NT_GFX_FRAME_INDEX] = RTT_SHOWCASE_INDEX_BYTES;
     nt_gfx_init(&gfx_desc);

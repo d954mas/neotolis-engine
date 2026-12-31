@@ -16,7 +16,7 @@ static nt_skeletal_gpu_t s_gpu;
 static nt_skeletal_gpu_t s_gpu_b;
 
 void setUp(void) {
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
     nt_gfx_begin_frame(0, 0);
     memset(&s_gpu, 0, sizeof(s_gpu));
     memset(&s_gpu_b, 0, sizeof(s_gpu_b));
@@ -456,7 +456,7 @@ static void test_begin_reserve_and_flush_before_first_gfx_begin_frame_assert(voi
     nt_gfx_end_frame();
     nt_gfx_shutdown();
     nt_gfx_fake_reset();
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_pipelines = 4, .max_buffers = 5, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
     gpu_init(12, 2);
     nt_deformation_binding_t b;
     nt_test_assert_install();

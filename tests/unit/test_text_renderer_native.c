@@ -55,7 +55,7 @@ static nt_font_t s_font;
 static nt_material_t s_material;
 
 void setUp(void) {
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 4, .max_meshes = 2, .max_vertex_inputs = 4, .max_render_targets = 2));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = 8, .max_textures = 4, .max_meshes = 2, .max_vertex_inputs = 4, .max_render_targets = 2));
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
     nt_resource_init();
@@ -72,8 +72,8 @@ void setUp(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
     const nt_test_shaders_t shaders = nt_test_shaders(vs, fs);
-    nt_test_gfx_link_wait(shaders.program, g_nt_window.fb_width, g_nt_window.fb_height);
     s_material = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .cull_mode = NT_CULL_NONE, .label = "native_text_row"});
+    nt_test_gfx_link_wait(nt_material_get_info(s_material)->pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
 void tearDown(void) {
@@ -190,8 +190,9 @@ static nt_material_t make_text_material(bool solid) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = solid ? s_solid_fs : fs_source});
     const nt_test_shaders_t shaders = nt_test_shaders(vs, fs);
-    nt_test_gfx_link_wait(shaders.program, g_nt_window.fb_width, g_nt_window.fb_height);
-    return nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .cull_mode = NT_CULL_NONE, .label = "native_text"});
+    const nt_material_t material = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .cull_mode = NT_CULL_NONE, .label = "native_text"});
+    nt_test_gfx_link_wait(nt_material_get_info(material)->pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
+    return material;
 }
 
 /* padding_scale > 1 tells the shader of a smaller viewport, which widens the padding by that factor and

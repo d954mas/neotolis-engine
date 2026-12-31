@@ -47,8 +47,7 @@ typedef struct {
 /* ---- Creation descriptor ---- */
 
 typedef struct {
-    /* Declared NT_ASSET_SHADER_CODE names, both required (asserted). gfx makes one program per pair of shaders,
-     * so materials with the same pair share it. */
+    /* Declared NT_ASSET_SHADER_CODE names, both required (asserted). Materials with an equal pair and state share one pipeline. */
     nt_resource_t vertex_shader;
     nt_resource_t fragment_shader;
     /* The material's own samplers; a renderer supplies its textures (atlas page, font, skin)
@@ -71,7 +70,7 @@ typedef struct {
     nt_depth_func_t depth_func;
     nt_blend_state_t blend;
     nt_cull_mode_t cull_mode;
-    const char *label; /* optional debug name, also of a program this material makes first; static storage */
+    const char *label; /* optional debug name, also of a pipeline this material makes first; static storage */
 } nt_material_create_desc_t;
 
 /* ---- Init descriptor ---- */
@@ -91,19 +90,14 @@ static inline nt_material_desc_t nt_material_desc_defaults(void) {
 /* ---- Material info (read-only query for render module) ---- */
 
 typedef struct {
-    /* Program of the two shaders, taken at create and in nt_material_step once both have arrived. INVALID before that, and
-     * may name one still linking or already dead: ask nt_gfx_program_ready(program) before drawing with it. */
-    nt_program_t program;
+    /* Pipeline of the two shaders and the material's state, taken at create and in nt_material_step once both have
+     * arrived. 0 before that, and may name one still linking or already dead: ask nt_gfx_pipeline_ready before drawing with it. */
+    nt_pipeline_t pipeline;
     uint32_t attr_map_hashes[NT_MATERIAL_MAX_ATTR_MAP];
     uint8_t attr_map_locations[NT_MATERIAL_MAX_ATTR_MAP];
     float attr_map_defaults[NT_MATERIAL_MAX_ATTR_MAP][4];
     uint8_t attr_map_count;
     bool has_attr_defaults;
-    nt_blend_state_t blend;
-    bool depth_test;
-    bool depth_write;
-    nt_depth_func_t depth_func;
-    nt_cull_mode_t cull_mode;
     const char *label; /* debug name; "" when the desc had none */
 } nt_material_info_t;
 
@@ -118,12 +112,12 @@ void nt_material_shutdown(void);
 nt_material_t nt_material_create(const nt_material_create_desc_t *desc);
 void nt_material_destroy(nt_material_t mat);
 bool nt_material_valid(nt_material_t mat);
-/* Gives the materials the programs of the shaders their names show now. Call every frame right after nt_resource_step
+/* Gives the materials the pipelines of the shaders their names show now. Call every frame right after nt_resource_step
  * and before the first pass; one compare in a frame where nt_resource_step had no work. */
 void nt_material_step(void);
 /* NULL for an invalid handle. Asserts when nt_material_step did not follow the last nt_resource_step that changed names. */
 const nt_material_info_t *nt_material_get_info(nt_material_t mat);
-/* The program is linked and every texture the material declares, or the placeholder in its place, can be bound.
+/* The pipeline is ready and every texture the material declares, or the placeholder in its place, can be bound.
  * Says nothing about what a renderer supplies: the atlas page, the font, the skin. */
 bool nt_material_ready(nt_material_t mat);
 
