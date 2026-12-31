@@ -76,6 +76,8 @@ void nt_material_step(void) {
     NT_ASSERT(s_mat.initialized && "material module not initialized");
     const uint32_t epoch = nt_resource_publication_epoch();
     if (s_mat.resource_epoch == epoch) {
+        /* restore_gpu always moves the epoch; without it the materials would stay not ready for good. */
+        NT_ASSERT(!g_nt_gfx.context_restored && "call nt_resource_restore_gpu before nt_resource_step");
         return;
     }
     s_mat.resource_epoch = epoch;

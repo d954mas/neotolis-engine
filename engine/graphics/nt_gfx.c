@@ -2129,7 +2129,7 @@ void nt_gfx_destroy_shader(nt_shader_t shd) {
 
 static nt_gfx_result_t destroy_vertex_input(nt_vertex_input_t vi) {
     /* The destroy_buffer cascade makes stale handles routine here, so both
-     * INVALID and stale are tolerated no-ops (same contract as pipelines). */
+     * INVALID and stale are tolerated no-ops. */
     if (!nt_pool_valid(&s_gfx.vertex_input_pool, vi.id)) {
         return NT_GFX_RESULT_INVALID_HANDLE;
     }
@@ -2275,7 +2275,6 @@ static nt_gfx_result_t bind_pipeline(nt_pipeline_t pip) {
         s_gfx.texture_set_applied = !samples;
         s_gfx.blocks_checked = false;
     }
-    /* Loss frees pipeline slots, so a live slot always has a backend. */
     s_gfx.bound_pipeline = pip.id;
     nt_gfx_frame_bind_pipeline(slot);
     return NT_GFX_RESULT_ACCEPTED;

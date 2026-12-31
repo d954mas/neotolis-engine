@@ -52,7 +52,7 @@ typedef struct {
     const void *params;
     uint16_t params_size;
     /* Sprite path only: a mesh feeds every stream at its pack location, so the mesh renderer
-     * assert that a mesh material has none. */
+     * asserts that its material has none. */
     nt_material_attr_desc_t attr_map[NT_MATERIAL_MAX_ATTR_MAP];
     uint8_t attr_map_count;
     /* Sprite renderer: an emit without its own custom block bakes these instead of asserting. */
@@ -101,7 +101,8 @@ nt_material_t nt_material_create(const nt_material_create_desc_t *desc);
 void nt_material_destroy(nt_material_t mat);
 bool nt_material_valid(nt_material_t mat);
 /* Gives the materials the pipelines of the shaders their names show now. Call every frame right after nt_resource_step
- * and before the first pass; one compare in a frame where nt_resource_step had no work. */
+ * and before the first pass; one compare in a frame where nt_resource_step had no work.
+ * After a context restore that frame means nt_resource_restore_gpu was forgotten, and asserts. */
 void nt_material_step(void);
 /* An invalid handle asserts. So does a call here, to nt_material_ready or to nt_material_apply when nt_material_step
  * did not follow the last nt_resource_step that changed names. */

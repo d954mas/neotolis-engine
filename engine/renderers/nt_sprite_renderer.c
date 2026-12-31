@@ -73,7 +73,7 @@ void nt_sprite_renderer_shutdown(void) {
 }
 // #endregion
 
-// #region pipeline cache
+// #region vertex input
 /* Build the fixed sprite vertex layout once — 20-byte stride is locked.
  * Uses the NT_LOC_POSITION/UV0/COLOR locations so the sprite vertex
  * shader can declare matching layout(location=N) bindings.

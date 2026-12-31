@@ -352,7 +352,7 @@ void test_destroy_stale_noop(void) {
     TEST_ASSERT_FALSE(nt_material_valid(mat));
 }
 
-/* ---- Test 14: pool full returns invalid ---- */
+/* ---- Test 14: a full pool asserts ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_create_asserts_a_full_pool(void) {
@@ -411,6 +411,9 @@ void test_new_shaders_after_a_loss_bring_the_pipeline_back(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
+    nt_resource_step();
+    NT_TEST_EXPECT_ASSERT(nt_material_step()); /* nt_resource_restore_gpu was not called */
+    nt_resource_restore_gpu();
     step();
     TEST_ASSERT_FALSE(nt_material_ready(mat));
     nt_resource_bind(shaders.vs, make_test_shader(NT_SHADER_VERTEX).id);

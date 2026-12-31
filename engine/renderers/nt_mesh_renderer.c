@@ -53,7 +53,8 @@ typedef struct {
  * the run: the pipeline is not ready, a create met a loss, or the mesh awaits reconstruction.
  * The mesh's vertex input for this call's buffer does not depend on the material. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- Assert and capture macro expansions inflate the score.
-static bool mesh_resolve(nt_mesh_draw_t *d, nt_material_t material, const nt_material_info_t *mi, nt_mesh_t mesh) {
+static bool mesh_resolve(nt_mesh_draw_t *d, nt_material_t material, nt_mesh_t mesh) {
+    const nt_material_info_t *mi = nt_material_get_info(material);
     if (material.id != d->material.id) {
         if (!nt_gfx_pipeline_ready(mi->pipeline)) {
             NT_GFX_NOTE("mesh", NT_NOTE_STR("material", mi->label), NT_NOTE_U32("mesh", mesh.id), NT_NOTE_STR("drop", "pipeline not ready"));
@@ -94,11 +95,10 @@ static void mesh_record(nt_mesh_draw_t *d, nt_material_t material, const nt_gfx_
 void nt_mesh_renderer_draw_one(nt_mesh_t mesh, nt_material_t material, nt_instance_layout_t layout, nt_buffer_t instances, uint32_t offset, uint32_t count,
                                const nt_gfx_texture_binding_t *draw_texture) {
     NT_ASSERT(count > 0);
-    const nt_material_info_t *mat_info = nt_material_get_info(material);
     const nt_gfx_mesh_info_t *mesh_info = nt_gfx_get_mesh_info(mesh);
     NT_ASSERT(mesh_info != NULL && "mesh draw references a destroyed mesh");
     nt_mesh_draw_t draw = {.instance_layout = layout, .instances = instances};
-    if (mesh_resolve(&draw, material, mat_info, mesh)) {
+    if (mesh_resolve(&draw, material, mesh)) {
         mesh_record(&draw, material, mesh_info, draw_texture, offset, count);
     }
 }
@@ -137,10 +137,9 @@ void nt_mesh_renderer_draw_list(uint32_t stream, const nt_render_item_t *items, 
         const nt_entity_t leader = {.id = items[run_start].entity};
         const nt_material_t material = *nt_material_comp_handle(leader);
         const nt_mesh_t mesh = *nt_mesh_comp_handle(leader);
-        const nt_material_info_t *mat_info = nt_material_get_info(material);
         const nt_gfx_mesh_info_t *mesh_info = nt_gfx_get_mesh_info(mesh);
         NT_ASSERT(mesh_info != NULL && "mesh render item references a destroyed mesh");
-        if (!mesh_resolve(&draw, material, mat_info, mesh)) {
+        if (!mesh_resolve(&draw, material, mesh)) {
             continue;
         }
 
