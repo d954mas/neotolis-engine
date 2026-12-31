@@ -191,11 +191,8 @@ and assert when violated, as does a link failure of the helper's shaders. Until
 that link finishes (after init and after a restore) a call validates its pass,
 records nothing and returns false, leaving `dest` unwritten; true means both
 passes were recorded into the frame.
-Initialization and restore create in a straight line and return nothing. A loss met
-on the way latches in gfx, and the next context restore calls
-`nt_postfx_blur_restore_gpu` again; a backend failure on a live context asserts,
-during init or restore (a failed stage, buffer or sampler) or in a begin_frame (a failed link).
-While the context is lost, `nt_postfx_blur_gaussian` returns false at once.
+While the context is lost, `nt_postfx_blur_gaussian` returns false at once. Init and restore
+follow the common rules of [restore entry points](../render/context-loss.md#restore-entry-points).
 
 **Why link-time, not compile-time.** Selection happens at LINK time. This
 replaced the older `NT_MODULE_X` `#define` + provider-fn-ptr + weak-symbol

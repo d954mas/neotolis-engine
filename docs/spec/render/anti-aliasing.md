@@ -48,8 +48,8 @@ Each draw is one attribute-less triangle (`gl_VertexID`), so the helper owns no 
 three shaders in two pipelines over one vertex shader, and one empty vertex input;
 its sampler is a gfx-cached sampler object, not destroyed by the helper. A draw binds its pipeline,
 vertex input and texture, restores none of them and
-binds no uniform block. Init, restore and the lost-context return follow `nt_postfx_blur`
-([Module Layout](../core/module-layout.md)). While the context is lost, and while the shaders link after
+binds no uniform block. Restore follows the common rules
+of [restore entry points](context-loss.md#restore-entry-points). While the context is lost, and while the shaders link after
 init or a restore, its draw records nothing; until the FXAA shaders link, `nt_postfx_present_fxaa`
 draws the copy, so the caller needs no fallback. A link failure asserts.
 
@@ -59,8 +59,8 @@ The game keeps the mode, the MSAA count, the render scale and the size its targe
 the frame's first pass, because destroying a live texture between the first `nt_gfx_begin_pass` and
 `nt_gfx_end_frame` breaks the frame rule. Each frame:
 
-1. **Check the context.** A loss leaves handles 0; render target 0 is the window, so the frame skips
-   its GPU work and its passes until the restore. A loss met during step 2 skips the passes too.
+1. **Check the context.** While it is lost, skip the GPU work and the passes. A target made during a loss is 0,
+   and target 0 is the window, so a loss met during step 2 skips the passes too.
 2. **Apply, before the first pass.** If the MSAA count is no longer offered (a restored context
    may run on another adapter), choose Off. Off at 100 % needs no targets: stop here. Compute the scene
    size as the window size times the scale, rounded (the recipe's 50 % floor keeps it at least one

@@ -232,105 +232,22 @@ separate font objects own separate payloads. Glyph caches, GPU textures, registr
 storage and allocator overhead are additional. A font fill temporarily holds
 the caller's new bytes, the font's old copy and the merged copy.
 
-## GPU context loss recovery
+## Context loss
 
-`nt_gfx_begin_frame`, the first gfx call of each host iteration, restores the
-context and sets `g_nt_gfx.context_restored` until the next begin_frame. Detection
-follows the browser's loss events, so a loss and restore between two iterations
-still takes this path
-([frame observation](../render/architecture.md#frame-observation)). The game
-sees the flag before its resource step and before it builds anything for the
-iteration, so no render decision of the iteration describes the dead context.
+Only what the registry does; the whole recovery is in [Context Loss](../render/context-loss.md).
 
-At the start of the iteration, right after `nt_gfx_begin_frame` and before the
-frame's first pass, `nt_resource_step()` and `nt_font_step()`, when
-`context_restored` is true, the game:
+`nt_resource_restore_gpu` empties at once the names that show an asset of a GPU type (MESH, TEXTURE, SHADER_CODE,
+ATLAS). The next step destroys the dead objects and resets every asset of these types, FAILED ones included. Assignments
+stay, so that step and the following ones create the assets again under the same names, with new handles and within the
+activation budget. Assets that no name points at do not come back.
 
-- calls the restore entry point of every active GPU-owning module, and destroys and
-  recreates its own GPU objects
-- calls `nt_resource_restore_gpu()` once
-
-It then runs its resource step and renders the iteration normally. Assets that
-are not ready yet are handled by the normal readiness gates, as during loading.
-
-The loss has already freed every program, pipeline, vertex input and render target, so a pipeline handle kept by the game
-is stale: overwrite it, there is nothing to destroy. Restore entry points discard queued work without flushing:
-work queued before the loss names pipelines and vertex inputs the loss freed.
-
-No step needs pool headroom over the steady state: every rebuild destroys before
-it recreates.
-
-Restore entry points leave never-initialized or explicitly shut-down modules
-untouched, so a game may call all of them without activating unused renderers.
-
-`nt_shape_renderer`, `nt_postfx_blur` and `nt_postfx_present` keep shaders of embedded sources and make them and their
-pipelines again inside their restore entry points. Until those links finish (at startup and
-after a restore), shape flush drops its queued shapes, `nt_postfx_blur_gaussian`
-validates its pass, records nothing and returns false, leaving `dest` unwritten, and
-the `nt_postfx_present` draws record nothing; while only the FXAA shaders link, its FXAA draw presents
-the copy. A loss during a restore latches in
-gfx, and the next context restore calls the entry points again; owners keep no
-retry state. `nt_mesh_renderer`, `nt_sprite_renderer`, and `nt_text_renderer` draw with the materials' pipelines,
-which `nt_material_step` brings back. The
-mesh, sprite and text renderers have no restore entry point: they
-own no buffer and no pipeline, the sprite and text vertex-input
-caches validate on lookup and recreate what the loss freed, and meshes make
-their vertex inputs again on first use
-([render architecture, Vertex inputs](../render/architecture.md#vertex-inputs)).
-Frame storage needs no game restore: the `nt_gfx_begin_frame` that restores the
-context makes new frame buffers, and that frame's allocations reach them.
-Draw entry points that check handles before gfx (`nt_mesh_renderer_draw`,
-`nt_mesh_renderer_draw_skinned`, `nt_mesh_renderer_draw_list`,
-`nt_postfx_blur_gaussian`, `nt_postfx_present_copy`, `nt_postfx_present_fxaa`) return at
-once while `g_nt_gfx.context_lost`, so a game may keep calling them through a loss,
-including after a restore that met a second loss and left handles 0.
-
-Every restore entry point is an inactive no-op and returns void. GPU creation
-inside it runs in a straight line: a loss latches in gfx and the next context
-restore calls it again, and a failure on a live context asserts.
-
-Materials survive the loss: their handles do not change, so ECS components, the UI context
-and game-side structures need no re-binding. `nt_material_ready` is false until their pipelines link again and
-their textures, or the placeholder, are back.
-
-`nt_resource_restore_gpu` empties at once the names that show an asset of a GPU type. The
-engine fixes the GPU types per asset type: MESH, TEXTURE, SHADER_CODE and ATLAS. The next step
-deactivates their objects (destroying a dead gfx handle skips the backend) and resets every asset of
-these types, FAILED ones included. Assignments stay, so that step and the following ones create the assets
-again under the same names, within the activation budget. Only assets under names come back. ATLAS is a GPU type because it
-owns its page textures: a restore destroys the object and builds a new one, with a new handle. A
-font retains its own compact payload and has no resource object; BLOB and skeletal objects are
-CPU-only. None of them is retired or rebuilt. `nt_font_step` rebuilds glyph
-textures locally; call it after `nt_gfx_begin_frame` and before any render pass.
-No refill or source reread is needed.
-
-A closed pack is reread, and a FAILED one tried again, only if a name waits for one of its assets. The bytes go
-again once those assets are created. A failed attempt is
-repeated as the game set for that URL ([Retries](async-loading.md#retries)). A pack that is loading when the context is lost goes on loading. If a loss catches a name between two
-assets, whichever is created first is shown, and the assigned one replaces it when ready.
-
-Materials with pack shaders come back without game code: the resource step creates the shaders again within its
-activation budget, starting with the restored iteration's own step, and `nt_material_step` after it takes their
-new pipeline. An open pack's assets return on the next steps within the activation
-budget; a closed pack must download first. Rebuild resource-dependent render state when the
-names are ready.
-
-The mesh, sprite and text renderers skip a material whose pipeline is not ready
-(a shader is missing, the link runs, or the context was lost). The skip is normal runtime state, not a
-caller error: `nt_sprite_renderer_set_material` and `nt_text_renderer_set_material` accept such a material, and
-draws with it do nothing until its pipeline is ready.
-
-`nt_resource_restore_gpu()` leaves bound objects alone. The game destroys its own dead object,
-creates a new one from its source data and binds it again, a shader made at run time too. Clear the
-name before destroying a live object it shows: otherwise the name keeps showing a dead handle. Binding
-drops the name's assignment, so do not bind a temporary stand-in under the name of a pack asset: textures have the
-[placeholder](../render/material.md#placeholder-texture), and for other types the game keeps the stand-in in its own
-variable and draws with it until the name is ready.
-
-Render targets and their attachment textures are game-owned: a loss frees the
-targets and leaves the textures as husks, and after restore the game destroys
-the husks, makes new textures and targets, and redraws their contents; see
-[API contracts: Render-target handles](../core/api-contracts.md#render-target-handles).
+- An open pack has its bytes. A closed one is [read again](async-loading.md#rereading-a-closed-pack) if a name waits for
+  one of its assets. A pack that was loading goes on loading.
+- If the loss catches a name between two assets, whichever is created first is shown, and the assigned one replaces it
+  when ready.
+- Bound objects are left alone: they are the game's. Do not bind a temporary stand-in under the name of a pack asset,
+  because binding drops the assignment. Textures have the [placeholder](../render/material.md#placeholder-texture); for
+  other types keep the stand-in in a variable of the game until the name is ready.
 
 ## Asset types
 

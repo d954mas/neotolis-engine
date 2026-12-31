@@ -34,6 +34,7 @@ nt_gfx_begin_frame    ← takes the window framebuffer size for the frame (g_nt_
                         compile; every pending one, blocking, without it);
                         capture builds keep the closed recorded frame for
                         nt_gfx_capture_read
+if context_restored   ← the game's recovery branch (render/context-loss.md)
 nt_input_poll         ← publishes the input frame (no event is applied here)
     → if pointer pressed && audio suspended → audio_try_resume()
 nt_http_update        ← advances every HTTP request, packs opened by URL included
@@ -41,6 +42,7 @@ assign from ready packs ← game code: nt_resource_assign_all / nt_resource_assi
 resource_step         ← reads packs, creates assigned assets, destroys released ones; before the
                         first pass
 nt_material_step      ← right after it: materials take the pipelines of the shaders their names show
+nt_font_step          ← makes lost font textures again; before the first pass
 game-defined resource sync helpers
     → e.g. sprite_comp_sync_resources() after resource publication changes
 audio_update          ← voice state management

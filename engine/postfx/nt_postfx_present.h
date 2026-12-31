@@ -8,7 +8,7 @@
  * vertex input, and never opens a pass or makes a render target. */
 void nt_postfx_present_init(void);
 void nt_postfx_present_shutdown(void);
-/* Rebuilds GPU resources after context restore; a loss during it is retried by the next restore. */
+/* Rebuilds GPU resources after context restore; after a loss during it the game calls it again at the next restore. */
 void nt_postfx_present_restore_gpu(void);
 /* Both record nothing on a lost context or while their shaders link (startup, restore). The copy samples
  * through the source's own sampler, so the game picks how it stretches (LINEAR, or NEAREST for pixel art). */

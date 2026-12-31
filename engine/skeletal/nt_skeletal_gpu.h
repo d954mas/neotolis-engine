@@ -57,8 +57,8 @@ void nt_skeletal_gpu_init(nt_skeletal_gpu_t *gpu, const nt_skeletal_gpu_desc_t *
  * outside active passes (gfx frame rule). */
 void nt_skeletal_gpu_shutdown(nt_skeletal_gpu_t *gpu);
 /* Destroys and recreates gpu->texture after a context loss; staging survives
- * but the next frame rewrites it. A loss during it is retried by the next
- * restore. No-op on an uninitialized struct. */
+ * but the next frame rewrites it. After a loss during it the game calls it again
+ * at the next restore. No-op on an uninitialized struct. */
 void nt_skeletal_gpu_restore_gpu(nt_skeletal_gpu_t *gpu);
 
 /* Resets the frame cursor; every earlier binding and reserved pointer from this
