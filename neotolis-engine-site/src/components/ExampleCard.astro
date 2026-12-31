@@ -1,105 +1,54 @@
 ---
-import PlaceholderCover from './PlaceholderCover.astro';
-
-interface SizeEntry {
-  raw: number;
-  gzip: number;
-}
-
-interface SizeData {
-  engine: SizeEntry;
-  resources: SizeEntry;
-  total: { gzip: number };
-  files: Record<string, SizeEntry>;
-}
+import ExampleMedia from './ExampleMedia.astro';
+import { formatSize, type Example } from '../lib/examples';
 
 interface Props {
-  slug: string;
-  title: string;
-  hasCover: boolean;
-  sizeData?: SizeData | null;
+  example: Example;
 }
 
-const { slug, title, hasCover, sizeData } = Astro.props;
-
-function formatSize(bytes: number): string {
-  if (bytes >= 1048576) {
-    return `${(bytes / 1048576).toFixed(3)} MB`;
-  }
-  if (bytes >= 1024) {
-    return `${(bytes / 1024).toFixed(3)} KB`;
-  }
-  return `${bytes} B`;
-}
-
-const engineFiles = sizeData
-  ? Object.entries(sizeData.files).filter(([f]) => !f.startsWith('assets/'))
-  : [];
-const resourceFiles = sizeData
-  ? Object.entries(sizeData.files).filter(([f]) => f.startsWith('assets/'))
-  : [];
+const { example } = Astro.props;
+const { id, title, description, size } = example;
 ---
-<a href={`/examples/${slug}/`} class="block bg-bg-card rounded-lg overflow-hidden hover:ring-1 hover:ring-accent transition group">
-  {hasCover ? (
-    <img
-      src={`/examples/${slug}/cover.png`}
-      alt={title}
-      class="aspect-video w-full object-cover"
-    />
-  ) : (
-    <PlaceholderCover title={title} />
-  )}
-
-  <div class="p-4">
-    <h3 class="font-bold text-text-primary group-hover:text-accent transition">{title}</h3>
-
-    {sizeData ? (
-      <div class="mt-2">
-        <div class="flex items-baseline gap-2 flex-wrap">
-          <span class="text-sm font-semibold text-accent">{formatSize(sizeData.engine?.gzip ?? sizeData.total.gzip)} engine</span>
-          {sizeData.resources?.raw > 0 && (
-            <span class="text-sm text-text-secondary">+ {formatSize(sizeData.resources.gzip)} resources</span>
-          )}
-        </div>
-        <details class="mt-2">
-          <summary class="text-sm text-text-secondary cursor-pointer hover:text-text-primary">
-            Size breakdown
-          </summary>
-          <div class="mt-1 text-xs text-text-secondary space-y-0.5">
-            {engineFiles.map(([filename, sizes]) => (
-              <div class="flex justify-between">
-                <span>{filename}</span>
-                <span>{formatSize(sizes.gzip)}</span>
-              </div>
-            ))}
-            <div class="flex justify-between font-semibold border-t border-border pt-1 mt-1">
-              <span>Engine</span>
-              <span>{formatSize(sizeData.engine?.gzip ?? sizeData.total.gzip)}</span>
-            </div>
-            {resourceFiles.length > 0 && (
-              <>
-                <div class="pt-1"></div>
-                {resourceFiles.map(([filename, sizes]) => (
-                  <div class="flex justify-between">
-                    <span>{filename}</span>
-                    <span>{formatSize(sizes.gzip)}</span>
-                  </div>
-                ))}
-                <div class="flex justify-between font-semibold border-t border-border pt-1 mt-1">
-                  <span>Resources</span>
-                  <span>{formatSize(sizeData.resources.gzip)}</span>
-                </div>
-              </>
-            )}
-            <div class="flex justify-between font-semibold border-t border-border pt-1 mt-1">
-              <span>Total</span>
-              <span>{formatSize(sizeData.total.gzip)}</span>
-            </div>
+<li>
+  <a class="card" href={`/examples/${id}/`}>
+    <ExampleMedia example={example}>
+      <h3>{title}</h3>
+    </ExampleMedia>
+    {size && (
+      <div class="size">
+        <div class="total">
+          <div class="bar" aria-hidden="true">
+            <i style={`flex-grow:${size.engine.gzip}`}></i>
+            {size.resources.gzip > 0 && <i style={`flex-grow:${size.resources.gzip}`}></i>}
           </div>
-        </details>
+          Total <b>{formatSize(size.total.gzip)}</b>
+        </div>
+        <span class="engine">Engine <b>{formatSize(size.engine.gzip)}</b></span>
+        {size.resources.gzip > 0 && <span class="assets">Assets <b>{formatSize(size.resources.gzip)}</b></span>}
       </div>
-    ) : (
-      <p class="mt-2 text-sm text-text-secondary">Size data unavailable</p>
     )}
-  </div>
-</a>
+    <p>{description}</p>
+  </a>
+</li>
+
+<style>
+  li { display: grid; }
+  .card {
+    display: flex; flex-direction: column; overflow: hidden; color: #cfe0f5; text-decoration: none;
+    background: var(--night-2); border: 4px solid #2f7199; border-radius: 20px; box-shadow: 0 7px 0 #04202f;
+    transition: transform .2s var(--spring), box-shadow .2s var(--spring), border-color .2s;
+  }
+  .card:is(:hover, :focus-visible) { transform: translateY(-5px); border-color: var(--yellow); box-shadow: 0 12px 0 #04202f; }
+  h3 {
+    position: absolute; inset: auto 0 0; padding: 44px 16px 10px; font-size: 1.6rem;
+    background: linear-gradient(transparent, #0a1020e6 60%); text-shadow: 0 2px 0 #0a1020;
+  }
+  p { padding: 10px 16px 18px; font-size: .95rem; }
+  .size { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 14px 16px 0; color: #fff; font-size: 1rem; }
+  .total { flex: 0 0 100%; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .bar { flex: 1; margin-right: 6px; display: flex; gap: 3px; height: 12px; }
+  .bar i { flex: 1 1 0; min-width: 6px; border-radius: 4px; background: var(--yellow); }
+  .bar i + i { background: var(--indigo); }
+  .size span::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 7px; border-radius: 3px; background: var(--yellow); }
+  .size .assets::before { background: var(--indigo); }
+</style>

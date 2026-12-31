@@ -1,13 +1,180 @@
 ---
+import { Image } from 'astro:assets';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import Hero from '../components/Hero.astro';
-import Overview from '../components/Overview.astro';
-import Features from '../components/Features.astro';
-import ExamplesGrid from '../components/ExamplesGrid.astro';
+import ExampleCard from '../components/ExampleCard.astro';
+import GithubButton from '../components/GithubButton.astro';
+import trolley from '../assets/games/not-a-trolley-problem.jpg';
+import { getExamples } from '../lib/examples';
+
+const article = 'https://neotolis.dev/news/why-i-wrote-my-own-engine-in-c/';
+
+// The first game is shown large, with its text; the others are small cards below it.
+const games = [
+  {
+    title: 'Not a Trolley Problem!',
+    cover: trolley,
+    text: 'A trolley-problem incremental where morals gave way to growing numbers. Instead of choosing whom to save, you throw people onto the tracks yourself, earn coins, grow an upgrade tree and hunt for rare residents.',
+    links: [
+      { label: 'Steam', url: 'https://store.steampowered.com/app/4654990/Not_a_Trolley_Problem/' },
+      { label: 'itch.io', url: 'https://d954mas.itch.io/not-a-trolley-problem' },
+    ],
+  },
+];
+
+const examples = await getExamples();
+
+const principles = [
+  { title: 'Code-first', text: 'Game controls the main loop. The engine gives building blocks, not a pipeline.' },
+  { title: 'Explicit over implicit', text: 'You see everything. No hidden behavior, no magic behind the scenes.' },
+  { title: 'Keep it simple', text: 'Less code is better. Simplify further when possible.' },
+  { title: 'Tiny size', text: 'Every byte counts. Binary size tracked on every PR.' },
+  { title: 'Set of modules', text: 'Use only what you need.' },
+  { title: 'Prebuilt assets', text: 'Source formats packed into binaries at build time. Runtime loads packs on demand, no parsers.' },
+];
 ---
-<BaseLayout title="Home">
-  <Hero />
-  <Overview />
-  <Features />
-  <ExamplesGrid />
+<BaseLayout>
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <h1>Neotolis Engine is a minimalist C17 game engine for Web/WASM (WebGL&nbsp;2).</h1>
+        <p>
+          I'm not building an engine just for the sake of building an engine. I'm a game developer,
+          and I'm making a tool that I plan to use to release my games.
+          <a href={article}>Why I Wrote My Own Engine in C</a>
+        </p>
+        <p>
+          The code is open under the MIT license and anyone can use it, but the engine is developed
+          primarily for my own projects.
+        </p>
+        <p class="actions">
+          <GithubButton />
+        </p>
+      </div>
+      <div class="window">
+        <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+        <pre tabindex="0"><i>// shortened frame from Not a Trolley Problem</i>
+static void <b>frame</b>(void) &#123;
+    <i>/* Input */</i>
+    nt_window_poll();
+    nt_gfx_begin_frame(...);
+    nt_input_poll();
+    game_input_capture(&amp;s_input);
+
+    <i>/* Update */</i>
+    nt_http_update();
+    nt_resource_step();
+    game_runtime_host_update(...);
+
+    <i>/* Render */</i>
+    game_render_pipeline_draw(...);
+    nt_gfx_end_frame();
+
+    <i>/* Present */</i>
+    nt_window_swap_buffers();
+&#125;</pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="principles">
+    <div class="wrap">
+      <h2>Principles</h2>
+      <ol class="principles">
+        {principles.map((p) => (
+          <li>
+            <h3>{p.title}</h3>
+            <p>{p.text}</p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </section>
+
+  <section class="band games" id="games">
+    <div class="wrap">
+      <h2>Games</h2>
+      <ul>
+        {games.map((game) => (
+          <li>
+            <a class="cover" href={game.links[0].url} tabindex="-1" aria-hidden="true"><Image src={game.cover} alt="" width={460} densities={[1, 2]} /></a>
+            <div>
+              <h3>{game.title}</h3>
+              {game.text && <p>{game.text}</p>}
+              <p class="links">{game.links.map((l) => <a href={l.url}>{l.label} &nearr;</a>)}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+
+  <section class="band examples" id="examples">
+    <div class="wrap">
+      <h2>Examples</h2>
+      <ul>
+        {examples.map((example) => <ExampleCard example={example} />)}
+      </ul>
+    </div>
+  </section>
 </BaseLayout>
+
+<style>
+  .hero {
+    padding: 40px 0 44px; overflow: hidden; color: #fff;
+    background:
+      radial-gradient(#ffffff17 1.5px, transparent 2px) 0 0 / 22px 22px,
+      linear-gradient(120deg, var(--indigo-deep), #4657e0 60%, #6f4be0);
+  }
+  .hero .wrap { display: grid; grid-template-columns: 1fr 1.15fr; gap: 50px; align-items: center; }
+  .hero .wrap > * { min-width: 0; }
+  h1 { font-size: clamp(1.6rem, 2.5vw, 2.1rem); line-height: 1.2; text-shadow: 0 3px 0 #161d6b; }
+  .hero p { margin-top: 18px; font-size: 1.15rem; }
+  .hero p a { color: inherit; }
+  .hero .actions { margin-top: 24px; }
+
+  .window { background: var(--night); border: 5px solid #fff; border-radius: 20px; box-shadow: 0 10px 0 #161d6b; overflow: hidden; }
+  .dots { display: flex; gap: 7px; padding: 13px 16px 0; }
+  .dots i { width: 13px; height: 13px; border-radius: 50%; background: var(--pink); }
+  .dots i:nth-child(2) { background: var(--yellow); }
+  .dots i:nth-child(3) { background: var(--mint); }
+  pre { font: .88rem/1.5 var(--mono); color: #dfe7ff; padding: 12px 20px 26px; overflow-x: auto; }
+  pre i { color: var(--mint); font-style: normal; }
+  pre b { color: var(--yellow); }
+
+  .band { padding: 52px 0 60px; border-top: 3px solid #0004; }
+  h2 { font-size: clamp(1.5rem, 2.2vw, 1.85rem); margin-bottom: 20px; }
+
+  ol, .examples ul { list-style: none; display: grid; }
+  #principles { padding: 36px 0 42px; }
+  .principles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 24px 36px; }
+  .principles h3 { font-size: 1.35rem; margin-bottom: 4px; }
+
+  .games { background: linear-gradient(#58d9ff, #35c3f4); }
+  .games h2 { color: #05283c; }
+  .games ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 24px 22px; list-style: none; }
+  .games li { overflow: hidden; background: var(--night-2); color: #cfe0f5; border: 4px solid #fff; border-radius: 20px; box-shadow: 0 7px 0 #1580aa; }
+  .cover { display: block; overflow: hidden; }
+  .cover img { width: 100%; height: auto; transition: transform .3s var(--spring); }
+  .cover:hover img { transform: scale(1.04); }
+  .games li > div { padding: 12px 16px 16px; }
+  .games h3 { font-size: 1.25rem; }
+  .links { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font-weight: 700; }
+  .links a { color: var(--yellow); }
+  .links a:hover { color: #fff; }
+  .games li:first-child { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 460px) 1fr; align-items: center; }
+  .games li:first-child > div { padding: 18px 28px; }
+  .games li:first-child h3 { font-size: 1.6rem; margin-bottom: 8px; }
+  .games li:first-child .links { margin-top: 14px; font-size: 1.1rem; }
+
+  .examples { background: #0d3c57; }
+  .examples ul { grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 30px 26px; }
+
+  @media (max-width: 960px) {
+    .hero { padding-top: 36px; }
+    .hero .wrap { grid-template-columns: 1fr; gap: 36px; }
+  }
+  @media (max-width: 820px) {
+    .games li:first-child { grid-template-columns: 1fr; }
+    .games li:first-child > div { padding: 14px 16px 18px; }
+  }
+</style>

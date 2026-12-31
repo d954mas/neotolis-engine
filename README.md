@@ -2,7 +2,7 @@
 
 Minimalist C17 game engine for Web/WASM (WebGL 2).
 
-**[Website](https://neotolis-engine.dev)**
+**[Website](https://engine.neotolis.dev)**
 
 ## Philosophy
 

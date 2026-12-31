@@ -1,28 +1,74 @@
 ---
 import '../styles/global.css';
-import Header from '../components/Header.astro';
-import Footer from '../components/Footer.astro';
+import { Image } from 'astro:assets';
+import dima from '../assets/dima.webp';
+import og from '../assets/og.jpg';
 
 interface Props {
-  title: string;
+  title?: string;
   description?: string;
+  /** Example pages fill the window and have no footer. */
+  app?: boolean;
 }
 
-const { title, description = 'Minimalist game engine for Web/WASM' } = Astro.props;
+const site = 'Neotolis Engine';
+const { title, description = 'Minimalist C17 game engine for Web/WASM (WebGL 2).', app = false } = Astro.props;
+const fullTitle = title ? `${title} | ${site}` : site;
+const canonical = new URL(Astro.url.pathname, Astro.site);
 ---
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content={description} />
-  <title>{title} | Neotolis Engine</title>
-</head>
-<body class="bg-bg-primary text-text-primary min-h-screen flex flex-col">
-  <Header />
-  <main class="flex-1">
-    <slot />
-  </main>
-  <Footer />
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#0a1020" />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={new URL(og.src, Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body class:list={{ app }}>
+    <header>
+      <slot name="bar">
+      <div class="wrap bar">
+        <a class="logo" href="/"><i aria-hidden="true">N</i>{site}</a>
+        <nav aria-label="Main">
+          <a class="page" href="https://neotolis.dev"><Image src={dima} alt="" width={64} />neotolis.dev &nearr;</a>
+        </nav>
+      </div>
+      </slot>
+    </header>
+    <main><slot /></main>
+    {!app && (
+      <footer>
+        <div class="wrap">&copy; {new Date().getFullYear()} Neotolis &middot; <a href="https://neotolis.dev">neotolis.dev</a></div>
+      </footer>
+    )}
+  </body>
 </html>
+
+<style>
+  body { min-height: 100dvh; display: flex; flex-direction: column; }
+  main { flex: 1; min-height: 0; }
+  .bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; }
+  header { position: relative; z-index: 10; background: var(--night); border-bottom: 3px solid var(--night-2); padding: 12px 0; }
+  .logo { display: flex; align-items: center; gap: 10px; font-family: var(--disp); font-size: 1.3rem; color: #fff; text-decoration: none; }
+  .logo i { width: 32px; height: 32px; display: grid; place-items: center; font-style: normal; border-radius: 10px; color: #0c1445; background: var(--indigo); box-shadow: 0 3px 0 var(--indigo-deep); }
+  nav { display: flex; align-items: center; gap: 20px; }
+  .page { display: flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 700; text-decoration: none; padding: 4px 0; }
+  .page img { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--sky); }
+  .page:hover { color: var(--indigo); }
+  @media (max-width: 480px) { .bar { column-gap: 10px; } .logo { font-size: 1.15rem; gap: 8px; } .page { font-size: .95rem; gap: 6px; } }
+  footer {
+    padding: 22px 0; border-top: 6px solid; color: var(--muted);
+    border-image: linear-gradient(90deg, var(--sky) 25%, var(--indigo) 0 50%, var(--amber) 0 75%, var(--mint) 0) 1;
+  }
+  .app { height: 100dvh; }
+  .app main { display: flex; flex-direction: column; }
+</style>
