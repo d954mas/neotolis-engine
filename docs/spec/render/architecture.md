@@ -22,8 +22,8 @@ Renderer backend and render primitives belong to engine. Render pipeline belongs
 - shader-stage compilation and program linking
 - material/shader binding helpers
 
-gfx keeps one program per pair of shaders and owns it; a material names
-the two shaders. See [Shader System](shader.md#runtime-objects-shadercode-program).
+gfx makes pipelines from two shaders and a render state and links each pair once; a material names
+the two shaders and holds the pipeline. See [Shader System](shader.md#runtime-objects-shadercode-program).
 
 ### Game decides
 
@@ -46,7 +46,7 @@ messages and asserts on GL errors using the configured `NT_ASSERT_MODE`.
 
 `nt_gfx_make_texture` asserts on a zero size, dimensions above the GPU limit and
 unsupported compressed formats: the game checks `gpu_caps` before it creates, so
-its invalid handle means only a lost context (a program also rejects a stage a
+its invalid handle means only a lost context (a pipeline also rejects a shader a
 loss discarded, see [shader](shader.md#runtime-objects-shadercode-program)). Pack
 bytes are the exception: the texture activator rejects such headers before the
 constructor (see [texture activation](../core/api-contracts.md#texture-activation)).
@@ -328,7 +328,7 @@ instanced binds and draws keep the one instance range assert.
 
 **Lifetime and the destroy cascade.** `nt_gfx_destroy_buffer` destroys every
 live vertex input referencing that buffer as its vertex or index buffer
-(precedent: destroying a program destroys its pipelines), and detaches it from
+(precedent: destroying a shader destroys its pipelines), and detaches it from
 every VAO whose instances it held: those slots are disabled and pointed at no
 buffer (WebGL rejects a draw through an enabled attribute whose buffer was
 deleted, and GL detaches a deleted buffer only from the bound VAO). Both run
@@ -347,7 +347,7 @@ rejects the bind with VAO 0. Vertex inputs die with a lost context
 and are not auto-restored: loss itself frees their pool slots, so a handle
 held across a loss goes stale and `nt_gfx_vertex_input_valid` reports false.
 A reconstructed mesh's vertex input is made on first use after restore; renderer
-caches validate on lookup and self-heal. This is the rule for baked objects — programs, pipelines, vertex
+caches validate on lookup and self-heal. This is the rule for baked objects — pipelines with their programs, vertex
 inputs and render targets, all assembled from other handles and remade by their
 users (renderer caches self-heal on lookup; the restore recipe remakes render
 targets), so a context loss frees their pool slots outright. Primary resources (buffers, textures,
@@ -359,11 +359,11 @@ destroy logs an error and changes nothing. Applying a texture set containing a
 husk, binding a husk buffer, or writing into any husk asserts. Destroying handle 0 is a silent no-op
 for every primary type, so an owner whose create met a loss destroys without a check.
 
-**Program / pipeline split.** A program is the linked (vertex, fragment) pair
+**Program / pipeline split.** The program, internal to gfx, is the linked (vertex, fragment) pair
 and owns everything that follows from linking: sampler units and uniform block
 bindings. It holds no values: every value arrives in a uniform block bound to the
-pass, so a block outlives pipeline binds. A pipeline is fixed-function render
-state built on a program handle — it owns no vertex-input state, and
+pass, so a block outlives pipeline binds. A pipeline is the pair with a fixed-function render
+state; pipelines that differ only in state share the program. A pipeline owns no vertex-input state, and
 pipeline and vertex-input binding are orthogonal: either may change without
 re-binding the other.
 The front-end drops equal binds and the GL backend drops repeated physical state
@@ -383,7 +383,7 @@ state: each material apply binds its own bytes
 with their pipelines, and a context loss frees every program and pipeline slot.
 
 **Depth comparison.** `nt_pipeline_desc_t.depth_func` selects any of the eight
-comparisons: `NT_DEPTH_LESS` (zero/default), `LEQUAL`, `ALWAYS`, `GEQUAL`,
+comparisons: `NT_DEPTH_LEQUAL` (zero/default), `LESS`, `ALWAYS`, `GEQUAL`,
 `GREATER`, `EQUAL`, `NOTEQUAL` or `NEVER`. The shared native GL/WebGL 2 backend
 uses the corresponding GL comparison unchanged. Reversed depth is game-owned: use `GEQUAL` with a projection that
 maps nearer surfaces to larger depth values and a pass `clear_depth` of 0.
@@ -393,14 +393,14 @@ range, or depth-sampling comparison state.
 **Cache identity.** gfx deduplicates pipelines: `nt_gfx_make_pipeline`
 returns the live pipeline whose descriptor has the same exact identity, or
 creates one. A
-latched context loss returns invalid before the lookup. A hit needs no other
-check: destroying a program and a context loss clear its pipelines' keys, so a
-live entry has a live program, and its state passed validation at creation.
-The live-program and blend asserts run only on a miss. A hit records one `CACHE`
-operation with no resource definition. gfx owns every
-pipeline: it dies with its program (when a shader of the program is destroyed), a context loss
+latched context loss returns invalid before the lookup, and both shader handles
+are asserted live. The lookup finds the program of the pair, linking it when
+there is none, then the pipeline of that program and state. A hit's blend passed
+validation at creation, so the blend assert runs only on a miss. A hit records one `CACHE`
+operation with no resource definition and no program operation. gfx owns every
+pipeline: it dies with either of its shaders, a context loss
 or `nt_gfx_shutdown`, and there is no pipeline destroy. Budget
-`nt_gfx_desc_t.max_pipelines` for every distinct state made on live programs;
+`nt_gfx_desc_t.max_pipelines` for every distinct state made from live shaders;
 state that animates goes through uniforms, not new pipelines.
 
 The identity is a private key: every enum and bool field packed bit-exact into
@@ -413,11 +413,10 @@ canonicalisations apply, both in the packer: a disabled blend packs as opaque
 (factors, ops and constant ignored) and a disabled polygon offset packs its
 factor/units as zero; nothing else is normalised, so depth lanes are exact even
 when depth test is off. The depth-function lane is three bits wide (bits 36–38)
-and keeps the earlier values `LESS=0`, `LEQUAL=1`, `ALWAYS=2`; the later lanes
+and the later lanes
 start at bit 39, and bit 63 is the only spare.
 Lane inputs are range-asserted: material-owned lanes at
-`nt_material_create` and again in the packer, renderer-owned lanes (`depth_func`,
-polygon offset) in the packer alone — unconditionally, a disabled blend included:
+`nt_material_create` and again in the packer, the polygon offset in the packer alone — unconditionally, a disabled blend included:
 canonicalisation is about identity, validity has no exceptions. So an
 out-of-range value can never truncate onto a valid neighbour and turn into a
 hit on another desc's pipeline. gfx owns the lane widths, and pins the desc size and field offsets
@@ -427,7 +426,8 @@ The key is stored per pipeline slot and zeroed when the slot is freed; a free
 slot never matches because every key carries a nonzero program handle. The
 population is distinct material states, tens of values in a real game, so a
 linear scan of the slots stays cheaper than a hash map at that scale.
-A pipeline never extends its program's lifetime. Programs use the same rule: the key is the
+The label is not part of the identity: the first equal desc's stays.
+A pipeline never extends the lifetime of its shaders. Programs use the same rule: the key is the
 exact pair of shader handles, compared over the slots.
 
 A linear fold is not an identity: nested folds hand the handle and some state
@@ -445,7 +445,7 @@ merges the contiguous draws.
 The mesh renderer keeps no bind tracking: every run binds its pipeline and
 vertex input, and the front-end drops the equal ones. Inside `draw_list`, it
 skips `nt_material_apply` between runs that keep the material, since the
-pipeline follows from the material (a program change is a material change).
+pipeline is the material's.
 Core draw calls (`nt_mesh_renderer_draw` and `nt_mesh_renderer_draw_skinned`)
 apply their material every time, and the front-end drops unchanged params/texture
 binds.
@@ -464,12 +464,11 @@ texture or sampler changed in the pass. The text renderer records its font's
 complete set with every draw; gfx drops it when unchanged, so consecutive draws
 of one font and material merge.
 
-The material-driven mesh, sprite, and text renderers build the
-`nt_pipeline_desc_t` from the material's render state and ask gfx for it on
-each material transition; they keep no pipeline cache. Layouts live on vertex-input objects, so materials
-never split pipelines by layout. The sprite renderer resolves the pipeline once per material change
+The material-driven mesh, sprite, and text renderers draw with the pipeline the
+material holds: no desc is built and nothing is looked up at a material transition. Layouts live on vertex-input objects, so materials
+never split pipelines by layout. The sprite renderer resolves its vertex input once per material change
 inside a `draw_list` call, not once per run: runs also split per atlas page,
-and nothing can replace a material's program inside the call.
+and nothing can replace a material's pipeline inside the call.
 
 **Mesh vertex inputs.** gfx owns a mesh's vertex inputs:
 `nt_gfx_mesh_vertex_input(mesh, buffer)` returns the one for instances in
@@ -737,16 +736,16 @@ vertex input and material state: draw a batch per call, not one object.
 `nt_mesh_instance_world_rows` writes the instance rows of both instance types
 from a column-major world matrix.
 
- A run whose program is not ready, or whose
-pipeline or vertex input could not be created (load, context loss), records
-nothing and allocates nothing. The core and the adapter resolve the
-pipeline and the mesh's vertex input at the call — creating them on first
+ A run whose pipeline is not ready, or whose
+vertex input could not be created (load, context loss), records
+nothing and allocates nothing. The core and the adapter take the material's
+pipeline and resolve the mesh's vertex input at the call — creating it on first
 use — and read the material's params and texture publications there. Consequences:
 
 - Batching happens in `draw_list`, so the game's item order decides what merges.
 - Entity bindings are read at the call, so one entity can enter several lists
   with different materials (multipass) by rebinding between the calls.
-- The material is read at the call; its program and textures and the mesh stay
+- The material is read at the call; its pipeline and textures and the mesh stay
   live until `nt_gfx_end_frame` (the frame rule).
 
 ### Frame order
@@ -1119,7 +1118,7 @@ cannot use the wait up. Native has no context loss and asserts in the failed cal
 
 The frontend asks the browser itself only at init (after the capability probe), in
 begin_frame while lost and in the restore; a backend read asks after its own error check. An owner therefore
-creates in a straight line: once a shader create met the loss, the program,
+creates in a straight line: once a shader create met the loss, the
 pipeline and vertex input built on it end `CONTEXT_LOST` instead of asserting on
 their 0 dependencies, and the draws take the lost path too. Operations issued
 before the latch are issued and do nothing on a lost context. The tables stay until the
@@ -1355,7 +1354,7 @@ and frame storage uploads included, so a capture reads as call-order records, th
 the execution (stream-start contents, uploads, commands in order), then the work after
 `end_frame`.
 A shader's DESTROY operation holds the DESTROY operations of its programs, and each of those the ones of its
-pipelines. A program's DEFINITION does not imply readiness: one recorded while it links carries
+pipelines. A CREATE of a pipeline that links its pair holds the CREATE of the program. A program's DEFINITION does not imply readiness: one recorded while it links carries
 no reflection. `DEFINITION` is reserved for resource and inherited state. Issued backend calls do not
 prove GL success or GPU completion. The view's `counters` are zero (sequence 0)
 while a frame records and become the finalized frame's at the begin_frame that closes it.
@@ -1393,7 +1392,7 @@ the request-only fields 0.
 |---|---|
 | CREATE, SHADER | `gl_name` (GL shader, definition), `stage` (`nt_shader_type_t`, request), `label` |
 | CREATE, PROGRAM | `slot`, `vertex_shader`, `fragment_shader` (shader handles, request), `vertex_glsl`, `fragment_glsl` (payload references to the stage sources, definition in a replay frame), `label` |
-| CREATE, PIPELINE | `slot`, `program` (program handle), `label` |
+| CREATE, PIPELINE | `slot`, `program` (program handle, definition), `label` |
 | CREATE, VERTEX_INPUT | `slot`, `vertex_buffer`, `index_buffer` (buffer handles), `index_type` (`NT_INDEX_*`, definition), `label` |
 | CREATE, BUFFER | `size` (bytes), `slot`, `type`, `usage`, `index_type`, `data` (initial data present, request), `label` |
 | CREATE, TEXTURE | `slot`, `width`, `height`, `format`, `levels`, `layers` (an array's layer count; a 2D texture has none), `sampler` (default sampler handle, definition; none for multisampled storage), `samples` (above 1 for multisampled storage), `gen_mipmaps` (request), `label` |
@@ -1612,12 +1611,12 @@ the `""` of offset 0. A record names a string by its offset
 (`nt_gfx_capture_string_t`); offset 0 means none. `nt_gfx_capture_view_t.strings`
 and `string_bytes` hold them next to the records. Strings have no length limit of their own.
 
-Every desc `label` and `nt_gfx_make_program`'s label is a debug name in static
+Every desc `label` is a debug name in static
 storage: capture builds keep the pointer per live object and copy the text into each
 recorded frame. A create's resource `DEFINITION` and every later begin_frame snapshot
 carry it in its `label` field; the OP record of the create does not. A pipeline, shared
-by equal descs, is named by its program; samplers, shared by key, and instance layouts
-have no name. `capture_string_capacity` covers the snapshot's labels, device identity
+by equal descs, keeps the label of the first, and a program the one of its first pipeline; samplers, shared by
+key, and instance layouts have no name. `capture_string_capacity` covers the snapshot's labels, device identity
 strings (at most 512 bytes, whatever the device) and game block names plus the frame's
 note text: a sprite note takes 21 bytes plus its material label.
 
@@ -1641,31 +1640,29 @@ a pop without a push asserts, and so does a marker still open at
 
 Engine renderers note their work. A `drop` string field reports work the
 renderer dropped and why; it is unrelated to backend `SKIP` records. A mesh run
-notes once its program is ready and a sprite `draw_list` run notes before its
-material resolves, so their pipeline and vertex-input creates fall under the
-note; a run dropped after that note adds a second note with `drop`. A mesh run
-whose program is not ready writes only the `drop` note. A shape flush with
+notes once its pipeline is ready and a sprite `draw_list` run notes before its
+material resolves, so their vertex-input creates fall under the
+note; pipelines are made with the materials, outside any renderer's note; a run dropped after that note adds a second note with `drop`. A mesh run
+whose pipeline is not ready writes only the `drop` note. A shape flush with
 nothing queued returns early, so it neither draws nor notes. `program not ready`
-means the selection has no pipeline, a lost context included.
+means the selection has no ready pipeline, a processed context loss included.
 
 | Label | Fields | Written |
 |---|---|---|
 | `mesh` | `material`, `mesh`; `drop`: `program not ready`, `context lost`, `mesh not ready` | before each run of `draw_list`, `draw_list_skinned` and each direct mesh draw; a deformation-only split notes the same pair again |
 | `sprite` | `material`, `page` (a texture HANDLE); `drop`: `program not ready` | before each immediate emit of a live region and each `draw_list` run; a merged emit keeps its note before a `CACHE` draw |
 | `text` | `material`, `font`; `drop`: `program not ready`, `font not loaded`, `font texture not ready` | once per non-empty `draw_n` call |
-| `shape` | none; `drop`: `program not ready` | before each shape draw of a flush, or once for a non-empty flush whose programs are not ready |
+| `shape` | none; `drop`: `program not ready` | before each shape draw of a flush, or once for a non-empty flush whose pipelines are not ready |
 
-With a ready program and a live context, mesh buffers awaiting reconstruction
+With a ready pipeline and a live context, mesh buffers awaiting reconstruction
 produce `drop: mesh not ready`.
 
 On a loss taken at `nt_gfx_begin_frame`, mesh draws return before noting, and
 sprite, text and shape note `drop: program not ready`: the wipe leaves no ready
-program. When the same `begin_frame` restores the context, mesh runs note
-`drop: program not ready` too. A loss latched during the frame leaves programs
-ready and pipelines allocated until the next `begin_frame`, but
-`nt_gfx_make_pipeline` returns no handle, cache hits included. Shape, and sprite
-or text selections resolved before the latch, note as usual and their gfx
-records end `CONTEXT_LOST`; a sprite or text material resolved after it notes
+pipeline. When the same `begin_frame` restores the context, mesh runs note
+`drop: program not ready` too. A loss latched during the frame leaves pipelines
+ready until the next `begin_frame`: shape, sprite and text note as usual and their gfx
+records end `CONTEXT_LOST`, but a sprite or text material whose vertex input is still to be made notes
 `drop: program not ready`. A mesh create that meets the loss notes
 `drop: context lost`, and later mesh calls of that frame return before noting.
 

@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /* Separate stage assets allow one vertex shader to pair with multiple fragment shaders.
- * A program is linked at run time, by a material that names two of them or by nt_gfx_make_program. */
+ * A pair is linked at run time, by a material that names two of them or by nt_gfx_make_pipeline. */
 
 /* Magic: ASCII "SHDC" as uint32_t little-endian = 0x43444853 */
 #define NT_SHADER_CODE_MAGIC 0x43444853

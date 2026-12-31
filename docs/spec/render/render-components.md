@@ -56,7 +56,7 @@ API in `engine/material_comp/nt_material_comp.h`. There is no
 module behind the handle is described in [Material System](material.md).
 
 The handle survives a GPU context restore: the material keeps its handle and takes a new
-program, so a component never needs re-binding.
+pipeline, so a component never needs re-binding.
 
 ## Sprite component
 

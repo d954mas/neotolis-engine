@@ -16,18 +16,20 @@ The descriptor must be non-NULL with positive `max_materials`. Invalid arguments
 double initialization and allocation failure assert; there is no recoverable
 initialization result.
 
-## Shaders and program
+## Shaders and pipeline
 
 `nt_material_create_desc_t.vertex_shader` and `fragment_shader` are declared
 `NT_ASSET_SHADER_CODE` names, both required (asserted at create). The names may be empty: the
-material is created before its shaders load. gfx keeps one program per pair of shaders
-([shader](shader.md#runtime-objects-shadercode-program)), so materials with one pair share it.
+material is created before its shaders load. A material holds the pipeline of its two shaders and its
+[render state](#render-state-and-material). gfx keeps one pipeline per pair and state, so materials equal in both
+share it, and materials that differ only in state share the link
+([shader](shader.md#runtime-objects-shadercode-program)).
 
-`nt_material_step()` gives every material the program of the shaders its names show now, and none when a
+`nt_material_step()` gives every material the pipeline of the shaders its names show now, and none when a
 name is empty. The game calls it every frame right after `nt_resource_step()`, before the first pass.
 It works only when `nt_resource_publication_epoch` moved, so a frame without changes costs one compare.
-`nt_material_get_info` asserts that the step was not forgotten. `nt_material_create` takes the program
-by the same rules.
+`nt_material_get_info` asserts that the step was not forgotten. `nt_material_create` takes the pipeline
+by the same rules. Renderers draw with `nt_material_get_info(mat)->pipeline` and build no desc of their own.
 
 A shader made at run time gets a name too: `nt_resource_declare`, then `nt_resource_bind` of the shader.
 Clear the name (`nt_resource_clear`) before destroying the shader, and after a context restore make
@@ -40,28 +42,31 @@ a gap, name the new pair in a second material and switch once `nt_material_ready
 
 To replace both shaders, assign both names in one frame. One may be created a few steps before the
 other (activation budget, another pack still loading), and the material never links a new shader with
-an old one: it keeps its program until both have arrived. A replaced pack shader is destroyed one step
-after the new one shows and takes that program along, so the gap starts then. If the new pack is `FAILED`, the
-material waits for `nt_resource_retry` or another assignment; after a context loss it has no old program to
+an old one: it keeps its pipeline until both have arrived. A replaced pack shader is destroyed one step
+after the new one shows and takes that pipeline along, so the gap starts then. If the new pack is `FAILED`, the
+material waits for `nt_resource_retry` or another assignment; after a context loss it has no old pipeline to
 draw with meanwhile.
 
 Unloading the new pack halfway empties the name that already shows its shader: the material draws nothing
 until that name is assigned again. If the new shaders come from two packs, unloading only one of them can
 mix the pair: its name keeps the old shader, now `READY`, next to the new one. Assign both names first.
 
-Old and new programs exist together until the old shaders die: `max_programs` must hold both. Old
-shaders the game keeps alive, under another name or as its own objects, keep their programs.
+**Budget.** A material takes its pipeline as soon as both shaders are there, drawn or not, so
+`nt_gfx_desc_t.max_pipelines` holds every distinct pair and state of the loaded materials, plus the pipelines
+the game and the engine modules make themselves (the shape renderer takes 8). Old and new pipelines exist together until
+the old shaders die: leave room for both. Old shaders the game keeps alive, under another name or as its own
+objects, keep their pipelines.
 
-`nt_material_ready(mat)`: the program is linked, and every texture the material declares, or the
+`nt_material_ready(mat)`: the pipeline is ready, and every texture the material declares, or the
 [placeholder](#placeholder-texture) in its place, can be bound. It is stricter than drawing: a renderer draws as soon as
-the program is ready, and a texture that has not arrived asserts there only if the program samples it. It says nothing about
+the pipeline is ready, and a texture that has not arrived asserts there only if the program samples it. It says nothing about
 what a renderer supplies (the atlas page, the font, the skin).
-`nt_gfx_program_ready(nt_material_get_info(mat)->program)` asks about the program alone.
+`nt_gfx_pipeline_ready(nt_material_get_info(mat)->pipeline)` asks about the pipeline alone.
 
 ## Params
 
 A material's numeric params are the bytes of the program's `Material` uniform
-block ([layout rules](../core/api-contracts.md#program-handles)). The game mirrors
+block ([layout rules](../core/api-contracts.md#pipeline-handles)). The game mirrors
 the block with a C struct and passes it as
 `nt_material_create_desc_t.params` / `params_size`: NULL with size 0, or a
 multiple of 16 up to `NT_MATERIAL_MAX_PARAM_BYTES` (256), asserted at create.
@@ -69,7 +74,8 @@ There are no param names: the block layout is the contract between the shader
 and the struct.
 
 `nt_material_create_desc_t.label` is an optional debug name in static storage;
-renderers name the material in capture notes by it, `""` when it has none.
+renderers name the material in capture notes by it, `""` when it has none, and it names the
+pipeline if the material is the first to ask for it.
 
 A material keeps its params as CPU bytes and owns no GPU state.
 `nt_material_set_params(mat, data, size)` replaces them (`size` must equal the
@@ -147,6 +153,7 @@ typedef struct MaterialAssetHeader {
     nt_blend_state_t blend;
     bool depth_test;
     bool depth_write;
+    nt_depth_func_t depth_func;
     CullMode cull_mode;
 
     uint16_t params_size; /* bytes of the `Material` block, a multiple of 16 */
@@ -228,7 +235,10 @@ game has made again.
 
 ## Render state and material
 
-Material stores render state (blend state, depth test/write, cull mode) because it is a property of the surface, not the pass. Pipeline (GPU state object) is derived from material render state at render time; the mesh vertex layout is baked into a separately bound vertex-input object (see render/architecture.md).
+Material stores render state (blend state, depth test/write/comparison, cull mode) because it is a property of the surface, not the pass. The pipeline is made from the two shaders and this state when both shaders are there, not at draw time; the mesh vertex layout is baked into a separately bound vertex-input object (see render/architecture.md).
+
+`depth_func` applies while `depth_test` is on. The zero value is `NT_DEPTH_LEQUAL`: a surface drawn later at the
+same depth wins, so layers in one plane (UI, text, decals, a second pass over the same mesh) show in draw order.
 
 `nt_blend_state_t` is the public, backend-neutral fixed-function blend state. It
 contains separate source and destination factors and operations for RGB and
@@ -236,11 +246,11 @@ alpha, plus the constant blend color. Constant color components must be finite
 and in `[0, 1]`. A zero-filled state disables blending. The complete WebGL 2
 core factor and operation sets are public. `nt_material_create` asserts the
 render-state ranges up front (blend factors and ops, enabled or not,
-`cull_mode`, every `attr_map` location below `NT_GFX_MAX_VERTEX_ATTRS`): the
+`cull_mode`, `depth_func`, every `attr_map` location below `NT_GFX_MAX_VERTEX_ATTRS`): the
 pipeline identity packs the render state, and the sprite renderer's
 vertex-input cache key packs the `attr_map` locations, into fixed bit lanes, so
-the trap belongs at the API boundary, not on the first draw. Invalid WebGL combinations assert
-during pipeline creation.
+the trap belongs at the API boundary, not on the first draw. Blend combinations WebGL rejects
+assert when the pipeline is made: at create or in the `nt_material_step` that finds both shaders.
 
 The fragment shader output is the source (`src`); the color already stored in
 the pass target is the destination (`dst`). For each channel, the enabled blend
@@ -277,7 +287,7 @@ it by coverage, the fragment shader outputs
 
 Blend state is immutable after `nt_material_create`. A game that switches blend
 state creates separate materials sharing the same shader and texture resource
-handles, and so one program, then selects the required material. Params remain mutable through
+handles, and so one link, then selects the required material. Params remain mutable through
 `nt_material_set_params`.
 
 Sort order is **not** a material property. Sorting is game-controlled: game code gets entities by tag, sorts them (by material for opaques, by depth for transparents, or any custom order), and submits draw items to the renderer in that order. The renderer draws in submission order and batches consecutive compatible items. See [Sorting Policy](items-sorting-batching.md).

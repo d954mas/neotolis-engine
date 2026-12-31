@@ -171,7 +171,7 @@ four archive boundaries (`nt_skeletal`, `nt_skeletal_assets`,
 `nt_postfx_blur` is a gaussian blur helper, not a post-processing graph. It
 borrows a ready source texture and valid temp and destination targets for each
 call; their dimensions must match. The helper owns its shader stages
-(gfx frees their program and pipeline with them) and fullscreen primitive, but it does
+(gfx frees their pipeline with them) and fullscreen primitive, but it does
 not allocate, destroy, or retain caller handles.
 The source uses any `sampler2D` color format — the uncompressed set (`R8`,
 `RG8`, `RGB8`, `RGBA8`, `RGBA16F`, `RGBA32F`), the block-compressed set
@@ -187,7 +187,7 @@ bindings. Each pass binds its direction, radius and kernel as one `Draw` uniform
 block, so a host budgets 512 bytes of `frame_capacity[NT_GFX_FRAME_UNIFORM]` per
 blur pass.
 Blur arguments, readiness of the source and validity of the targets are preconditions
-and assert when violated, as does a link failure in the helper's program. Until
+and assert when violated, as does a link failure of the helper's shaders. Until
 that link finishes (after init and after a restore) a call validates its pass,
 records nothing and returns false, leaving `dest` unwritten; true means both
 passes were recorded into the frame.
@@ -223,7 +223,7 @@ pools, parse shaders, or record draw state. Creation and activation return
 invalid handles, validity/readiness queries return false, and draw/state calls
 do nothing. Capabilities, capacities and statistics remain zero. Data views are
 empty; texture-size and timer outputs are zeroed. Readback returns false without
-writing pixels, and a readback buffer map returns NULL. Applying a texture set is a no-op; no program is ever ready, so
+writing pixels, and a readback buffer map returns NULL. Applying a texture set is a no-op; no pipeline is ever ready, so
 no draw is ever issued.
 
 A headless executable owns the decision to omit graphics initialization and
