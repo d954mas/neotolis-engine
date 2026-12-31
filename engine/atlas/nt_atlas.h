@@ -59,7 +59,7 @@ void nt_atlas_init(uint16_t max_atlases);
 /* After nt_resource_shutdown (it destroys the objects and their pages); asserts that none is left. */
 void nt_atlas_shutdown(void);
 
-/* Every accessor below asserts a live handle: an index or view kept past a replacement or a context
+/* The four accessors below assert a live handle: an index or view kept past a replacement or a context
  * restore names a destroyed object. */
 const nt_texture_region_t *nt_atlas_region(nt_atlas_sprite_t sprite);
 void nt_atlas_region_view(nt_atlas_sprite_t sprite, nt_atlas_region_view_t *out);
@@ -70,7 +70,8 @@ nt_texture_t nt_atlas_page_texture(nt_atlas_t atlas, uint8_t page);
 static inline nt_atlas_region_ref_t nt_atlas_ref(nt_resource_t atlas, uint64_t name_hash) { return (nt_atlas_region_ref_t){.name_hash = name_hash, .atlas = atlas}; }
 
 /* The named region in the atlas's published object, found each call (one hash probe). atlas.id == 0
- * when the ref is unset, no object is published, or the name is absent (warned once): draw nothing. */
+ * when the ref is unset, no object is published, or the name is absent (warned once): draw nothing.
+ * Asserts a resource of another type. */
 nt_atlas_sprite_t nt_atlas_ref_resolve(nt_atlas_region_ref_t ref);
 
 #endif /* NT_ATLAS_H */

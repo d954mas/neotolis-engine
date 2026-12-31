@@ -21,7 +21,7 @@ typedef enum {
  * Layout (12 bytes):
  *   magic(4) + version(2) + stage(1) + _pad(1) + code_size(4)
  *
- * After header: code_size bytes of null-terminated GLSL ES 3.00 source text.
+ * After header: code_size bytes of null-terminated GLSL source without #version: the runtime adds it per platform.
  * WebGL2 compiles shaders at runtime (glCompileShader), no offline compilation.
  */
 #pragma pack(push, 1)
@@ -34,6 +34,6 @@ typedef struct {
 } NtShaderCodeHeader;
 #pragma pack(pop)
 
-_Static_assert(sizeof(NtShaderCodeHeader) == 12, "ShaderCodeHeader must be 12 bytes");
+_Static_assert(sizeof(NtShaderCodeHeader) == 12, "NtShaderCodeHeader must be 12 bytes");
 
 #endif /* NT_SHADER_FORMAT_H */

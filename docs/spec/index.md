@@ -54,13 +54,13 @@ The chapters below define engine behavior.
 | [render/items-sorting-batching.md](render/items-sorting-batching.md) | Render tags, 16-byte render items, sorting policy, batching/instancing |
 | [render/shader.md](render/shader.md) | ShaderAsset interface and the four levels of shader data |
 | [render/material.md](render/material.md) | Material model, vec4 params, render state ownership, draw-time texture resolve |
+| [render/font.md](render/font.md) | `nt_font`: fills, glyph cache, curve bands, emboldened glyphs, antialiasing padding |
 | [render/context-loss.md](render/context-loss.md) | What the game and each module do when the browser takes the GPU context away |
 | [render/anti-aliasing.md](render/anti-aliasing.md) | Off / FXAA / MSAA choice, `nt_postfx_present` (copy, FXAA) contract, scene-target and render-scale frame recipe |
-| [assets/resource.md](assets/resource.md) | Packs, names, replacement, owned asset data, asset types |
-| [assets/resource-refactor.md](assets/resource-refactor.md) | What is left of epic #501: cleanup and parked work |
+| [assets/resource.md](assets/resource.md) | Packs, names, replacement, activators, owned asset data, asset types |
 | [assets/async-loading.md](assets/async-loading.md) | Pack/asset state machines, async loading flow, retries |
 | [assets/ntpack.md](assets/ntpack.md) | NTPACK flat binary pack format and parsing |
-| [assets/runtime-formats.md](assets/runtime-formats.md) | Runtime-format rule, validation, mesh format strategy |
+| [assets/runtime-formats.md](assets/runtime-formats.md) | Texture, mesh, font and atlas payloads: meaning and invariants; the atlas object |
 | [builder/builder.md](builder/builder.md) | Builder architecture, API, codegen, caches, atlas builder |
 | [io/input.md](io/input.md) | Polling input model, pointer state, keys and typed characters |
 | [io/audio.md](io/audio.md) | Platform-agnostic audio module, clips, voices, JS bridge |
@@ -94,8 +94,8 @@ lifetime, and naming vocabulary.
 | `engine/material` | [render/material.md](render/material.md), [render/shader.md](render/shader.md) |
 | `engine/resource` | [assets/resource.md](assets/resource.md), [assets/async-loading.md](assets/async-loading.md), [assets/ntpack.md](assets/ntpack.md) |
 | `engine/blob` | [assets/resource.md](assets/resource.md) (owned byte objects) |
-| `engine/atlas` | [assets/resource.md](assets/resource.md) (format), [builder/builder.md](builder/builder.md) (atlas builder) |
-| `engine/font` | [assets/resource.md](assets/resource.md) (NT_ASSET_FONT), [ui/rich-text.md](ui/rich-text.md) (decoration) |
+| `engine/atlas` | [assets/runtime-formats.md](assets/runtime-formats.md#atlas-atls), [builder/builder.md](builder/builder.md) (atlas builder) |
+| `engine/font` | [render/font.md](render/font.md), [assets/runtime-formats.md](assets/runtime-formats.md#font-payload-font) (payload), [ui/rich-text.md](ui/rich-text.md) (decoration) |
 | `engine/hash` | [assets/resource.md](assets/resource.md) (identity hashing) |
 | `engine/ui` | [ui/nt-ui.md](ui/nt-ui.md) (`nt_ui`), [ui/radial-widgets.md](ui/radial-widgets.md), [ui/rich-text.md](ui/rich-text.md) (optional `nt_ui_rich` / `nt_ui_rich_fx`) |
 | `engine/input` | [io/input.md](io/input.md); automation: [debug/logging-errors-debugging.md](debug/logging-errors-debugging.md) |
@@ -118,7 +118,7 @@ lifetime, and naming vocabulary.
 | `engine/meshwire` | [assets/runtime-formats.md](assets/runtime-formats.md) (mesh wire decode), [core/module-layout.md](core/module-layout.md) (swappable pair) |
 | `engine/basisu`, `engine/fpng` | [builder/builder.md](builder/builder.md) (texture encode), [core/module-layout.md](core/module-layout.md) (swappable codec-only transcoder), [assets/runtime-formats.md](assets/runtime-formats.md) (TTEX activation), [debug/logging-errors-debugging.md](debug/logging-errors-debugging.md) (frame capture) |
 | `engine/math`, `engine/color`, `engine/utf8`, `engine/base64` | small utility modules — no dedicated chapter |
-| `shared/include` | binary formats shared by builder + runtime (`nt_*_format.h`) → [assets/ntpack.md](assets/ntpack.md), [assets/runtime-formats.md](assets/runtime-formats.md), [assets/resource.md](assets/resource.md); Basis codec and encode descriptor → [builder/builder.md](builder/builder.md) |
+| `shared/include` | binary formats shared by builder + runtime (`nt_*_format.h`), the only home of their fields; meaning → [assets/ntpack.md](assets/ntpack.md), [assets/runtime-formats.md](assets/runtime-formats.md), [skeletal/skeletal-animation.md](skeletal/skeletal-animation.md); Basis codec and encode descriptor → [builder/builder.md](builder/builder.md) |
 | `tools/builder` | [builder/builder.md](builder/builder.md) |
 
 Dir names that do not predict their prefix: `engine/graphics` → `nt_gfx_*`,

@@ -1626,7 +1626,7 @@ input after a loss in the frame.
 
 | Label | Fields | Written |
 |---|---|---|
-| `mesh` | `material`, `mesh`; `drop`: `pipeline not ready`, `context lost`, `mesh not ready` | before each run of `draw_list`, `draw_list_skinned` and each direct mesh draw; a deformation-only split notes the same pair again |
+| `mesh` | `material`, `mesh`; `drop`: `pipeline not ready`, `context lost`, `mesh not ready` | before each run of `draw_list` and each direct mesh draw, skinned ones included; a deformation-only split notes the same pair again |
 | `sprite` | `material`, `page` (a texture HANDLE); `drop`: `pipeline not ready` | before each immediate emit of a live region and each `draw_list` run; a merged emit keeps its note before a `CACHE` draw |
 | `text` | `material`, `font`; `drop`: `pipeline not ready`, `font not loaded`, `font texture not ready` | once per non-empty `draw_n` call |
 | `shape` | none; `drop`: `pipeline not ready` | before each shape draw of a flush, or once for a non-empty flush whose pipelines are not ready |

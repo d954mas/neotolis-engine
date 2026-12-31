@@ -8,7 +8,7 @@ How gfx notices a loss: [Render Architecture, Frame observation](architecture.md
 stale and which stay as *husks* (the handle is valid, the GPU object behind it is gone, the owner still destroys it):
 [Vertex inputs](architecture.md#vertex-inputs).
 
-Related: [Frame Lifecycle](../runtime/frame-lifecycle.md), [Resource System, Context loss](../assets/resource.md#context-loss), [Material Model](material.md)
+Related: [Frame Lifecycle](../runtime/frame-lifecycle.md), [Resource System, Context loss](../assets/resource.md#context-loss), [Material Model](material.md), [Fonts](font.md)
 
 ## What the game sees
 

@@ -1,28 +1,19 @@
 # Runtime Formats
 
 The runtime reads only prebuilt runtime formats; the builder converts source
-formats (glTF, PNG, WAV/OGG) offline. Runtime validation is a safety net
-(magic/version/type/sizes) — builder validation is primary. Includes the mesh
-format strategy: compact, near GPU-ready attribute packing.
+formats (glTF, images, fonts, shader sources) offline. Covers the meaning and the invariants of the
+texture, mesh, font and atlas payloads, and the atlas object. The fields of each payload are in its header,
+`shared/include/nt_*_format.h`, and only there.
 
-Related: [Pack Format](ntpack.md), [Builder Architecture](../builder/builder.md), [Shader System](../render/shader.md)
+Related: [Pack Format](ntpack.md), [Resource System, Activators](resource.md#activators), [Builder Architecture](../builder/builder.md), [Shader System](../render/shader.md)
 
 ## General rule
 
-Runtime reads only runtime formats. Builder converts from source formats to runtime formats.
+The builder validates sources and values; the runtime has no source parser and only asserts that a payload is one
+it can address ([Activators](resource.md#activators)). A required source attribute such as
+POSITION is a builder guarantee: the runtime sees stream locations, not attribute names, and cannot check it.
 
-Examples:
-
-- source `.glb` → runtime mesh binary
-- source `.png` → runtime texture binary
-- source material description → runtime material binary
-- source `.wav`/`.ogg` → runtime audio binary (OGG Vorbis)
-
-## Runtime format validation
-
-Packs are trusted builder output. Runtime asserts magic, version, type, sizes/offsets, so a stale or broken pack crashes early instead of reading out of bounds. Required source attributes (POSITION) are a builder guarantee — the runtime sees stream locations, not attribute names, and cannot identify them. Builder validation is primary; runtime asserts are the safety net.
-
-The skeletal activators (NSKL/NSKN/NANM) pin the boundary of that safety net as a locked rule: an activator asserts only the structure a view needs to address memory, of which the one float used for structural validation is the grid shape (`sample_count`, a finite `duration ≥ 0`), and never validates a numeric value inside a sound structure; the rule, its list and its rationale live in [skeletal animation](../skeletal/skeletal-animation.md), "Builder, codec, wire formats".
+There is no material or audio payload today.
 
 ## Texture activation (TTEX)
 
@@ -39,11 +30,11 @@ staging buffer. It then creates the texture
 through the public `nt_gfx_make_texture`, so the backend receives one descriptor
 carrying every level in a concrete `nt_texture_format_t`
 ([API contracts](../core/api-contracts.md)). The backend never sees a Basis blob
-and never picks a format; the transcoder is a codec with no GPU knowledge. That
-staging buffer is the same one mesh activation re-interleaves SoA vertices
-through — one grow-on-demand allocation, freed once it goes idle.
+and never picks a format; the transcoder is a codec with no GPU knowledge. Mesh
+activation decodes its vertices and then its indices through the same staging buffer: one
+grow-on-demand allocation, freed after 60 frames without an activation.
 
-Pack bytes are trusted; which header and blob faults assert and which limits
+Which header and blob faults assert and which limits
 return 0 is in [API contracts, Texture activation](../core/api-contracts.md#texture-activation).
 
 The target selector walks a fixed per-codec order and takes the first
@@ -60,8 +51,8 @@ candidate that the GPU (`nt_gfx_gpu_caps()`) reports and the build admits
   target is an exact repack; BC7 is a mode-for-mode repack with requantized
   endpoints; an ETC2 target is a real-time re-encode rather than a repack.
 
-ETC2 chooses `ETC2_RGBA8` or `ETC2_RGB8` by the blob's alpha flag. A BASIS
-level 0 is a multiple of 4 on both sides, so size never excludes BC7 (WebGL
+ETC2 chooses `ETC2_RGBA8` or `ETC2_RGB8` by the blob's alpha flag. The builder accepts only
+BASIS sources whose sides are multiples of 4, so size never excludes BC7 (WebGL
 BPTC); WebGL accepts the smaller levels of a halved chain as they come.
 RGBA8 is always the last candidate, so selection never fails. The caps are
 what the context reports, not whether the decode is native: desktop GL 4.3+ reports ETC2 even
@@ -91,8 +82,8 @@ generate runtime mips: `nt_gfx_make_texture` asserts on it with `gen_mipmaps`, a
 rejects `mips = RUNTIME` for an uncompressed `SRGB8` texture.
 
 `RGB9E5` (`GL_RGB9_E5`, 4 bytes per pixel) is the pack format for linear HDR
-color: unsigned RGB with 9-bit mantissas and a shared 5-bit exponent, no alpha,
-values up to 65408. It is uncompressed only for now. The runtime cannot generate its
+color: unsigned RGB with 9-bit mantissas and a shared 5-bit exponent, no alpha.
+The format ends at 65408; the builder accepts values up to 65216. It is uncompressed only for now. The runtime cannot generate its
 mips (see [API contracts](../core/api-contracts.md)), so a mipmapped `RGB9E5`
 asset carries the chain the builder baked, laid out as above.
 
@@ -105,7 +96,8 @@ asserts only `mips = NONE` with a mipmap `filter_min`, for every codec
 
 Runtime mesh format should be: compact, near GPU-ready, not authoring-friendly.
 
-Attributes: POSITION (required), NORMAL (optional), UV0 (optional), COLOR0 (optional), TANGENT (optional, from glTF or MikkTSpace in the builder).
+Attributes: POSITION is required; the others are the game's choice from the
+[attribute locations](../render/shader.md#attribute-locations).
 
 Preferred data types: position float16 or float32, normals snorm8 packed, uv unorm16, colors uint8 normalized.
 
@@ -131,31 +123,33 @@ next to the GPU-form fields (`index_type` keeps its width-only meaning;
 - `index_wire`: `RAW` (plain u16/u32 array) or `MESHOPT` — a meshopt index
   codec stream (format version 1; a C port in `engine/meshwire`, byte-parity
   pinned against the test-only reference in `deps/meshoptimizer`). Decoded size is
-  `index_count * element size`; validation requires triangles
-  (`index_count % 3 == 0`), a non-zero wire no larger than the decoded size,
-  and a decoded size that fits `uint32_t`.
+  `index_count * element size`. Activation asserts triangles, a wire between the codec's minimum and
+  the decoded size, a decoded size that fits `uint32_t`, and, while decoding, that
+  every index names a vertex. The indices of a RAW wire are checked by the builder only.
+
+The builder always writes SOA vertices and keeps the MESHOPT stream only when it is smaller than RAW
+([Builder, Mesh wire encode](../builder/builder.md#builder-validation)). Whatever the wire, the draw count (indices, else
+vertices) is a multiple of 3.
 
 **Stream locations.** `NtStreamDesc` is 4 bytes: `type`, `count`, `normalized`,
 `location`. `location` is the vertex attribute location the stream feeds and the
 stream's only identity. The builder writes the location each stream layout entry
 states; builder layouts use `0..NT_LOC_VERTEX_END-1` (values in
 [shader, Attribute locations](../render/shader.md#attribute-locations)).
-Activation checks structure only: every location below
+Activation asserts only that every location is below
 `NT_GFX_MAX_VERTEX_ATTRS` and unique within the mesh. How gfx binds the streams
 is in [render architecture, Vertex inputs](../render/architecture.md#vertex-inputs)
 (Mesh vertex inputs).
 
 **Canonicalization.** The meshopt codec preserves triangles up to rotation of
-each triple (same winding, same rasterization). The builder therefore encodes,
-decodes back, and stores the DECODED order as the pack's ground truth — the
-runtime decode is byte-exact against the pack. The only observable of a
-rotation is the `flat`-qualified provoking vertex; content relying on
-provoking-vertex identity should use runtime-generated (RAW) meshes.
+each triple (same winding, same rasterization). When the builder keeps the encoded stream, it
+decodes it back and takes the decoded order as the pack's truth, so the runtime decode is byte-exact
+against it. The only observable of a rotation is the `flat`-qualified provoking vertex. Content that relies on it
+makes its mesh at run time: `nt_gfx_make_mesh` has no wire form and keeps the index order.
 
 Decoding lives in the swappable `engine/meshwire` module
-([Module Layout](../core/module-layout.md)); executables without
-builder-packed meshes link its loud-fail stub. RAW/RAW stays first-class for
-runtime-generated meshes.
+([Module Layout](../core/module-layout.md)). Its stub traps on any SOA mesh, so only an executable without
+builder-packed meshes links it.
 
 A stream is `(type, count 1-4, normalized)` — the `vertexAttribPointer` space
 over float32/float16/byte/short types (no int32 or 2_10_10_2 packed types),
@@ -163,7 +157,80 @@ including 3-component byte/short streams (snorm8×3 normals, unorm8×3 colors). 
 accessor to the leading components when the layout declares it
 (`source_components`, see [Builder](../builder/builder.md)). Constraint carried
 by the format: WebGL2 requires every attribute's offset and the vertex stride
-to be multiples of that attribute's type size — the builder validates this at
-pack build. Note for a future WebGPU backend: WebGPU has no 3-component 8/16-bit
+to be multiples of that attribute's type size — the builder rejects a layout that
+breaks this and activation asserts it. Note for a future WebGPU backend: WebGPU has no 3-component 8/16-bit
 vertex formats, so a game targeting it chooses 2- or 4-component packings;
 layouts are a per-game choice, not an engine constraint.
+
+## Font payload (FONT)
+
+Layout and decoding rules: `shared/include/nt_font_format.h`. What the font does with a payload:
+[Fonts](../render/font.md).
+
+- The payload holds outlines as points on and off the curve, not curves or bitmaps. The builder makes it from fonts with
+  TrueType (quadratic) outlines. CFF outlines (most `.otf` files) are not supported: their cubic segments are dropped
+  without an error.
+- **Curve cap.** `NT_FONT_MAX_CURVES_PER_GLYPH` is 511, what one row of the
+  [glyph cache](../render/font.md#bands) holds in the worst case. The builder asserts on a larger glyph and logs its codepoint.
+- Metrics are font units; `target_units_per_em` rescales all of them together with the outlines and the kerning.
+- **Decoration metrics** come raw from the source tables: `post` (`underlinePosition` @8, `underlineThickness` @10) and
+  `OS/2` (`yStrikeoutSize` @26, `yStrikeoutPosition` @28). A missing or truncated table gets a warning and its own fallback. Without
+  `post`: an underline at half the descent, `units_per_em / 20` thick. Without `OS/2`: a strikeout as thick as the
+  underline, at 0.3 of the ascent. Values of a present table are not checked.
+
+## Atlas (ATLS)
+
+Layout: `shared/include/nt_atlas_format.h`. How an atlas is packed: [Atlas builder](../builder/builder.md#atlas-builder).
+
+One atlas is several entries of one pack: an `NT_ASSET_ATLAS` entry with regions and geometry, and an
+`NT_ASSET_ATLAS_PAGE` entry per page in the [texture payload](#texture-activation-ttex) format. The atlas names its pages
+by entry ID, the hash of the normalized `<atlas>/tex<N>` with the name given to `nt_atlas_begin`; renaming the atlas
+entry does not change them. Pages are [input entries](resource.md#activators) and get no generated asset constant.
+
+### Region data
+
+- One region per source sprite; sprites with equal pixels keep their own regions and may share geometry and a page
+  rectangle. Region names are unique: the builder rejects a repeat.
+- Everything but `v` is y-up. The builder flips image coordinates when it writes: `origin_y = 1 - origin_y_png`,
+  `trim_offset_y = source_h - trim_y_png - trim_h`. Page pixels are uploaded top row first, so `v` is y-down.
+- The origin is relative to the source size, not the trimmed one, so it stays put across animation frames.
+- Positions are source-space corners in game units, with trim and pixels per unit baked in and the origin not.
+  The renderer applies origin, flip and the game's transform. The scale of an atlas never changes.
+- Indices are local to the region and make triangles that run counter-clockwise in y-up space, so sprite materials
+  may cull back faces.
+- UVs already contain the packed orientation; `transform` only records it.
+- **Slice9.** Non-zero borders make the renderer draw nine cells. Such a region is a rectangle, untrimmed and unrotated,
+  and opposite borders sum to less than the source size. A border override on another region needs the same. The draw asserts all of it except
+  the shape: a polygon region is drawn as its bounding rectangle. Borders become game units through `inverse_pixels_per_unit * slice9_scale`; on each axis, borders larger together
+  than the target shrink in proportion.
+
+The builder asserts that the scale, its reciprocal, the baked positions and the source size in game units are finite.
+
+### Atlas object
+
+The atlas activator builds one immutable `nt_atlas_t` from a fixed pool. Its capacity, `nt_atlas_init(max_atlases)`, counts every
+atlas under a name plus the ones being replaced: SD and HD together during a switch. An exhausted pool asserts. Activation:
+
+1. Asserts the layout: the page cap, sections packed without gaps that fill the blob, region spans inside them, a declared
+   page and geometry for every region.
+2. Finds the bytes of every page in its own pack through `nt_resource_sibling_bytes`; a missing page asserts.
+3. Creates each page with `nt_gfx_activate_texture`. If one is [refused](../core/api-contracts.md#texture-activation), the pages already made are
+   destroyed and the atlas becomes FAILED; the name keeps what it shows.
+4. Copies regions and geometry into one allocation and builds the name table behind them.
+
+An atlas is therefore complete before a name shows it. A replacement or a context restore makes a new object with a new handle and its own
+region indices: geometry and pages switch together, and an index or a view is valid for one object only. Accessors assert a
+live handle. `nt_atlas_page_texture` returns a page as an ordinary texture to draw or inspect; the atlas owns it and
+the game never destroys it.
+
+### Region references
+
+`nt_atlas_region_ref_t {name_hash, atlas}` names a region by atlas resource and region name. It is a plain 16-byte
+value: copy it, keep it in const styles, set it before the atlas loads. It caches nothing, so it never goes stale; state that
+outlives a frame holds references, not region indices.
+
+`nt_atlas_ref_resolve(ref)` finds the name in the object the atlas name shows now (one hash probe) and returns
+`nt_atlas_sprite_t {atlas, region}`. The atlas is 0 when the reference is unset, nothing is shown yet or the name is absent: draw nothing
+then. An absent name is logged as a warning once per message and may resolve against a later object. A resource of
+another type asserts. A module that needs many regions each frame ([sprite component](../render/render-components.md#sprite-component)) keeps its
+own resolved copy and refreshes it when the object changes.

@@ -21,7 +21,7 @@ typedef enum {
     NT_HTTP_STATE_PENDING,
     NT_HTTP_STATE_DOWNLOADING,
     NT_HTTP_STATE_DONE,   /* full response received, any HTTP status — check nt_http_status */
-    NT_HTTP_STATE_FAILED, /* transport error, timeout, idle stall or cancel — no usable body */
+    NT_HTTP_STATE_FAILED, /* transport error, timeout, idle stall or a body that does not fit — no usable body */
 } nt_http_state_t;
 
 typedef struct {
@@ -30,7 +30,7 @@ typedef struct {
     const void *body;   /* copied at call time, caller keeps ownership; NULL -> no body */
     uint32_t body_size;
     const char *content_type;   /* NULL -> "application/octet-stream" when body != NULL;
-                                 * ignored when body == NULL — pass it as a headers pair */
+                                 * ignored when body == NULL or when headers name a Content-Type */
     const char *const *headers; /* alternating name,value strings ({"Authorization","Bearer x",...});
                                  * sent as raw bytes — encode non-ASCII values yourself
                                  * (percent/base64) per usual HTTP practice. Validation differs
@@ -51,16 +51,16 @@ void nt_http_update(void);
  * all NT_HTTP_MAX_REQUESTS slots are busy (logged) — free finished requests to reuse slots. */
 nt_http_request_t nt_http_request(const char *url);                                   /* GET shorthand */
 nt_http_request_t nt_http_request_ex(const char *url, const nt_http_options_t *opts); /* opts NULL -> GET */
-nt_http_state_t nt_http_state(nt_http_request_t req);
+nt_http_state_t nt_http_state(nt_http_request_t req);                                 /* NONE for a freed or stale handle */
 /* HTTP status code (200/404/...); 0 until the request completes (DONE or FAILED).
  * A FAILED request may still carry one (e.g. timeout mid-body). */
 uint16_t nt_http_status(nt_http_request_t req);
 /* Transport-level best effort while DOWNLOADING (compressed responses may make
- * received/total disagree with the decoded size, total may be 0 = unknown);
+ * received/total disagree with the decoded size, total is 0 until the length is known);
  * once DONE both equal the decoded body size. */
 void nt_http_progress(nt_http_request_t req, uint32_t *received, uint32_t *total);
 /* Response headers as "name: value\n" lines, names lowercased; NULL until the request
- * completes (and on a completion OOM). Pointer valid until nt_http_free or
+ * completes, when it FAILED before any header arrived, and on a completion OOM; "" for DONE without headers. Pointer valid until nt_http_free or
  * nt_http_shutdown. Block shape differs per backend (duplicates, order, Set-Cookie)
  * — see the spec's divergence table. */
 const char *nt_http_response_headers(nt_http_request_t req);
@@ -69,7 +69,7 @@ const char *nt_http_response_headers(nt_http_request_t req);
  * Returns NULL with size 0 when the request is not DONE, has no completed
  * buffer, was already taken, or the body is empty. */
 uint8_t *nt_http_take_data(nt_http_request_t req, uint32_t *out_size);
-/* Releases the request slot and frees only data that was not taken. */
+/* Cancels the request if it is in flight, releases its slot and frees data that was not taken. */
 void nt_http_free(nt_http_request_t req);
 
 #endif /* NT_HTTP_H */

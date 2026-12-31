@@ -94,7 +94,7 @@ game-side changes.
 ## Font measurements
 
 Each context keeps the last `nt_font_content_epoch` it saw. Before layout,
-`nt_ui_begin` resets Clay's measurement cache if any font was filled since,
+`nt_ui_begin` resets Clay's measurement cache if a fill changed any font since,
 including when this context was inactive during the fill. `nt_ui_set_font`
 forces the next reset when a different handle is bound under the same font ID.
 GPU glyph eviction and texture recovery do not change the epoch. A destroyed
@@ -979,20 +979,16 @@ same fatal error; `NT_UI_CHECKS` adds an earlier named assert over the first
 
 ## Atlas region identity
 
-`nt_atlas_region_ref_t { uint64_t name_hash; nt_resource_t atlas; }` is the canonical
-"sprite-in-atlas" handle (atlas.id==0 is the unset handle; consumers assign their own
-meaning). It is a plain 16-byte value: the widget APIs that take atlas art —
-`nt_ui_image`, `nt_ui_panel_begin`, `nt_ui_rich_image`, and the widget style structs —
-take it by value or inside const styles, and resolve it by name with `nt_atlas_ref_resolve`
-when they emit, so a replacement or restored atlas is followed. An unresolved ref (atlas
-not published, name absent) draws no art: the element keeps its box, its input and any text
+Widgets take atlas art as a [region reference](../assets/runtime-formats.md#region-references), by value
+(`nt_ui_image`, `nt_ui_panel_begin`, `nt_ui_rich_image`) or inside const styles, and resolve it
+when they emit, so a replacement or restored atlas is followed. An unresolved ref draws no art: the element keeps its box, its input and any text
 mark its style gives, and gets no fill (see [colors and backgrounds](#colors-and-backgrounds)). Exceptions that take no box: a rich-text inline image, whose size
 comes from the region, a dropdown chevron, a tooltip caret and a scrollbar thumb. A scrollbar
 without a resolved thumb takes no input.
 
 `nt_ui_set_atlas_white_region(ctx, atlas, white_name_hash)` names the context's 1×1, PPU 1
 white region the same way; each walk resolves it again. The walk draws nothing until the atlas is ready; every
-object under that atlas name must hold the region, and the first draw against an object without it asserts. Rich text's `default_atlas` is a resource too, and `<img=name/>` resolves by name
+object under that atlas name must hold the region, and a walk against an object without it asserts. Rich text's `default_atlas` is a resource too, and `<img=name/>` resolves by name
 against it. A payload carries the resolved object and region of its own frame; a payload
 naming a destroyed object asserts: do not step resources between declaration and walk.
 
@@ -1072,8 +1068,8 @@ layout bug and asserts.
 
 ## Text under transforms
 
-Labels and rich text pass the font size, letter spacing and line height to
-`nt_text_renderer` in layout px; the model matrix alone carries the element's
+Labels and rich text pass sizes to `nt_text_renderer` in layout px, a label
+also its letter spacing; the model matrix alone carries the element's
 scale and rotation. Glyphs are curves evaluated per fragment, so text stays
 sharp under non-uniform scale and 3D rotation: no size is derived from the
 matrix.
