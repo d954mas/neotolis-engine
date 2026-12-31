@@ -382,10 +382,8 @@ state: each material apply binds its own bytes
 ([material, Params](material.md#params)). Destroying a shader destroys its programs
 with their pipelines, and a context loss frees every program and pipeline slot.
 
-**Depth comparison.** `nt_render_state_t.depth_func` selects any of the eight
-comparisons: `NT_DEPTH_LEQUAL` (zero/default), `LESS`, `ALWAYS`, `GEQUAL`,
-`GREATER`, `EQUAL`, `NOTEQUAL` or `NEVER`. The shared native GL/WebGL 2 backend
-uses the corresponding GL comparison unchanged. Reversed depth is game-owned: use `GEQUAL` with a projection that
+**Depth comparison.** `nt_render_state_t.depth_func`:
+[API contracts](../core/api-contracts.md#pipeline-handles). Reversed depth is game-owned: use `GEQUAL` with a projection that
 maps nearer surfaces to larger depth values and a pass `clear_depth` of 0.
 Selecting the comparison does not change the projection, clear value, clip
 range, or depth-sampling comparison state.
@@ -401,17 +399,14 @@ definition and no program operation. Lifetime and budget:
 
 The identity is the program handle and the `nt_render_state_t`, compared as
 bytes. The state has no compiler padding (a static assert pins its size), so
-equal keys mean identical pipelines and no hash is involved. Two
-canonicalisations apply to the key: a disabled blend counts as opaque and a
-disabled polygon offset as zero factor and units. Nothing else is normalised, so
-depth functions stay distinct even when the depth test is off.
+equal keys mean identical pipelines and no hash is involved. A disabled blend
+counts as opaque; nothing else is normalised, so depth functions stay distinct
+even when the depth test is off.
 The key is stored per pipeline slot and zeroed when the slot is freed; a free
 slot never matches because every key carries a nonzero program handle. The
 population is distinct material states, tens of values in a real game, so a
 linear scan of the slots stays cheaper than a hash map at that scale.
-The label is not part of the identity: the first equal desc's stays.
-A pipeline never extends the lifetime of its shaders. Programs use the same rule: the key is the
-exact pair of shader handles, compared over the slots.
+The label is not part of the identity.
 
 A linear fold is not an identity: nested folds hand the handle and some state
 lane the same coefficient (`program.id*K + ... + cull*K`), so `(p, cull)` and
@@ -425,10 +420,9 @@ immediate emit and every `draw_list` run binds its pipeline, texture set and
 vertex input and records its draw, and the front-end drops the equal binds and
 merges the contiguous draws.
 
-The mesh renderer keeps no bind tracking: every run binds its pipeline and
-vertex input, and the front-end drops the equal ones. Inside `draw_list`, it
-skips `nt_material_apply` between runs that keep the material, since the
-pipeline is the material's.
+The mesh renderer binds its vertex input every run, and the front-end drops the
+equal ones. Inside `draw_list`, it skips `nt_material_apply` between runs that
+keep the material.
 Core draw calls (`nt_mesh_renderer_draw` and `nt_mesh_renderer_draw_skinned`)
 apply their material every time, and the front-end drops unchanged params/texture
 binds.
@@ -448,7 +442,7 @@ complete set with every draw; gfx drops it when unchanged, so consecutive draws
 of one font and material merge.
 
 The material-driven mesh, sprite, and text renderers draw with the pipeline the
-material holds: no desc is built and nothing is looked up at a material transition. Layouts live on vertex-input objects, so materials
+material holds. Layouts live on vertex-input objects, so materials
 never split pipelines by layout. The sprite renderer resolves its vertex input once per material change
 inside a `draw_list` call, not once per run: runs also split per atlas page,
 and nothing can replace a material's pipeline inside the call.
@@ -1628,7 +1622,8 @@ material resolves, so their vertex-input creates fall under the
 note; a run dropped after that note adds a second note with `drop`. A mesh run
 whose pipeline is not ready writes only the `drop` note. A shape flush with
 nothing queued returns early, so it neither draws nor notes. `pipeline not ready`
-means the selection has no ready pipeline, a processed context loss included.
+means the selection has no ready pipeline, a processed context loss included, or no vertex
+input after a loss in the frame.
 
 | Label | Fields | Written |
 |---|---|---|

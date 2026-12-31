@@ -231,6 +231,7 @@ static nt_material_create_desc_t make_live_desc(void) {
 void test_the_pipeline_has_the_shaders_and_the_state(void) {
     nt_material_create_desc_t d = make_live_desc();
     d.state.depth_func = NT_DEPTH_GREATER;
+    d.state.polygon_offset_units = 2.0F;
     d.state.blend = nt_blend_multiply();
     d.state.blend.constant_color[0] = 0.25F;
     d.state.blend.constant_color[1] = 0.5F;
@@ -240,11 +241,7 @@ void test_the_pipeline_has_the_shaders_and_the_state(void) {
     const nt_pipeline_desc_t pipeline = nt_gfx_fake_last_pipeline_desc();
     TEST_ASSERT_EQUAL_UINT32(nt_resource_get(d.vertex_shader), pipeline.vertex_shader.id);
     TEST_ASSERT_EQUAL_UINT32(nt_resource_get(d.fragment_shader), pipeline.fragment_shader.id);
-    TEST_ASSERT_TRUE(pipeline.state.depth_test);
-    TEST_ASSERT_TRUE(pipeline.state.depth_write);
-    TEST_ASSERT_EQUAL(NT_DEPTH_GREATER, pipeline.state.depth_func);
-    TEST_ASSERT_EQUAL(NT_CULL_BACK, pipeline.state.cull_mode);
-    TEST_ASSERT_EQUAL_MEMORY(&d.state.blend, &pipeline.state.blend, sizeof(d.state.blend));
+    TEST_ASSERT_EQUAL_MEMORY(&d.state, &pipeline.state, sizeof(d.state));
     TEST_ASSERT_EQUAL_STRING("test_material", pipeline.label);
 }
 
@@ -556,13 +553,19 @@ void test_ready_wants_the_pipeline_and_every_texture_or_the_placeholder(void) {
     TEST_ASSERT_FALSE(nt_material_ready(textured));
 }
 
-/* A program sampling u_albedo (the material's) and u_page (a draw texture). */
-static nt_pipeline_t begin_apply_pass(void) {
-    nt_pipeline_t pipeline = nt_gfx_fake_make_pipeline((const char *const[]){"u_albedo", "u_page"}, 2);
-    nt_test_gfx_link_wait(pipeline, 0, 0);
+/* The test desc on a program with exactly the samplers `names`. */
+static nt_material_create_desc_t make_apply_desc(const char *const *names, uint8_t count) {
+    const nt_test_shaders_t shaders = nt_test_fake_shaders(names, count);
+    step();
+    nt_material_create_desc_t d = make_test_desc();
+    d.vertex_shader = shaders.vs;
+    d.fragment_shader = shaders.fs;
+    return d;
+}
+
+static void begin_apply_pass(nt_material_t mat) {
+    nt_test_gfx_link_wait(nt_material_get_info(mat)->pipeline, 0, 0);
     nt_test_frame_begin_pass();
-    nt_gfx_bind_pipeline(pipeline);
-    return pipeline;
 }
 
 /* The params bind at the Material slot; the set is the material's resolved textures followed by
@@ -571,11 +574,10 @@ void test_apply_binds_the_params_and_the_complete_texture_set(void) {
     const nt_texture_t albedo = make_test_texture(1);
     const nt_texture_t page = make_test_texture(2);
     nt_resource_t albedo_res = register_test_resource("albedo", NT_ASSET_TEXTURE, albedo.id);
-    step();
-    nt_material_create_desc_t d = make_test_desc();
+    nt_material_create_desc_t d = make_apply_desc((const char *const[]){"u_albedo", "u_page"}, 2);
     d.textures[0].resource = albedo_res;
     nt_material_t mat = nt_material_create(&d);
-    begin_apply_pass();
+    begin_apply_pass(mat);
     const nt_gfx_texture_binding_t draw = {.name = nt_hash32_str("u_page"), .texture = page, .sampler = NT_SAMPLER_DEFAULT};
     nt_gfx_fake_reset();
     nt_material_apply(mat, &draw, 1);
@@ -596,18 +598,15 @@ void test_apply_binds_the_params_and_the_complete_texture_set(void) {
  * instead of reading the previous material's values. */
 void test_apply_without_params_unbinds_the_material_slot(void) {
     const nt_texture_t page = make_test_texture(2);
-    nt_material_create_desc_t d = make_test_desc();
+    nt_gfx_fake_set_block(NT_GFX_SLOT_MATERIAL, 16);
+    nt_material_create_desc_t d = make_apply_desc((const char *const[]){"u_page"}, 1);
     d.texture_count = 0;
     nt_material_t with_params = nt_material_create(&d);
+    nt_gfx_fake_set_block(NT_GFX_SLOT_MATERIAL, 0);
     d.params = NULL;
     d.params_size = 0;
     nt_material_t without_params = nt_material_create(&d);
-    nt_gfx_fake_set_block(NT_GFX_SLOT_MATERIAL, 16);
-    nt_pipeline_t pipeline = nt_gfx_fake_make_pipeline((const char *const[]){"u_page"}, 1);
-    nt_gfx_fake_set_block(NT_GFX_SLOT_MATERIAL, 0);
-    nt_test_gfx_link_wait(pipeline, 0, 0);
-    nt_test_frame_begin_pass();
-    nt_gfx_bind_pipeline(pipeline);
+    begin_apply_pass(with_params);
     nt_gfx_bind_vertex_input(nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0}));
     const nt_gfx_texture_binding_t draw = {.name = nt_hash32_str("u_page"), .texture = page, .sampler = NT_SAMPLER_DEFAULT};
     nt_material_apply(with_params, &draw, 1);
@@ -622,7 +621,7 @@ void test_apply_without_params_unbinds_the_material_slot(void) {
 void test_apply_asserts_too_many_draw_textures(void) {
     nt_material_create_desc_t d = make_test_desc();
     nt_material_t mat = nt_material_create(&d);
-    begin_apply_pass();
+    nt_test_frame_begin_pass();
     const nt_gfx_texture_binding_t draws[NT_GFX_MAX_TEXTURE_SLOTS] = {{0}};
     NT_TEST_EXPECT_ASSERT(nt_material_apply(mat, draws, NT_GFX_MAX_TEXTURE_SLOTS));
     NT_TEST_EXPECT_ASSERT(nt_material_apply(mat, NULL, 1));
@@ -630,22 +629,14 @@ void test_apply_asserts_too_many_draw_textures(void) {
     nt_gfx_begin_frame(0, 0);
 }
 
-/* A pass whose program samples nothing, for materials without textures. */
-static void begin_params_pass(void) {
-    nt_pipeline_t pipeline = nt_gfx_fake_make_pipeline(NULL, 0);
-    nt_test_gfx_link_wait(pipeline, 0, 0);
-    nt_test_frame_begin_pass();
-    nt_gfx_bind_pipeline(pipeline);
-}
-
 /* Each apply copies the params of the call: a write reaches later applies only, and A, B, A copies
  * three blocks. */
 void test_apply_snapshots_the_params(void) {
-    nt_material_create_desc_t d = make_test_desc();
+    nt_material_create_desc_t d = make_apply_desc(NULL, 0);
     d.texture_count = 0;
     nt_material_t mat = nt_material_create(&d);
     const float changed[4] = {0.25F, 0.0F, 0.0F, 0.0F};
-    begin_params_pass();
+    begin_apply_pass(mat);
     nt_gfx_fake_reset();
     nt_material_apply(mat, NULL, 0);
     nt_material_set_params(mat, changed, sizeof(changed));

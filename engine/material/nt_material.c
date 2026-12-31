@@ -20,7 +20,7 @@ typedef struct {
     } textures[NT_MATERIAL_MAX_TEXTURES];
     nt_resource_t vertex_shader;
     nt_resource_t fragment_shader;
-    nt_pipeline_desc_t pipeline_desc; /* its shaders are the ones the pipeline was last asked with */
+    nt_render_state_t state;
     uint8_t tex_count;
     uint16_t params_size;
     uint8_t params[NT_MATERIAL_MAX_PARAM_BYTES];
@@ -68,9 +68,7 @@ static void update_pipeline(nt_material_record_t *rec) {
     if (vs.id == 0 || fs.id == 0) {
         rec->info.pipeline = (nt_pipeline_t){0};
     } else if (nt_resource_get_state(rec->vertex_shader) == NT_ASSET_STATE_READY && nt_resource_get_state(rec->fragment_shader) == NT_ASSET_STATE_READY) {
-        rec->pipeline_desc.vertex_shader = vs;
-        rec->pipeline_desc.fragment_shader = fs;
-        rec->info.pipeline = nt_gfx_make_pipeline(&rec->pipeline_desc);
+        rec->info.pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = rec->state, .label = rec->info.label});
     }
     /* Otherwise a replacement is under way: one name may already show the new shader and the other still the old one. */
 }
@@ -146,7 +144,7 @@ nt_material_t nt_material_create(const nt_material_create_desc_t *desc) {
 
     info->label = desc->label != NULL ? desc->label : "";
 
-    rec->pipeline_desc = (nt_pipeline_desc_t){.state = desc->state, .label = info->label};
+    rec->state = desc->state;
 
     rec->params_size = desc->params_size;
     if (desc->params_size > 0) {
@@ -223,9 +221,11 @@ void nt_material_set_params(nt_material_t mat, const void *params, uint32_t size
 }
 
 void nt_material_apply(nt_material_t mat, const nt_gfx_texture_binding_t *draw_textures, uint8_t count) {
-    const nt_material_record_t *rec = get_record(mat);
+    const nt_material_record_t *rec = get_stepped_record(mat);
     NT_ASSERT(rec && "nt_material_apply on invalid material handle");
     NT_ASSERT((draw_textures != NULL || count == 0) && rec->tex_count + count <= NT_GFX_MAX_TEXTURE_SLOTS && "nt_material_apply: draw textures");
+    /* First: the texture set lands on its program. */
+    nt_gfx_bind_pipeline(rec->info.pipeline);
     if (rec->params_size > 0) {
         nt_gfx_bind_uniform_block(NT_GFX_SLOT_MATERIAL, rec->params, rec->params_size);
     } else {

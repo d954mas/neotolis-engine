@@ -24,12 +24,9 @@ typedef struct {
 
 static nt_gfx_pipeline_key_t pipeline_key(const nt_pipeline_desc_t *desc, uint32_t program) {
     nt_gfx_pipeline_key_t key = {.program = program, .state = desc->state};
-    /* What a disabled blend or offset holds is not identity. */
+    /* What a disabled blend holds is not identity. */
     if (!key.state.blend.enabled) {
         key.state.blend = nt_blend_opaque();
-    }
-    if (!key.state.polygon_offset) {
-        key.state.polygon_offset_factor = key.state.polygon_offset_units = 0.0F;
     }
     return key;
 }
@@ -1070,7 +1067,7 @@ static nt_gfx_result_t destroy_texture(nt_texture_t tex) {
 
 /* ---- Frame / Pass ---- */
 
-/* A link finishes no earlier than the frame after its make_pipeline, so a pipeline never becomes ready inside a frame. */
+/* A link finishes only here, no earlier than the frame after its make_pipeline. */
 static void finish_program_links(void) {
     for (uint32_t i = 1; i <= s_gfx.program_pool.capacity; i++) {
         if (s_gfx.program_metas[i].vs == 0 || s_gfx.program_metas[i].ready) {

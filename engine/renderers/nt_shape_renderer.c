@@ -409,10 +409,11 @@ static const nt_vertex_layout_t k_line_instance_layout = {
 
 /* Filled geometry gets a depth bias so strokes over it win the depth test. */
 static nt_pipeline_t make_shape_pipeline(nt_shader_t vs, bool depth, bool bias, const char *label) {
+    const float offset = depth && bias ? 1.0F : 0.0F;
     return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
         .vertex_shader = vs,
         .fragment_shader = s_shape.gpu.fs,
-        .state = {.depth_test = depth, .depth_write = depth, .polygon_offset = depth && bias, .polygon_offset_factor = 1.0F, .polygon_offset_units = 1.0F},
+        .state = {.depth_test = depth, .depth_write = depth, .polygon_offset_factor = offset, .polygon_offset_units = offset},
         .label = label,
     });
 }

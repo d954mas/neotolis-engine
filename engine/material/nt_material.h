@@ -119,7 +119,7 @@ void nt_material_set_placeholder_texture(nt_resource_t res);
  * of its nt_material_apply, so a write reaches the draws applied after it. */
 void nt_material_set_params(nt_material_t mat, const void *params, uint32_t size);
 
-/* Binds the material for the next draws, after nt_gfx_bind_pipeline in a pass: its params through
+/* Binds the material for the next draws of a pass: its pipeline, which must be ready, its params through
  * nt_gfx_bind_uniform_block at NT_GFX_SLOT_MATERIAL (a material without params unbinds the slot,
  * so a program that reads `Material` asserts at draw) and the complete texture set -- the
  * material's textures resolved now, followed by draw_textures (texture default or explicit sampler each; borrowed for the

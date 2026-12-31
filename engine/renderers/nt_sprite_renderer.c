@@ -194,10 +194,8 @@ static void resolve_material(nt_material_t mat, const nt_material_info_t *mi, nt
     }
 }
 
-/* Pipeline first: the material's block and texture set land on its program. The atlas page is a
- * draw texture with its own default sampler; a program that does not sample it ignores it. */
+/* The atlas page is a draw texture with its own default sampler; a program that does not sample it ignores it. */
 static void record_state(const nt_sprite_material_t *m, uint32_t page_tex) {
-    nt_gfx_bind_pipeline(m->info->pipeline);
     const nt_gfx_texture_binding_t page = {.name = s_sprite.page_name, .texture = {.id = page_tex}, .sampler = NT_SAMPLER_DEFAULT};
     nt_material_apply(m->material, &page, 1);
     nt_gfx_bind_vertex_input(m->vertex_input);

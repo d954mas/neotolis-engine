@@ -45,7 +45,7 @@ static struct {
     struct {
         nt_material_t material;
         const nt_material_info_t *info;
-        nt_pipeline_t pipeline;
+        bool drawable;
         uint64_t frame; /* gfx frame of the selection */
     } current;
 
@@ -103,7 +103,7 @@ void nt_text_renderer_shutdown(void) {
 // #endregion
 
 // #region State setters
-/* A pipeline not ready or a failed vertex input leaves the selection not drawable (pipeline 0)
+/* A pipeline not ready or a failed vertex input leaves the selection not drawable
  * until the next resolve retries. */
 static void resolve_material(nt_material_t mat, const nt_material_info_t *info) {
     /* A zero budget would make all text silently vanish. */
@@ -111,8 +111,7 @@ static void resolve_material(nt_material_t mat, const nt_material_info_t *info) 
               "text renderer: set nt_gfx_desc_t.frame_capacity[NT_GFX_FRAME_VERTEX] and [NT_GFX_FRAME_INDEX]");
     s_text.current.material = mat;
     s_text.current.info = info;
-    const bool drawable = nt_gfx_pipeline_ready(info->pipeline) && find_or_create_vertex_input().id != 0;
-    s_text.current.pipeline = drawable ? info->pipeline : (nt_pipeline_t){0};
+    s_text.current.drawable = nt_gfx_pipeline_ready(info->pipeline) && find_or_create_vertex_input().id != 0;
     if (s_text.curve_name.value == 0) {
         s_text.curve_name = nt_hash32_str("u_curve_texture");
     }
@@ -204,10 +203,8 @@ static void emit_decoration_quad(const float model[16], float x0, float y0, floa
 // #endregion
 
 // #region Record
-/* Pipeline first: the material's block and texture set land on its program; the font's curve
- * texture is a draw texture. */
+/* The font's curve texture is a draw texture. */
 static void record_state(nt_font_t font) {
-    nt_gfx_bind_pipeline(s_text.current.pipeline);
     const nt_gfx_texture_binding_t curve = {.name = s_text.curve_name, .texture = nt_font_get_curve_texture(font), .sampler = NT_SAMPLER_DEFAULT};
     nt_material_apply(s_text.current.material, &curve, 1);
     nt_gfx_bind_vertex_input(s_text.vertex_input);
@@ -380,7 +377,7 @@ void nt_text_renderer_draw_n(const nt_text_style_t *style, const float model[16]
     if (len == 0U || utf8 == NULL) {
         return;
     }
-    if (s_text.current.pipeline.id == 0) {
+    if (!s_text.current.drawable) {
         NT_GFX_NOTE("text", NT_NOTE_STR("material", s_text.current.info->label), NT_NOTE_U32("font", style->font.id), NT_NOTE_STR("drop", "pipeline not ready"));
         return;
     }

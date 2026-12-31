@@ -516,36 +516,6 @@ void test_material_params_bind_once_per_change(void) {
     TEST_ASSERT_EQUAL_MEMORY(green, staging + nt_gfx_fake_ubo_bind_at(0).offset, sizeof(green));
 }
 
-/* Reusing the program slot changes its generation. The next selection must resolve
- * the replacement even when the material handle is unchanged. */
-void test_a_reused_program_slot_does_not_hit_the_dead_entry(void) {
-    const nt_shader_t fs = make_stage(NT_SHADER_FRAGMENT);
-    const nt_test_shaders_t shaders = nt_test_shaders(make_stage(NT_SHADER_VERTEX), fs);
-    nt_gfx_fake_reset();
-    nt_material_t mat = create_test_material_on(shaders, nt_blend_opaque());
-    const nt_pipeline_t dead = nt_material_get_info(mat)->pipeline;
-
-    nt_test_frame_finish_links();
-    select_material(mat);
-    draw_and_execute();
-
-    nt_test_frame_close();
-    nt_resource_clear(shaders.fs);
-    nt_gfx_destroy_shader(fs);
-    const nt_test_shaders_t reborn = make_shaders(); /* same pool slot, new generation */
-
-    nt_test_use_shaders(shaders, reborn);
-    TEST_ASSERT_NOT_EQUAL_UINT32(dead.id, nt_material_get_info(mat)->pipeline.id);
-    open_frame();
-
-    nt_gfx_fake_draw_trace_reset(true);
-    select_material(mat);
-    draw_and_execute();
-
-    TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat)->pipeline.id, nt_gfx_fake_draw_trace_at(0).pipeline.id);
-}
-
 /* One glyph slot: 'A' takes it, B and C find every slot in use this frame and draw as tofu. */
 void test_full_glyph_cache_still_draws_the_entire_run(void) {
     nt_text_style_t style = plain();
@@ -1160,7 +1130,6 @@ int main(void) {
     RUN_TEST(test_a_destroyed_program_draws_nothing);
     RUN_TEST(test_vertex_input_create_that_meets_a_loss_draws_nothing);
     RUN_TEST(test_context_loss_recovers_without_a_restore_call);
-    RUN_TEST(test_a_reused_program_slot_does_not_hit_the_dead_entry);
     RUN_TEST(test_full_glyph_cache_still_draws_the_entire_run);
     RUN_TEST(test_decoration_only_run_draws);
     RUN_TEST(test_unready_font_skips_glyph_and_decoration_uploads);

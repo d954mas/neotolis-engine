@@ -29,7 +29,7 @@ share it, and materials that differ only in state share the link
 name is empty. The game calls it every frame right after `nt_resource_step()`, before the first pass.
 It works only when `nt_resource_publication_epoch` moved, so a frame without changes costs one compare.
 `nt_material_get_info` asserts that the step was not forgotten. `nt_material_create` takes the pipeline
-by the same rules. Renderers draw with `nt_material_get_info(mat)->pipeline` and build no desc of their own.
+by the same rules.
 
 A shader made at run time gets a name too: `nt_resource_declare`, then `nt_resource_bind` of the shader.
 Clear the name (`nt_resource_clear`) before destroying the shader, and after a context restore make
@@ -52,7 +52,8 @@ until that name is assigned again. If the new shaders come from two packs, unloa
 mix the pair: its name keeps the old shader, now `READY`, next to the new one. Assign both names first.
 
 **Budget.** A material takes its pipeline as soon as both shaders are there, drawn or not, so
-`nt_gfx_desc_t.max_pipelines` holds every distinct pair and state of the loaded materials, plus the pipelines
+`nt_gfx_desc_t.max_pipelines` holds every distinct pair and state that materials asked for since the shaders were made, destroyed
+materials included, plus the pipelines
 the game and the engine modules make themselves (the shape renderer takes 8). Old and new pipelines exist together until
 the old shaders die: leave room for both. Old shaders the game keeps alive, under another name or as its own
 objects, keep their pipelines.
@@ -126,14 +127,17 @@ no placeholder. It does not stand in for a draw texture: a missing one asserts w
 ## Apply
 
 `nt_material_apply(mat, draw_textures, count)` binds a material for the next draws,
-after `nt_gfx_bind_pipeline` in a pass. It binds the params at
+in a pass. It binds the material's pipeline, which must be ready
+(`nt_material_ready`, or `nt_gfx_pipeline_ready` as the renderers ask), binds the params at
 `NT_GFX_SLOT_MATERIAL` (a material without params unbinds that slot, so a program
 that reads `Material` asserts at its next draw instead of reading another
 material's values) and applies the complete texture set: the material's textures,
 resolved with `nt_resource_get` at the call, followed by the draw textures
 (borrowed for the call; NULL iff `count` is 0; the total fits the program's sampler
 units). gfx validates the set and drops what did not change, so applying an equal
-material again ends `CACHE`. Every renderer applies through this one call.
+material again ends `CACHE`. Every renderer applies through this one call, and so does a game that
+records its own draws: apply, bind a vertex input, draw. To draw one pair of shaders with
+another render state, make a second material; it shares the link.
 
 ## MaterialAsset binary layout
 

@@ -259,12 +259,7 @@ static void load_scene_from_manifest(void) {
             .fragment_shader = s_shaders[shader_type].fs,
             .params = params,
             .params_size = 4 * sizeof(float),
-            .state =
-                {
-                    .depth_test = true,
-                    .depth_write = true,
-                    .cull_mode = NT_CULL_BACK,
-                },
+            .state = {.depth_test = true, .depth_write = true, .cull_mode = NT_CULL_BACK},
         };
 
         /* Textures depend on shader type */

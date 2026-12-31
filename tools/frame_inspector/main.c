@@ -3417,8 +3417,7 @@ static void parse_args(int argc, char *argv[]) {
 }
 
 static nt_material_t make_material(nt_resource_t vs, nt_resource_t fs, const char *label) {
-    return nt_material_create(&(nt_material_create_desc_t){
-        .vertex_shader = vs, .fragment_shader = fs, .state = {.blend = nt_blend_alpha_premultiplied(), .depth_test = false, .depth_write = false, .cull_mode = NT_CULL_NONE}, .label = label});
+    return nt_material_create(&(nt_material_create_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.blend = nt_blend_alpha_premultiplied()}, .label = label});
 }
 
 /* query FILE... [--frame INDEX] COMMAND [ARGS], or --serve FILE... [--frame INDEX] with a command per stdin

@@ -509,12 +509,11 @@ void test_gfx_unreported_loss_asserts_after_the_wait(void) {
 }
 
 void test_gfx_late_loss_report_recovers(void) {
-    nt_pipeline_t pip = fail_link_and_wait();
+    (void)fail_link_and_wait();
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip)); /* the reported loss frees the pipeline with its link */
 
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
@@ -523,7 +522,6 @@ void test_gfx_late_loss_report_recovers(void) {
     nt_pipeline_t fresh = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()});
     nt_test_gfx_link_wait(fresh, 0, 0);
     TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(fresh));
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip));
 }
 
 /* ---- Pipeline: a lost context yields an invalid handle, not an assert ---- */
@@ -1047,7 +1045,6 @@ static husks_t make_husks(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(h.pipeline));
     TEST_ASSERT_FALSE(nt_gfx_texture_ready(h.texture));
     return h;
 }
@@ -1070,7 +1067,7 @@ void test_gfx_husks_skip_the_backend_and_their_slots_are_reused_after_restore(vo
     husks_t fresh = make_primaries();
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(h.pipeline.id), nt_pool_slot_index(fresh.pipeline.id));
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(h.texture.id), nt_pool_slot_index(fresh.texture.id));
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(h.pipeline));
+    TEST_ASSERT_NOT_EQUAL_UINT32(h.pipeline.id, fresh.pipeline.id);
     TEST_ASSERT_FALSE(nt_gfx_texture_ready(h.texture));
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(fresh.texture));
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(fresh.texture.id), nt_gfx_test_texture_backend_id(fresh.texture));
@@ -1402,7 +1399,6 @@ static uint32_t key_variant_descs(nt_shader_t vs, nt_shader_t fs, nt_pipeline_de
     VARIANT(d.state.depth_func = NT_DEPTH_LESS);
     VARIANT(d.state.cull_mode = 0);
     VARIANT(d.state.cull_mode = 2);
-    VARIANT(d.state.polygon_offset = true);
     VARIANT(d.state.blend.enabled = false);
     VARIANT(d.state.blend.src_rgb = NT_BLEND_ONE);
     VARIANT(d.state.blend.dst_rgb = NT_BLEND_ONE);
@@ -1420,13 +1416,13 @@ static uint32_t key_variant_descs(nt_shader_t vs, nt_shader_t fs, nt_pipeline_de
     VARIANT(d.state.depth_func = NT_DEPTH_EQUAL);
     VARIANT(d.state.depth_func = NT_DEPTH_NOTEQUAL);
     VARIANT(d.state.depth_func = NT_DEPTH_NEVER);
-    VARIANT(d.state.polygon_offset = true; d.state.polygon_offset_factor = 2.0F);
-    VARIANT(d.state.polygon_offset = true; d.state.polygon_offset_units = 2.0F);
+    VARIANT(d.state.polygon_offset_factor = 2.0F);
+    VARIANT(d.state.polygon_offset_units = 2.0F);
 #undef VARIANT
     return n;
 }
 
-#define KEY_VARIANT_COUNT 26
+#define KEY_VARIANT_COUNT 25
 
 /* A fresh gfx whose pipeline pool fits one test's whole population. */
 static void reinit_gfx_with_pipelines(uint16_t max_pipelines) {
@@ -1480,8 +1476,8 @@ void test_gfx_make_pipeline_keeps_every_depth_lane_value(void) {
     }
 }
 
-/* A disabled blend is opaque whatever its factors or constant say; a disabled offset ignores its values. */
-void test_gfx_make_pipeline_canonicalizes_disabled_blend_and_offset(void) {
+/* A disabled blend is opaque whatever its factors or constant say. */
+void test_gfx_make_pipeline_canonicalizes_a_disabled_blend(void) {
     nt_shader_t vs = make_test_vs();
     nt_shader_t fs = make_test_fs();
     nt_pipeline_desc_t opaque = key_base_desc(vs, fs);
@@ -1492,12 +1488,6 @@ void test_gfx_make_pipeline_canonicalizes_disabled_blend_and_offset(void) {
     disabled.state.blend.op_rgb = NT_BLEND_OP_MAX;
     disabled.state.blend.op_alpha = NT_BLEND_OP_MIN;
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_make_pipeline(&opaque).id, nt_gfx_make_pipeline(&disabled).id);
-
-    nt_pipeline_desc_t no_offset = key_base_desc(vs, fs);
-    no_offset.state.polygon_offset_factor = 3.0F;
-    no_offset.state.polygon_offset_units = 3.0F;
-    const nt_pipeline_desc_t base = key_base_desc(vs, fs);
-    TEST_ASSERT_EQUAL_UINT32(nt_gfx_make_pipeline(&base).id, nt_gfx_make_pipeline(&no_offset).id);
 }
 
 void test_gfx_make_pipeline_splits_on_float_payloads(void) {
@@ -4150,7 +4140,7 @@ int main(void) {
     RUN_TEST(test_gfx_pipeline_rejects_invalid_alpha_blend_operation);
     RUN_TEST(test_gfx_pipeline_rejects_invalid_blend_constant_color);
     RUN_TEST(test_gfx_make_pipeline_keeps_every_depth_lane_value);
-    RUN_TEST(test_gfx_make_pipeline_canonicalizes_disabled_blend_and_offset);
+    RUN_TEST(test_gfx_make_pipeline_canonicalizes_a_disabled_blend);
     RUN_TEST(test_gfx_make_pipeline_splits_on_float_payloads);
     RUN_TEST(test_gfx_make_pipeline_asserts_an_out_of_range_state);
     RUN_TEST(test_gfx_pipeline_rejects_src_alpha_saturate_as_destination_factor);

@@ -1053,7 +1053,7 @@ static void test_grouped_submission_draws_exact_runs_textures_offsets_and_scene_
         TEST_ASSERT_EQUAL_UINT32(indices[i], draw.num_indices);
         TEST_ASSERT_EQUAL_UINT32(starts[i], draw.first_index);
         TEST_ASSERT_EQUAL_UINT8(NT_INDEX_UINT32, draw.index_type);
-        TEST_ASSERT_EQUAL_UINT32(material_pipeline(i < 4 ? MATERIAL_ROCK : i - 3U).id, draw.pipeline.id);
+        TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(s_materials[i < 4 ? MATERIAL_ROCK : i - 3U])->pipeline.id, draw.pipeline.id);
     }
     TEST_ASSERT_EQUAL_UINT32(6, nt_gfx_draw_calls(&g_nt_gfx.counters));
     TEST_ASSERT_EQUAL_UINT64(1001, g_nt_gfx.counters.instances);

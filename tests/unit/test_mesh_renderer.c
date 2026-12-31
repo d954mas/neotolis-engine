@@ -523,20 +523,6 @@ void test_draw_list_alternating_materials(void) {
     TEST_ASSERT_EQUAL_UINT32(3, drawn_calls());
 }
 
-/* gfx owns pipelines: a renderer restart over a live program finds the same one. */
-void test_pipeline_outlives_a_renderer_restart(void) {
-    nt_mesh_t mesh = create_test_mesh();
-    nt_material_t mat = create_test_material();
-    nt_render_item_t item = {.entity = create_test_entity(mesh, mat).id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
-    draw_list(&item, 1);
-
-    nt_mesh_renderer_shutdown();
-    nt_mesh_renderer_init();
-    mark_draws();
-    draw_list(&item, 1);
-    TEST_ASSERT_EQUAL_UINT32(1, drawn_calls());
-}
-
 /* An unresolved slot would leave the previous material's texture on the unit, so the
  * placeholder contract is asserted instead. */
 void test_declared_sampler_without_a_resolved_texture_asserts(void) {
@@ -1648,7 +1634,7 @@ void test_list_drawn_twice_in_one_pass_reads_the_written_params(void) {
     TEST_ASSERT_EQUAL_MEMORY(tint2, staging + nt_gfx_fake_ubo_bind_at(1).offset, sizeof(tint2));
 }
 
-/* A run whose program is not ready is skipped before its allocation: frame storage holds only
+/* A run whose pipeline is not ready is skipped before its allocation: frame storage holds only
  * the drawn runs. */
 void test_skipped_run_allocates_nothing(void) {
     nt_mesh_t mesh = create_test_mesh();
@@ -1751,7 +1737,7 @@ void test_restored_context_notes_unreconstructed_mesh(void) {
     TEST_ASSERT_EQUAL_UINT32(0, drawn_calls());
 }
 
-/* Each run notes its material and mesh before its work; a run whose program is not ready notes the skip. */
+/* Each run notes its material and mesh before its work; a run whose pipeline is not ready notes the skip. */
 void test_draw_list_notes_each_run_and_its_skip(void) {
     nt_mesh_t mesh = create_test_mesh();
     const nt_test_shaders_t unready = create_test_program();
@@ -1809,7 +1795,6 @@ int main(void) {
     RUN_TEST(test_draw_list_skips_a_linking_program_until_its_link_finishes);
     RUN_TEST(test_draw_list_different_materials);
     RUN_TEST(test_draw_list_alternating_materials);
-    RUN_TEST(test_pipeline_outlives_a_renderer_restart);
     RUN_TEST(test_runs_of_one_list_pack_each_entity_world_and_color);
     RUN_TEST(test_draw_list_asserts_on_an_item_without_drawable);
     RUN_TEST(test_draw_list_asserts_on_an_item_without_transform);

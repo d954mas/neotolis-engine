@@ -1780,7 +1780,7 @@ void nt_gfx_backend_create_pipeline(const nt_pipeline_desc_t *desc, uint32_t pro
     pip->blend_op_rgb = map_blend_op(state->blend.op_rgb);
     pip->blend_op_alpha = map_blend_op(state->blend.op_alpha);
     memcpy(pip->blend_constant_color, state->blend.constant_color, sizeof(pip->blend_constant_color));
-    pip->polygon_offset_enabled = state->polygon_offset;
+    pip->polygon_offset_enabled = state->polygon_offset_factor != 0.0F || state->polygon_offset_units != 0.0F;
     pip->polygon_offset_factor = state->polygon_offset_factor;
     pip->polygon_offset_units = state->polygon_offset_units;
 

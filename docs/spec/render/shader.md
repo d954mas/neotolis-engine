@@ -35,7 +35,7 @@ binds the uniform blocks, reflects uniforms and samplers and writes the sampler
 units. A pipeline is therefore ready no earlier than the frame after the one that
 started its pair's link. Readiness turns true only in `nt_gfx_begin_frame` and
 turns false only by a destroy or by the loss processing in `nt_gfx_begin_frame`,
-so a pipeline never becomes ready inside a frame. Until then
+so a link never finishes inside a frame. Until then
 `nt_gfx_pipeline_ready` is false: binding the pipeline asserts, and renderers and games
 skip draws that need it. Another pipeline of a pair that is already linked is ready at once.
 
@@ -52,7 +52,7 @@ A game normally names two shaders in a [material](material.md#shaders-and-pipeli
 A module that draws without a material makes its shaders from embedded strings
 at init, keeps their handles and asks for the pipeline at once; after a restore it destroys
 the dead shaders and makes them again. A game that records its own draws with pack shaders
-names them in a material too and binds `nt_material_get_info(mat)->pipeline`.
+names them in a material too and draws after `nt_material_apply`.
 
 Uniform block bindings are program state, not material state: a program is
 shared by many materials, so a material-declared binding would be

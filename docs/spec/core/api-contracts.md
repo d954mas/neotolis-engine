@@ -233,8 +233,8 @@ already latched (by `nt_gfx_begin_frame` or an earlier failed call, which also
 covers a shader the loss left 0), or a program creation the browser reports lost, which latches it. The second
 is a shader handle that is still live but whose GPU object that loss discarded —
 permanently unready (END result `UNREADY`), so whoever made the shader makes it again and
-asks again. Both are recoverable and neither asserts. On a live context a 0 or stale shader handle, a NULL
-descriptor and an exhausted pool are developer errors and assert.
+asks again. Both are recoverable and neither asserts. On a live context a 0 or stale shader handle, an
+invalid render state and an exhausted pool are developer errors and assert; a NULL descriptor always does.
 
 A material takes its pipeline from two shader names and its render state in `nt_material_step`
 ([material, Shaders and pipeline](../render/material.md#shaders-and-pipeline)).

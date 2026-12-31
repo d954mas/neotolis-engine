@@ -291,17 +291,15 @@ enum {
 /* Fixed render state of a pipeline and of a material; zero is opaque, no depth, no cull. gfx compares it as bytes. */
 typedef struct {
     nt_blend_state_t blend;
-    float polygon_offset_factor; /* glPolygonOffset, read with polygon_offset */
+    float polygon_offset_factor; /* glPolygonOffset; both 0 = off */
     float polygon_offset_units;
-    bool polygon_offset;
     bool depth_test;
     bool depth_write;
     nt_depth_func_t depth_func;
     nt_cull_mode_t cull_mode;
-    uint8_t _reserved[3];
 } nt_render_state_t;
 
-_Static_assert(sizeof(nt_render_state_t) == 40, "nt_render_state_t must have no padding");
+_Static_assert(sizeof(nt_render_state_t) == 36, "nt_render_state_t must have no padding");
 
 typedef enum {
     NT_FILTER_NEAREST = 0,
@@ -1159,11 +1157,9 @@ void nt_gfx_clear(const nt_clear_desc_t *desc);
 /* ---- Resource creation ---- */
 
 nt_shader_t nt_gfx_make_shader(const nt_shader_desc_t *desc);
-/* Returns the live pipeline of an equal desc or creates one; gfx owns it until either shader is destroyed or the
- * context is lost. The first pipeline of a shader pair links the pair and is ready next frame
- * at the earliest, the others as soon as the link is; binding asserts before that. Invalid on a lost context and for a shader a loss discarded; a 0 or
- * stale shader and a full pool assert. Creation preserves the currently bound pipeline.
- * Link rules: docs/spec/render/shader.md, "Runtime objects: ShaderCode, Program". */
+/* The live pipeline of an equal desc, or a new one; gfx owns it until either shader is destroyed or the context is
+ * lost. 0 on a lost context and for a shader a loss discarded; other bad input asserts. Bind it once
+ * nt_gfx_pipeline_ready. Contract: docs/spec/core/api-contracts.md, "Pipeline handles". */
 nt_pipeline_t nt_gfx_make_pipeline(const nt_pipeline_desc_t *desc);
 /* Caller owns the result; destroy it with nt_gfx_destroy_vertex_input. The VI
  * borrows its buffers; creation borrows desc and preserves the bound VI.
