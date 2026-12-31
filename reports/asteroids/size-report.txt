@@ -1,5 +1,5 @@
 # Size Report: asteroids (wasm-analysis-paired)
-# Commit: 5fdb1db
+# Commit: 97adb0e
 
 ## WASM Section Sizes
 
@@ -13,11 +13,11 @@ Memory                 7 B
 Global                 9 B
 Export                47 B
 Elem                  56 B
-Code              405383 B
+Code              405381 B
 Data              218378 B
 Custom             12999 B
 ---------------- ----------
-TOTAL             638282 B
+TOTAL             638280 B
 
 ## Top 30 Functions by Size
 
@@ -55,7 +55,7 @@ TOTAL             638282 B
  2325 B   basist::unpack_uastc(unsigned int, unsigned int, basist::color32 const&, basist::astc_block_desc const&, basist::color32*, bool)
 
 Total functions: 242
-Total code size: 404958 B
+Total code size: 404956 B
 
 ## Built Engine Archives
 
@@ -79,7 +79,7 @@ libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
 libnt_font.a               63862 B
-libnt_gfx.a               116256 B
+libnt_gfx.a               116254 B
 libnt_gfx_stub.a            6620 B
 libnt_hash.a                6038 B
 libnt_http.a               18280 B
@@ -124,7 +124,7 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2515946 B
+TOTAL (archives)         2515944 B
 
 ## Data Segments Summary
 

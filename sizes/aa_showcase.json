@@ -1216,5 +1216,47 @@
       "raw": 317856,
       "gzip": 126638
     }
+  },
+  {
+    "commit": "97adb0e",
+    "date": "2026-12-31T19:16:54Z",
+    "files": {
+      "index.html": {
+        "raw": 1776,
+        "gzip": 1004
+      },
+      "index_simd.wasm": {
+        "raw": 274305,
+        "gzip": 106813
+      },
+      "index.wasm": {
+        "raw": 271568,
+        "gzip": 107899
+      },
+      "index_simd.js": {
+        "raw": 22193,
+        "gzip": 8922
+      },
+      "index.js": {
+        "raw": 22193,
+        "gzip": 8917
+      },
+      "assets/aa_showcase.ntpack": {
+        "raw": 19580,
+        "gzip": 9898
+      }
+    },
+    "engine": {
+      "raw": 298274,
+      "gzip": 116739
+    },
+    "resources": {
+      "raw": 19580,
+      "gzip": 9898
+    },
+    "total": {
+      "raw": 317854,
+      "gzip": 126637
+    }
   }
 ]
