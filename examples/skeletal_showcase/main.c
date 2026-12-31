@@ -2232,13 +2232,11 @@ static void create_order_depth_gpu(void) {
     nt_resource_bind(s_order_depth.depth_fs_name, s_order_depth.depth_fs.id);
     s_order_depth.quad_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_depth_quad_vs_src, .label = "ordering_quad_vs"});
     s_order_depth.quad_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_depth_quad_fs_src, .label = "ordering_quad_fs"});
-    if (s_order_depth.quad_vs.id != 0U && s_order_depth.quad_fs.id != 0U) {
-        s_order_depth.quad_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-            .vertex_shader = s_order_depth.quad_vs,
-            .fragment_shader = s_order_depth.quad_fs,
-            .label = "skeletal_showcase/depth_quad",
-        });
-    }
+    s_order_depth.quad_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
+        .vertex_shader = s_order_depth.quad_vs,
+        .fragment_shader = s_order_depth.quad_fs,
+        .label = "skeletal_showcase/depth_quad",
+    });
     static const float quad_verts[6 * 4] = {
         -1.0F, -1.0F, 0.0F, 0.0F, 1.0F, -1.0F, 1.0F, 0.0F, 1.0F, 1.0F, 1.0F, 1.0F, -1.0F, -1.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F, 1.0F, -1.0F, 1.0F, 0.0F, 1.0F,
     };

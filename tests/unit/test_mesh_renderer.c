@@ -122,8 +122,6 @@ static nt_material_t create_test_material_on(nt_test_shaders_t program, nt_blend
 
 static nt_material_t create_test_material(void) { return create_test_material_on(create_test_program(), nt_blend_opaque()); }
 
-static nt_material_t create_test_material_with_blend(nt_blend_state_t blend) { return create_test_material_on(create_test_program(), blend); }
-
 /* Two textures shared by the textured test materials: materials on the same one
  * measure binding deltas, materials on different ones measure slot changes. */
 #define TEST_TEXTURE_COUNT 2
@@ -365,26 +363,6 @@ void test_draw_list_single_item(void) {
     TEST_ASSERT_EQUAL_UINT32(1, drawn_instances());
 }
 
-void test_mesh_renderer_forwards_material_blend_state(void) {
-    nt_blend_state_t blend = nt_blend_alpha();
-    blend.constant_color[0] = 0.25F;
-    blend.src_rgb = NT_BLEND_CONSTANT_COLOR;
-    blend.dst_rgb = NT_BLEND_ONE_MINUS_DST_COLOR;
-    blend.src_alpha = NT_BLEND_SRC_ALPHA_SATURATE;
-    blend.dst_alpha = NT_BLEND_ONE_MINUS_DST_ALPHA;
-    blend.op_rgb = NT_BLEND_OP_SUBTRACT;
-    blend.op_alpha = NT_BLEND_OP_MAX;
-    nt_mesh_t mesh = create_test_mesh();
-    nt_material_t mat = create_test_material_with_blend(blend);
-    nt_entity_t e = create_test_entity(mesh, mat);
-    nt_render_item_t item = {.entity = e.id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
-
-    draw_list(&item, 1);
-
-    nt_blend_state_t actual = nt_gfx_fake_last_pipeline_desc().state.blend;
-    TEST_ASSERT_EQUAL_MEMORY(&blend, &actual, sizeof(blend));
-}
-
 /* ---- Test 4: 3 items with same material+mesh -> 1 draw call, 3 instances ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -510,7 +488,6 @@ void test_draw_list_different_materials(void) {
     draw_list(items, 2);
 
     TEST_ASSERT_EQUAL_UINT32(2, drawn_calls());
-    /* Creating B's pipeline mid-list must not disturb the state A already bound. */
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_draw_trace_count());
     TEST_ASSERT_NOT_EQUAL_UINT32(nt_gfx_fake_draw_trace_at(0).pipeline.id, nt_gfx_fake_draw_trace_at(1).pipeline.id);
     nt_gfx_fake_draw_trace_reset(false);
@@ -546,103 +523,18 @@ void test_draw_list_alternating_materials(void) {
     TEST_ASSERT_EQUAL_UINT32(3, drawn_calls());
 }
 
-/* ---- Test 7: pipeline cache reuse across draw_list calls ---- */
-
-void test_pipeline_cache_reuse(void) {
-    nt_mesh_t mesh = create_test_mesh();
-    nt_material_t mat = create_test_material();
-    nt_entity_t e = create_test_entity(mesh, mat);
-
-    nt_render_item_t items[1];
-    items[0].sort_key = 0;
-    items[0].entity = e.id;
-    items[0].batch_key = nt_mesh_renderer_batch_key(mat, mesh);
-
-    /* First draw_list call */
-    draw_list(items, 1);
-    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
-
-    /* Second draw_list call with same material+mesh */
-    draw_list(items, 1);
-    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
-}
-
 /* gfx owns pipelines: a renderer restart over a live program finds the same one. */
 void test_pipeline_outlives_a_renderer_restart(void) {
     nt_mesh_t mesh = create_test_mesh();
     nt_material_t mat = create_test_material();
     nt_render_item_t item = {.entity = create_test_entity(mesh, mat).id, .batch_key = nt_mesh_renderer_batch_key(mat, mesh)};
     draw_list(&item, 1);
-    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
 
     nt_mesh_renderer_shutdown();
     nt_mesh_renderer_init();
     mark_draws();
     draw_list(&item, 1);
     TEST_ASSERT_EQUAL_UINT32(1, drawn_calls());
-    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
-}
-
-/* ---- Test 8: different shader programs -> different cached pipelines ---- */
-
-void test_pipeline_cache_different_layouts(void) {
-    nt_mesh_t mesh = create_test_mesh();
-    nt_material_t mat_a = create_test_material();
-    nt_material_t mat_b = create_test_material();
-
-    nt_entity_t e0 = create_test_entity(mesh, mat_a);
-    nt_entity_t e1 = create_test_entity(mesh, mat_b);
-
-    nt_render_item_t items[2];
-    items[0].sort_key = 0;
-    items[0].entity = e0.id;
-    items[0].batch_key = nt_mesh_renderer_batch_key(mat_a, mesh);
-    items[1].sort_key = 1;
-    items[1].entity = e1.id;
-    items[1].batch_key = nt_mesh_renderer_batch_key(mat_b, mesh);
-
-    draw_list(items, 2);
-
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_pipeline_create_count());
-}
-
-/* Programs come out of the pool in creation order, so two shader pairs get
- * neighbouring ids; one cull step on the neighbour must not land on the same key. */
-void test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines(void) {
-    nt_mesh_t mesh = create_test_mesh();
-    const nt_test_shaders_t p0 = create_test_program();
-    const nt_test_shaders_t p1 = create_test_program();
-
-    nt_material_create_desc_t desc;
-    memset(&desc, 0, sizeof(desc));
-
-    desc.label = "test_material";
-    desc.state.depth_test = true;
-    desc.state.depth_write = true;
-    desc.state.blend = nt_blend_opaque();
-    desc.vertex_shader = p0.vs;
-    desc.fragment_shader = p0.fs;
-    desc.state.cull_mode = NT_CULL_BACK;
-    nt_material_t mat_a = nt_material_create(&desc);
-    desc.vertex_shader = p1.vs;
-    desc.fragment_shader = p1.fs;
-    desc.state.cull_mode = NT_CULL_NONE;
-    nt_material_t mat_b = nt_material_create(&desc);
-
-    nt_entity_t e0 = create_test_entity(mesh, mat_a);
-    nt_entity_t e1 = create_test_entity(mesh, mat_b);
-    nt_render_item_t items[2] = {
-        {.sort_key = 0, .entity = e0.id, .batch_key = nt_mesh_renderer_batch_key(mat_a, mesh)},
-        {.sort_key = 1, .entity = e1.id, .batch_key = nt_mesh_renderer_batch_key(mat_b, mesh)},
-    };
-
-    nt_gfx_fake_draw_trace_reset(true);
-    draw_list(items, 2);
-
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_pipeline_create_count());
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat_a)->pipeline.id, nt_gfx_fake_draw_trace_at(0).pipeline.id);
-    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat_b)->pipeline.id, nt_gfx_fake_draw_trace_at(1).pipeline.id);
 }
 
 /* An unresolved slot would leave the previous material's texture on the unit, so the
@@ -1387,25 +1279,6 @@ void test_state_same_tex_same_sampler_diff_params(void) {
 
 // #endregion
 
-/* Manual dedup is the whole point of an explicit program: two materials on one
- * program, same layout and state, must collapse to a single pipeline. */
-void test_pipeline_cache_shared_program_collapses(void) {
-    nt_mesh_t mesh = create_test_mesh();
-    const nt_test_shaders_t shared = create_test_program();
-    nt_material_t mat_a = create_test_material_on(shared, nt_blend_opaque());
-    nt_material_t mat_b = create_test_material_on(shared, nt_blend_opaque());
-    nt_entity_t e0 = create_test_entity(mesh, mat_a);
-    nt_entity_t e1 = create_test_entity(mesh, mat_b);
-    nt_render_item_t items[2] = {
-        {.sort_key = 0, .entity = e0.id, .batch_key = nt_mesh_renderer_batch_key(mat_a, mesh)},
-        {.sort_key = 1, .entity = e1.id, .batch_key = nt_mesh_renderer_batch_key(mat_b, mesh)},
-    };
-
-    draw_list(items, 2);
-
-    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
-}
-
 /* Two runs in one list, with the transform and drawable dense indices apart (a transform-only
  * entity comes first): each instance takes its own world and color, and the second run starts
  * right after the first run's instances. */
@@ -1900,7 +1773,7 @@ void test_draw_list_notes_each_run_and_its_skip(void) {
     TEST_ASSERT_LESS_THAN_UINT32(nt_test_capture_open().count, second);
     TEST_ASSERT_EQUAL_STRING("not_ready", nt_test_note_str(first, "material"));
     TEST_ASSERT_EQUAL_UINT32(mesh.id, nt_test_note_u32(first, "mesh"));
-    TEST_ASSERT_EQUAL_STRING("program not ready", nt_test_note_str(first, "drop"));
+    TEST_ASSERT_EQUAL_STRING("pipeline not ready", nt_test_note_str(first, "drop"));
     TEST_ASSERT_EQUAL(NT_GFX_RESULT_NONE, nt_test_next_draw_result(first));
     TEST_ASSERT_EQUAL_STRING("", nt_test_note_str(second, "drop"));
     TEST_ASSERT_EQUAL_STRING("test_material", nt_test_note_str(second, "material"));
@@ -1926,7 +1799,6 @@ int main(void) {
     RUN_TEST(test_batch_key_distinguishes_old_hash_collision);
     RUN_TEST(test_batch_key_supports_max_slots);
     RUN_TEST(test_draw_list_single_item);
-    RUN_TEST(test_mesh_renderer_forwards_material_blend_state);
     RUN_TEST(test_draw_list_same_material_mesh_batching);
     RUN_TEST(test_draw_list_skips_a_not_ready_run_without_packing_it);
 #if NT_GFX_CAPTURE_ENABLED
@@ -1937,10 +1809,7 @@ int main(void) {
     RUN_TEST(test_draw_list_skips_a_linking_program_until_its_link_finishes);
     RUN_TEST(test_draw_list_different_materials);
     RUN_TEST(test_draw_list_alternating_materials);
-    RUN_TEST(test_pipeline_cache_reuse);
     RUN_TEST(test_pipeline_outlives_a_renderer_restart);
-    RUN_TEST(test_pipeline_cache_different_layouts);
-    RUN_TEST(test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines);
     RUN_TEST(test_runs_of_one_list_pack_each_entity_world_and_color);
     RUN_TEST(test_draw_list_asserts_on_an_item_without_drawable);
     RUN_TEST(test_draw_list_asserts_on_an_item_without_transform);
@@ -1960,7 +1829,6 @@ int main(void) {
     RUN_TEST(test_state_distinct_textures_a_b_a);
     RUN_TEST(test_state_skip_mid_list_resolves_next_run);
     RUN_TEST(test_state_same_tex_same_sampler_diff_params);
-    RUN_TEST(test_pipeline_cache_shared_program_collapses);
     RUN_TEST(test_vertex_input_reused_across_draw_list_calls);
     RUN_TEST(test_vertex_input_distinct_per_mesh);
     RUN_TEST(test_vertex_input_survives_mesh_slot_reuse);

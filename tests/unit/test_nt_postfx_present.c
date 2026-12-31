@@ -50,7 +50,7 @@ static nt_pipeline_t pipeline_of(void (*present)(nt_texture_t), nt_texture_t sou
 /* One fullscreen triangle each into the caller's pass, with no pass, target or texture of the module's own.
  * FXAA samples through a LINEAR clamp sampler whatever the source's filter (its taps fall between texels),
  * the copy through the source's own sampler. */
-static void test_fxaa_and_copy_draw_one_triangle_each_with_their_own_program(void) {
+static void test_fxaa_and_copy_draw_one_triangle_each_with_their_own_pipeline(void) {
     nt_texture_t source = make_source(NT_TEXTURE_FORMAT_RGBA8);
     nt_render_target_t dest = make_target(64, 32);
     const uint32_t targets_before = nt_gfx_fake_render_target_create_count();
@@ -65,7 +65,7 @@ static void test_fxaa_and_copy_draw_one_triangle_each_with_their_own_program(voi
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pass_target_count());
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_render_target_backend_id(dest), nt_gfx_fake_pass_target_at(0));
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_NOT_EQUAL_UINT32(nt_gfx_fake_draw_trace_at(0).program, nt_gfx_fake_draw_trace_at(1).program);
+    TEST_ASSERT_NOT_EQUAL_UINT32(nt_gfx_fake_draw_trace_at(0).pipeline.id, nt_gfx_fake_draw_trace_at(1).pipeline.id);
     for (uint32_t i = 0; i < 2; i++) {
         const nt_gfx_fake_draw_t draw = nt_gfx_fake_draw_trace_at(i);
         TEST_ASSERT_EQUAL_UINT32(0, draw.num_indices);
@@ -171,7 +171,7 @@ static void test_lifecycle_misuse_asserts(void) {
 
 int main(void) {
     UNITY_BEGIN();
-    RUN_TEST(test_fxaa_and_copy_draw_one_triangle_each_with_their_own_program);
+    RUN_TEST(test_fxaa_and_copy_draw_one_triangle_each_with_their_own_pipeline);
     RUN_TEST(test_fxaa_draws_the_copy_until_its_program_links);
     RUN_TEST(test_nothing_is_recorded_while_both_programs_link);
     RUN_TEST(test_a_lost_context_draws_nothing_and_the_next_restore_rebuilds);

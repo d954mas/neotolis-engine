@@ -1625,28 +1625,28 @@ Engine renderers note their work. A `drop` string field reports work the
 renderer dropped and why; it is unrelated to backend `SKIP` records. A mesh run
 notes once its pipeline is ready and a sprite `draw_list` run notes before its
 material resolves, so their vertex-input creates fall under the
-note; pipelines are made with the materials, outside any renderer's note; a run dropped after that note adds a second note with `drop`. A mesh run
+note; a run dropped after that note adds a second note with `drop`. A mesh run
 whose pipeline is not ready writes only the `drop` note. A shape flush with
-nothing queued returns early, so it neither draws nor notes. `program not ready`
+nothing queued returns early, so it neither draws nor notes. `pipeline not ready`
 means the selection has no ready pipeline, a processed context loss included.
 
 | Label | Fields | Written |
 |---|---|---|
-| `mesh` | `material`, `mesh`; `drop`: `program not ready`, `context lost`, `mesh not ready` | before each run of `draw_list`, `draw_list_skinned` and each direct mesh draw; a deformation-only split notes the same pair again |
-| `sprite` | `material`, `page` (a texture HANDLE); `drop`: `program not ready` | before each immediate emit of a live region and each `draw_list` run; a merged emit keeps its note before a `CACHE` draw |
-| `text` | `material`, `font`; `drop`: `program not ready`, `font not loaded`, `font texture not ready` | once per non-empty `draw_n` call |
-| `shape` | none; `drop`: `program not ready` | before each shape draw of a flush, or once for a non-empty flush whose pipelines are not ready |
+| `mesh` | `material`, `mesh`; `drop`: `pipeline not ready`, `context lost`, `mesh not ready` | before each run of `draw_list`, `draw_list_skinned` and each direct mesh draw; a deformation-only split notes the same pair again |
+| `sprite` | `material`, `page` (a texture HANDLE); `drop`: `pipeline not ready` | before each immediate emit of a live region and each `draw_list` run; a merged emit keeps its note before a `CACHE` draw |
+| `text` | `material`, `font`; `drop`: `pipeline not ready`, `font not loaded`, `font texture not ready` | once per non-empty `draw_n` call |
+| `shape` | none; `drop`: `pipeline not ready` | before each shape draw of a flush, or once for a non-empty flush whose pipelines are not ready |
 
 With a ready pipeline and a live context, mesh buffers awaiting reconstruction
 produce `drop: mesh not ready`.
 
 On a loss taken at `nt_gfx_begin_frame`, mesh draws return before noting, and
-sprite, text and shape note `drop: program not ready`: the wipe leaves no ready
+sprite, text and shape note `drop: pipeline not ready`: the wipe leaves no ready
 pipeline. When the same `begin_frame` restores the context, mesh runs note
-`drop: program not ready` too. A loss latched during the frame leaves pipelines
+`drop: pipeline not ready` too. A loss latched during the frame leaves pipelines
 ready until the next `begin_frame`: shape, sprite and text note as usual and their gfx
 records end `CONTEXT_LOST`, but a sprite or text material whose vertex input is still to be made notes
-`drop: program not ready`. A mesh create that meets the loss notes
+`drop: pipeline not ready`. A mesh create that meets the loss notes
 `drop: context lost`, and later mesh calls of that frame return before noting.
 
 ### Capture text

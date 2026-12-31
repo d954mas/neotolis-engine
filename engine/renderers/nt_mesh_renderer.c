@@ -44,28 +44,26 @@ void nt_mesh_renderer_shutdown(void) { memset(&s_mesh_renderer, 0, sizeof(s_mesh
 typedef struct {
     nt_material_t material;
     nt_mesh_t mesh;
-    nt_pipeline_t pipeline;
     nt_vertex_input_t vertex_input;
     nt_instance_layout_t instance_layout;
     nt_buffer_t instances;
     uint32_t applied_material;
 } nt_mesh_draw_t;
 
-/* Resolves pipeline and vertex input, reusing the previous run's on equal handles. False skips
+/* Checks the material and resolves the vertex input, reusing the previous run's on equal handles. False skips
  * the run: the pipeline is not ready, a create met a loss, or the mesh awaits reconstruction.
  * The mesh's vertex input for this call's buffer does not depend on the material. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- Assert and capture macro expansions inflate the score.
 static bool mesh_resolve(nt_mesh_draw_t *d, nt_material_t material, const nt_material_info_t *mi, nt_mesh_t mesh) {
-    if (!nt_gfx_pipeline_ready(mi->pipeline)) {
-        NT_GFX_NOTE("mesh", NT_NOTE_STR("material", mi->label), NT_NOTE_U32("mesh", mesh.id), NT_NOTE_STR("drop", "program not ready"));
-        return false;
-    }
-    NT_GFX_NOTE("mesh", NT_NOTE_STR("material", mi->label), NT_NOTE_U32("mesh", mesh.id));
     if (material.id != d->material.id) {
+        if (!nt_gfx_pipeline_ready(mi->pipeline)) {
+            NT_GFX_NOTE("mesh", NT_NOTE_STR("material", mi->label), NT_NOTE_U32("mesh", mesh.id), NT_NOTE_STR("drop", "pipeline not ready"));
+            return false;
+        }
         /* A mesh feeds every stream at its pack location; an attr_map would name locations no mesh uses. */
         NT_ASSERT(mi->attr_map_count == 0 && "mesh material: attr_map is sprite-only");
-        d->pipeline = mi->pipeline;
     }
+    NT_GFX_NOTE("mesh", NT_NOTE_STR("material", mi->label), NT_NOTE_U32("mesh", mesh.id));
     if (mesh.id != d->mesh.id) {
         d->vertex_input = nt_gfx_mesh_vertex_input(mesh, d->instances);
     }
@@ -81,8 +79,8 @@ static bool mesh_resolve(nt_mesh_draw_t *d, nt_material_t material, const nt_mat
 }
 
 /* Pipeline first: the material's block and texture set land on its program. */
-static void mesh_record(nt_mesh_draw_t *d, const nt_gfx_mesh_info_t *mesh_info, const nt_gfx_texture_binding_t *draw, uint32_t offset, uint32_t count) {
-    nt_gfx_bind_pipeline(d->pipeline);
+static void mesh_record(nt_mesh_draw_t *d, nt_pipeline_t pipeline, const nt_gfx_mesh_info_t *mesh_info, const nt_gfx_texture_binding_t *draw, uint32_t offset, uint32_t count) {
+    nt_gfx_bind_pipeline(pipeline);
     if (d->material.id != d->applied_material) {
         nt_material_apply(d->material, draw, draw != NULL ? 1U : 0U);
         d->applied_material = d->material.id;
@@ -107,7 +105,7 @@ void nt_mesh_renderer_draw_one(nt_mesh_t mesh, nt_material_t material, nt_instan
     NT_ASSERT(mat_info != NULL && mesh_info != NULL && "mesh draw references a destroyed material or mesh");
     nt_mesh_draw_t draw = {.instance_layout = layout, .instances = instances};
     if (mesh_resolve(&draw, material, mat_info, mesh)) {
-        mesh_record(&draw, mesh_info, draw_texture, offset, count);
+        mesh_record(&draw, mat_info->pipeline, mesh_info, draw_texture, offset, count);
     }
 }
 
@@ -165,6 +163,6 @@ void nt_mesh_renderer_draw_list(uint32_t stream, const nt_render_item_t *items, 
             nt_mesh_instance_world_rows(dst->world_rows, transform_view.world_matrices[transform_index]);
             dst->color = drawable_view.colors_packed[drawable_index];
         }
-        mesh_record(&draw, mesh_info, NULL, offset, instance_count);
+        mesh_record(&draw, mat_info->pipeline, mesh_info, NULL, offset, instance_count);
     }
 }

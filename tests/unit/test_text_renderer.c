@@ -178,26 +178,6 @@ void test_utf8_decode_ascii(void) {
     TEST_ASSERT_EQUAL_UINT32(3, text_quad_count());
 }
 
-void test_text_renderer_forwards_material_blend_state(void) {
-    nt_blend_state_t blend = nt_blend_alpha();
-    blend.constant_color[2] = 0.75F;
-    blend.src_rgb = NT_BLEND_CONSTANT_COLOR;
-    blend.dst_rgb = NT_BLEND_ONE_MINUS_DST_COLOR;
-    blend.src_alpha = NT_BLEND_SRC_ALPHA_SATURATE;
-    blend.dst_alpha = NT_BLEND_ONE_MINUS_DST_ALPHA;
-    blend.op_rgb = NT_BLEND_OP_SUBTRACT;
-    blend.op_alpha = NT_BLEND_OP_MAX;
-    nt_gfx_fake_reset();
-    nt_material_t material = create_test_material_with_blend(blend);
-
-    nt_test_frame_finish_links();
-    select_material(material);
-    draw_and_execute();
-
-    nt_blend_state_t actual = nt_gfx_fake_last_pipeline_desc().state.blend;
-    TEST_ASSERT_EQUAL_MEMORY(&blend, &actual, sizeof(blend));
-}
-
 /* The font texture lands on the unit its program assigned. */
 void test_text_renderer_font_texture_lands_on_its_program_unit(void) {
     nt_material_t material = create_test_material_with_blend(nt_blend_alpha());
@@ -536,61 +516,6 @@ void test_material_params_bind_once_per_change(void) {
     TEST_ASSERT_EQUAL_MEMORY(green, staging + nt_gfx_fake_ubo_bind_at(0).offset, sizeof(green));
 }
 
-/* Two materials on one program and one render state are one pipeline: the key is
- * the pipeline signature, not the material's identity. */
-void test_materials_sharing_a_program_share_one_pipeline(void) {
-    nt_gfx_fake_reset();
-    const nt_test_shaders_t shared = make_shaders();
-    nt_material_t a = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .state = {.blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE}});
-    nt_material_t b = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .state = {.blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE}});
-
-    nt_test_frame_finish_links();
-    select_material(a);
-    draw_and_execute();
-    select_material(b);
-    draw_and_execute();
-
-    TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_pipeline_create_count());
-}
-
-/* Render state is folded in, so one program with two states is two pipelines. */
-void test_one_program_with_two_render_states_builds_two_pipelines(void) {
-    nt_gfx_fake_reset();
-    const nt_test_shaders_t shared = make_shaders();
-    nt_material_t opaque_mat = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .state = {.blend = nt_blend_opaque(), .cull_mode = NT_CULL_NONE}});
-    nt_material_t blended = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .state = {.blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE}});
-
-    nt_test_frame_finish_links();
-    select_material(opaque_mat);
-    draw_and_execute();
-    select_material(blended);
-    draw_and_execute();
-
-    TEST_ASSERT_EQUAL_UINT32(2U, nt_gfx_fake_pipeline_create_count());
-}
-
-/* Programs come out of the pool in creation order, so two shader pairs get
- * neighbouring ids; one cull step on the neighbour must not land on the same key. */
-void test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines(void) {
-    nt_gfx_fake_reset();
-    const nt_test_shaders_t p0 = make_shaders();
-    const nt_test_shaders_t p1 = make_shaders();
-    nt_material_t a = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(p0), .state = {.blend = nt_blend_alpha(), .cull_mode = NT_CULL_BACK}});
-    nt_material_t b = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(p1), .state = {.blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE}});
-
-    nt_test_frame_finish_links();
-    nt_gfx_fake_draw_trace_reset(true);
-    select_material(a);
-    draw_and_execute();
-    select_material(b);
-    draw_and_execute();
-
-    TEST_ASSERT_EQUAL_UINT32(2U, nt_gfx_fake_pipeline_create_count());
-    TEST_ASSERT_EQUAL_UINT32(2U, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(a)->pipeline.id, nt_gfx_fake_draw_trace_at(0).pipeline.id);
-    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(b)->pipeline.id, nt_gfx_fake_draw_trace_at(1).pipeline.id);
-}
-
 /* Reusing the program slot changes its generation. The next selection must resolve
  * the replacement even when the material handle is unchanged. */
 void test_a_reused_program_slot_does_not_hit_the_dead_entry(void) {
@@ -603,7 +528,6 @@ void test_a_reused_program_slot_does_not_hit_the_dead_entry(void) {
     nt_test_frame_finish_links();
     select_material(mat);
     draw_and_execute();
-    TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_pipeline_create_count());
 
     nt_test_frame_close();
     nt_resource_clear(shaders.fs);
@@ -614,10 +538,12 @@ void test_a_reused_program_slot_does_not_hit_the_dead_entry(void) {
     TEST_ASSERT_NOT_EQUAL_UINT32(dead.id, nt_material_get_info(mat)->pipeline.id);
     open_frame();
 
+    nt_gfx_fake_draw_trace_reset(true);
     select_material(mat);
     draw_and_execute();
 
-    TEST_ASSERT_EQUAL_UINT32(2U, nt_gfx_fake_pipeline_create_count());
+    TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_draw_trace_count());
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat)->pipeline.id, nt_gfx_fake_draw_trace_at(0).pipeline.id);
 }
 
 /* One glyph slot: 'A' takes it, B and C find every slot in use this frame and draw as tofu. */
@@ -732,48 +658,6 @@ void test_unready_font_skips_glyph_and_decoration_uploads(void) {
     open_frame();
 }
 
-/* Alternating UI materials should reuse cached pipelines instead of rebuilding their VAOs. */
-void test_switching_back_to_a_material_reuses_its_pipeline(void) {
-    nt_gfx_fake_reset();
-    nt_material_t a = create_test_material_with_blend(nt_blend_alpha());
-    nt_material_t b = create_test_material_with_blend(nt_blend_opaque());
-
-    nt_test_frame_finish_links();
-    select_material(a);
-    draw_and_execute();
-    select_material(b);
-    draw_and_execute();
-    select_material(a);
-    draw_and_execute();
-
-    /* Three switches, two distinct materials: the third must be a cache hit. */
-    TEST_ASSERT_EQUAL_UINT32(2U, nt_gfx_fake_pipeline_create_count());
-}
-
-/* Shutdown leaves nothing behind: the next draw builds a pipeline for the new
- * program rather than reusing the entry built on the old one. */
-void test_a_new_program_after_shutdown_does_not_reuse_the_old_pipeline(void) {
-    const nt_test_shaders_t shaders = make_shaders();
-    nt_gfx_fake_reset();
-    nt_material_t mat = create_test_material_on(shaders, nt_blend_opaque());
-    const nt_test_shaders_t next = make_shaders();
-
-    nt_test_frame_finish_links();
-    select_material(mat);
-    draw_and_execute();
-    TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_pipeline_create_count());
-
-    nt_test_frame_close();
-    nt_text_renderer_shutdown();
-    nt_test_use_shaders(shaders, next);
-    open_frame();
-
-    select_material(mat);
-    draw_and_execute();
-
-    TEST_ASSERT_EQUAL_UINT32(2U, nt_gfx_fake_pipeline_create_count());
-}
-
 /* Until the next nt_material_step a material still names a program its shader took along: the selection
  * draws nothing rather than trapping. */
 void test_a_destroyed_program_draws_nothing(void) {
@@ -836,7 +720,7 @@ void test_context_loss_recovers_without_a_restore_call(void) {
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(first));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(first));
 
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
@@ -1247,7 +1131,6 @@ int main(void) {
     RUN_TEST(test_embolden_off_rejects_nonzero_before_drawing);
 #endif
     RUN_TEST(test_utf8_decode_ascii);
-    RUN_TEST(test_text_renderer_forwards_material_blend_state);
     RUN_TEST(test_text_renderer_font_texture_lands_on_its_program_unit);
     RUN_TEST(test_text_renderer_rejects_unrelated_second_sampler);
     RUN_TEST(test_utf8_decode_cyrillic);
@@ -1277,15 +1160,10 @@ int main(void) {
     RUN_TEST(test_a_destroyed_program_draws_nothing);
     RUN_TEST(test_vertex_input_create_that_meets_a_loss_draws_nothing);
     RUN_TEST(test_context_loss_recovers_without_a_restore_call);
-    RUN_TEST(test_materials_sharing_a_program_share_one_pipeline);
-    RUN_TEST(test_one_program_with_two_render_states_builds_two_pipelines);
-    RUN_TEST(test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines);
     RUN_TEST(test_a_reused_program_slot_does_not_hit_the_dead_entry);
     RUN_TEST(test_full_glyph_cache_still_draws_the_entire_run);
     RUN_TEST(test_decoration_only_run_draws);
     RUN_TEST(test_unready_font_skips_glyph_and_decoration_uploads);
-    RUN_TEST(test_switching_back_to_a_material_reuses_its_pipeline);
-    RUN_TEST(test_a_new_program_after_shutdown_does_not_reuse_the_old_pipeline);
     RUN_TEST(test_draw_n_matches_draw);
     RUN_TEST(test_draw_n_letter_spacing_advances_pen);
     RUN_TEST(test_draw_n_line_leading_advances_pen_y);

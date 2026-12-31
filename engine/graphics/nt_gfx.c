@@ -2222,8 +2222,6 @@ nt_texture_t nt_gfx_render_target_color(nt_render_target_t rt) {
 
 bool nt_gfx_render_target_valid(nt_render_target_t rt) { return nt_pool_valid(&s_gfx.render_target_pool, rt.id); }
 
-bool nt_gfx_pipeline_valid(nt_pipeline_t pip) { return nt_pool_valid(&s_gfx.pipeline_pool, pip.id); }
-
 bool nt_gfx_vertex_input_valid(nt_vertex_input_t vi) { return nt_pool_valid(&s_gfx.vertex_input_pool, vi.id); }
 
 bool nt_gfx_pipeline_ready(nt_pipeline_t pip) {

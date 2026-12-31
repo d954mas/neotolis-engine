@@ -820,7 +820,7 @@ static void test_rejected_pipeline_bind_preserves_vertex_input(void) {
     nt_pipeline_t stale =
         nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src}), .fragment_shader = doomed_fs});
     nt_gfx_destroy_shader(doomed_fs);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(stale));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(stale));
 
     nt_vertex_input_t vi_full = make_vi(make_vbo(s_full), (nt_buffer_t){0});
 
@@ -1561,7 +1561,7 @@ static void test_destroy_current_program_then_relink_reissues_use_program(void) 
     nt_shader_t fs_q = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
     nt_pipeline_t pip_q = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs_q});
     nt_test_gfx_link_wait(pip_q, g_nt_window.fb_width, g_nt_window.fb_height);
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip_q));
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(pip_q));
 
     begin_black_pass();
     install_state_counters();

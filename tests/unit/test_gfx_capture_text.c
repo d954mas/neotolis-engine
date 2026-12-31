@@ -925,7 +925,7 @@ static void test_a_run_writes_each_source_once(void) {
     assert_no_sources(d[0]);
     /* The shaders own their sources: one released now, the others at shutdown (AddressSanitizer checks both releases). */
     nt_gfx_destroy_shader(fs2);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(p2));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(p2));
 }
 
 /* A stage that does not fit leaves its program UNKNOWN; the other stage and later smaller sources still land. The

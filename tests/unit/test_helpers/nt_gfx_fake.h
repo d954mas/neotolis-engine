@@ -21,10 +21,9 @@ void nt_gfx_fake_set_block(uint32_t slot, uint32_t size);
 
 /* Draw trace: recorded by the fake backend, so the engine's draw path stays
  * free of test bookkeeping. pipeline is the FRONTEND handle of the pipeline the
- * fake backend last bound, program the slot its shader pair links in. */
+ * fake backend last bound. */
 typedef struct {
     nt_pipeline_t pipeline;
-    uint32_t program;
     uint32_t first_index;  /* indexed draws only */
     uint32_t num_indices;  /* 0 on a non-indexed draw */
     uint32_t first_vertex; /* non-indexed draws only */

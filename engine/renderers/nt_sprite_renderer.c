@@ -34,7 +34,6 @@ _Static_assert(NT_SPRITE_RENDERER_MAX_LAYOUTS <= 65535, "NT_SPRITE_RENDERER_MAX_
 typedef struct {
     nt_material_t material;
     const nt_material_info_t *info;
-    nt_pipeline_t pipeline;
     nt_vertex_input_t vertex_input;
     uint32_t stride; /* 20 + attr_map_count * 16 */
     uint64_t frame;  /* gfx frame of the selection */
@@ -180,7 +179,7 @@ static nt_vertex_input_t find_or_create_vertex_input(const nt_material_info_t *m
 // #endregion
 
 // #region material
-/* A pipeline not ready or a failed vertex input leaves the material not drawable (pipeline 0)
+/* A pipeline not ready or a failed vertex input leaves the material not drawable (vertex input 0)
  * until the next resolve retries. */
 static void resolve_material(nt_material_t mat, const nt_material_info_t *mi, nt_sprite_material_t *out) {
     /* A zero budget would make every sprite silently vanish. */
@@ -190,7 +189,6 @@ static void resolve_material(nt_material_t mat, const nt_material_info_t *mi, nt
     out->info = mi;
     out->stride = (uint32_t)NT_SPRITE_BASE_STRIDE + ((uint32_t)mi->attr_map_count * 16U);
     out->vertex_input = nt_gfx_pipeline_ready(mi->pipeline) ? find_or_create_vertex_input(mi) : NT_VERTEX_INPUT_INVALID;
-    out->pipeline = out->vertex_input.id != 0 ? mi->pipeline : (nt_pipeline_t){0};
     if (s_sprite.page_name.value == 0) {
         s_sprite.page_name = nt_hash32_str("u_texture");
     }
@@ -199,7 +197,7 @@ static void resolve_material(nt_material_t mat, const nt_material_info_t *mi, nt
 /* Pipeline first: the material's block and texture set land on its program. The atlas page is a
  * draw texture with its own default sampler; a program that does not sample it ignores it. */
 static void record_state(const nt_sprite_material_t *m, uint32_t page_tex) {
-    nt_gfx_bind_pipeline(m->pipeline);
+    nt_gfx_bind_pipeline(m->info->pipeline);
     const nt_gfx_texture_binding_t page = {.name = s_sprite.page_name, .texture = {.id = page_tex}, .sampler = NT_SAMPLER_DEFAULT};
     nt_material_apply(m->material, &page, 1);
     nt_gfx_bind_vertex_input(m->vertex_input);
@@ -238,8 +236,8 @@ static void capture_emit(const nt_sprite_alloc_t *a, uint32_t stride, uint32_t v
 static bool emit_begin(uint32_t page_tex, uint32_t vertex_count, uint32_t index_count, nt_sprite_alloc_t *a) {
     const nt_sprite_material_t *m = &s_sprite.current;
     NT_ASSERT(m->frame == g_nt_gfx.counters.frame_sequence && "sprite emit: call nt_sprite_renderer_set_material in this frame");
-    if (m->pipeline.id == 0) {
-        NT_GFX_NOTE("sprite", NT_NOTE_STR("material", m->info->label), NT_NOTE_HANDLE("page", NT_GFX_OBJECT_TEXTURE, page_tex), NT_NOTE_STR("drop", "program not ready"));
+    if (m->vertex_input.id == 0) {
+        NT_GFX_NOTE("sprite", NT_NOTE_STR("material", m->info->label), NT_NOTE_HANDLE("page", NT_GFX_OBJECT_TEXTURE, page_tex), NT_NOTE_STR("drop", "pipeline not ready"));
         return false;
     }
     NT_GFX_NOTE("sprite", NT_NOTE_STR("material", m->info->label), NT_NOTE_HANDLE("page", NT_GFX_OBJECT_TEXTURE, page_tex));
@@ -777,8 +775,8 @@ void nt_sprite_renderer_draw_list(const nt_render_item_t *items, uint32_t count)
         if (mat->id != m.material.id) {
             resolve_material(*mat, mat_info, &m);
         }
-        if (m.pipeline.id == 0) {
-            NT_GFX_NOTE("sprite", NT_NOTE_STR("material", mat_info->label), NT_NOTE_HANDLE("page", NT_GFX_OBJECT_TEXTURE, page_tex), NT_NOTE_STR("drop", "program not ready"));
+        if (m.vertex_input.id == 0) {
+            NT_GFX_NOTE("sprite", NT_NOTE_STR("material", mat_info->label), NT_NOTE_HANDLE("page", NT_GFX_OBJECT_TEXTURE, page_tex), NT_NOTE_STR("drop", "pipeline not ready"));
             run_start = run_end;
             continue;
         }

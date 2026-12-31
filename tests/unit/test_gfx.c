@@ -250,18 +250,6 @@ void test_gfx_defaults_applied(void) {
     nt_gfx_begin_frame(0, 0);
 }
 
-/* ---- Pipeline: create with valid shaders, destroy ---- */
-
-void test_gfx_make_pipeline(void) {
-    nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "v"});
-    nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "f"});
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, vs.id);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, fs.id);
-
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
-}
-
 /* ---- State machine: valid frame cycle ---- */
 
 void test_gfx_state_machine_valid_cycle(void) {
@@ -281,14 +269,13 @@ void test_gfx_double_destroy_shader(void) {
 
 /* Zero also fills the stages of a free program slot, so the invalid handle must match none. */
 void test_gfx_destroy_shader_ignores_the_invalid_handle(void) {
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
+    (void)nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
         .vertex_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "v"}),
         .fragment_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "f"}),
     });
     const uint32_t destroys = g_nt_gfx.counters.accepted[NT_GFX_OP_DESTROY];
     nt_gfx_destroy_shader((nt_shader_t){0});
     TEST_ASSERT_EQUAL_UINT32(destroys, g_nt_gfx.counters.accepted[NT_GFX_OP_DESTROY]);
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip));
 }
 
 /* ---- Double destroy: buffer ---- */
@@ -366,16 +353,6 @@ void test_gfx_neighbouring_shader_pairs_stay_distinct(void) {
     TEST_ASSERT_EQUAL_UINT32(4, nt_gfx_fake_program_create_count());
 }
 
-/* ---- Pipeline: valid after create, ready once a begin_frame finished the link ---- */
-
-void test_gfx_pipeline_valid_and_ready(void) {
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()});
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip));
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip));
-    nt_test_gfx_link_wait(pip, 0, 0);
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(pip));
-}
-
 /* ---- Pipeline: either stage takes it along ---- */
 
 void test_gfx_destroying_either_shader_invalidates_the_pipeline(void) {
@@ -384,7 +361,6 @@ void test_gfx_destroying_either_shader_invalidates_the_pipeline(void) {
         nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = stages[0], .fragment_shader = stages[1]});
         nt_test_gfx_link_wait(pip, 0, 0);
         nt_gfx_destroy_shader(stages[role]);
-        TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip));
         TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip));
         EXPECT_ASSERT(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = stages[0], .fragment_shader = stages[1]})); /* the pair is gone with its shader */
     }
@@ -457,7 +433,6 @@ void test_gfx_make_pipeline_asserts_invalid_shader(void) {
 void test_gfx_pipeline_links_at_a_begin_frame(void) {
     nt_gfx_fake_hold_program_links(true);
     nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()});
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip));
     TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip));
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
 
@@ -495,8 +470,6 @@ void test_gfx_destroy_shader_while_linking_frees_the_slot(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0); /* one poll found both links unfinished */
     nt_gfx_destroy_shader(doomed_fs);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pending));
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(neighbour));
 
     /* The destroyed link is gone: the fake's per-slot record asserts if begin_frame finished it. */
     nt_gfx_fake_hold_program_links(false);
@@ -511,7 +484,7 @@ void test_gfx_destroy_shader_while_linking_frees_the_slot(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(reused));
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pending));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pending));
 }
 
 /* ---- A backend failure on a context that reads live waits for the browser's loss report ---- */
@@ -541,7 +514,7 @@ void test_gfx_late_loss_report_recovers(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip)); /* the reported loss frees the pipeline with its link */
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip)); /* the reported loss frees the pipeline with its link */
 
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
@@ -550,7 +523,7 @@ void test_gfx_late_loss_report_recovers(void) {
     nt_pipeline_t fresh = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()});
     nt_test_gfx_link_wait(fresh, 0, 0);
     TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(fresh));
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip));
 }
 
 /* ---- Pipeline: a lost context yields an invalid handle, not an assert ---- */
@@ -566,7 +539,7 @@ void test_gfx_link_that_meets_a_loss_returns_invalid(void) {
     nt_gfx_fake_set_context_lost(false);
 
     TEST_ASSERT_EQUAL_UINT32(0, pip.id);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip));
 }
 
 /* The aftermath of a loss, not the loss itself: the context is back, the stage
@@ -605,7 +578,7 @@ void test_gfx_make_pipeline_rejects_a_stage_left_unready_by_a_loss(void) {
     TEST_ASSERT_EQUAL_UINT32(0, pip.id);
     TEST_ASSERT_EQUAL_UINT32(0, dead_vs.id);
     TEST_ASSERT_EQUAL_UINT32(0, dead_fs.id);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip));
     /* Rejected before the backend, so no GL program leaked on the way out. */
     TEST_ASSERT_EQUAL_UINT32(links_before, nt_gfx_fake_program_create_count());
 }
@@ -634,7 +607,6 @@ void test_gfx_context_loss_frees_every_shader_pair(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     for (uint32_t i = 0; i < 4; i++) {
-        TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(old[i]));
         TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(old[i]));
     }
     nt_gfx_fake_set_context_lost(false);
@@ -655,7 +627,7 @@ void test_gfx_context_loss_frees_every_shader_pair(void) {
     nt_gfx_begin_frame(0, 0);
     for (uint32_t i = 0; i < 4; i++) {
         TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(fresh[i]));
-        TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(old[i]));
+        TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(old[i]));
     }
 }
 
@@ -1075,7 +1047,7 @@ static husks_t make_husks(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_lost);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(h.pipeline));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(h.pipeline));
     TEST_ASSERT_FALSE(nt_gfx_texture_ready(h.texture));
     return h;
 }
@@ -1098,7 +1070,7 @@ void test_gfx_husks_skip_the_backend_and_their_slots_are_reused_after_restore(vo
     husks_t fresh = make_primaries();
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(h.pipeline.id), nt_pool_slot_index(fresh.pipeline.id));
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(h.texture.id), nt_pool_slot_index(fresh.texture.id));
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(h.pipeline));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(h.pipeline));
     TEST_ASSERT_FALSE(nt_gfx_texture_ready(h.texture));
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(fresh.texture));
     TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(fresh.texture.id), nt_gfx_test_texture_backend_id(fresh.texture));
@@ -1203,7 +1175,6 @@ void test_gfx_context_restore_yields_a_new_pipeline_handle(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_set_context_lost(false);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(old));
     TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(old));
 
     nt_shader_t pending_vs = make_test_vs();
@@ -1224,7 +1195,7 @@ void test_gfx_context_restore_yields_a_new_pipeline_handle(void) {
 
     TEST_ASSERT_NOT_EQUAL_UINT32(old.id, fresh.id); /* generation moved on */
     TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(fresh));
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(old));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(old));
 }
 
 /* A background tab loses and restores the context between two iterations; the
@@ -1264,7 +1235,7 @@ void test_gfx_destroy_shader_destroys_only_its_pipelines(void) {
     const uint32_t destroys = g_nt_gfx.counters.accepted[NT_GFX_OP_DESTROY];
     nt_gfx_destroy_shader(doomed_fs);
     TEST_ASSERT_EQUAL_UINT32(destroys + 6U, g_nt_gfx.counters.accepted[NT_GFX_OP_DESTROY]);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(a) || nt_gfx_pipeline_valid(b) || nt_gfx_pipeline_valid(c));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(a) || nt_gfx_pipeline_ready(b) || nt_gfx_pipeline_ready(c));
     TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(untouched));
     TEST_ASSERT_EQUAL_UINT32(untouched.id, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs}).id);
 
@@ -1290,6 +1261,7 @@ static void expect_pipeline_blend_assert(nt_blend_state_t blend) {
         .fragment_shader = fs,
         .state = {.blend = blend},
     }));
+    TEST_ASSERT_NOT_NULL(strstr(s_assert_expr, "invalid render state"));
 }
 
 static void expect_pipeline_blend_accept(nt_blend_state_t blend) {
@@ -1318,7 +1290,7 @@ void test_gfx_pipeline_context_lost_returns_invalid(void) {
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&desc).id);
     nt_gfx_fake_set_context_lost(false);
 
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip));
 }
 
 void test_gfx_pipeline_pool_full_asserts(void) {
@@ -1376,22 +1348,6 @@ void test_gfx_freed_pipeline_slots_are_reused_low_first(void) {
     TEST_ASSERT_EQUAL_UINT32(1, nt_pool_slot_index(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs}).id));
 }
 
-/* A dead pair's keys go with its slots: the pair reusing the link slot makes its own pipeline. */
-void test_gfx_make_pipeline_after_shader_destroy_creates_again(void) {
-    nt_gfx_fake_reset();
-    nt_shader_t vs = make_test_vs();
-    nt_shader_t fs = make_test_fs();
-    nt_pipeline_t old_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
-    nt_gfx_destroy_shader(fs);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(old_pip));
-
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = make_test_fs()});
-    TEST_ASSERT_EQUAL_UINT32(nt_pool_slot_index(old_pip.id), nt_pool_slot_index(pip.id));
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip));
-    TEST_ASSERT_NOT_EQUAL_UINT32(old_pip.id, pip.id);
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_pipeline_create_count());
-}
-
 /* A loss latched mid-frame keeps the slots until the next frame wipes them; make must not hand
  * one out in between. */
 void test_gfx_make_pipeline_misses_while_a_loss_is_latched(void) {
@@ -1402,7 +1358,7 @@ void test_gfx_make_pipeline_misses_while_a_loss_is_latched(void) {
     g_nt_gfx.context_lost = false;
 }
 
-/* The wipe empties the keys, so a desc that hit before the loss misses after it: its shaders have no GL object. */
+/* A loss clears the shader pairs, so a desc that hit before it misses after it: its shaders have no GL object. */
 void test_gfx_make_pipeline_misses_after_a_loss_even_after_a_hit(void) {
     const nt_pipeline_desc_t desc = {.vertex_shader = make_test_vs(), .fragment_shader = make_test_fs()};
     nt_test_gfx_link_wait(nt_gfx_make_pipeline(&desc), 0, 0);
@@ -2405,7 +2361,7 @@ static frame_rule_objects_t make_frame_rule_objects(void) {
     o.color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8});
     o.rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = o.color});
     o.mesh = nt_gfx_activate_mesh(blob, (uint32_t)sizeof(blob));
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(o.pip) && nt_gfx_vertex_input_valid(o.vi) && nt_gfx_render_target_valid(o.rt) && o.mesh != 0);
+    TEST_ASSERT_TRUE(o.pip.id != 0 && nt_gfx_vertex_input_valid(o.vi) && nt_gfx_render_target_valid(o.rt) && o.mesh != 0);
     return o;
 }
 
@@ -2444,7 +2400,7 @@ void test_frame_rule_rejects_every_live_destroy_while_drawn(void) {
     nt_gfx_destroy_shader(o.fs);
     TEST_ASSERT_FALSE(nt_gfx_render_target_valid(o.rt));
     TEST_ASSERT_FALSE(nt_gfx_vertex_input_valid(o.vi));
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(o.pip));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(o.pip));
     nt_gfx_begin_frame(0, 0);
 }
 
@@ -3269,7 +3225,7 @@ void test_gfx_pipeline_slots_freed_by_context_loss(void) {
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0); /* recovery completes */
 
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip));
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pip); /* stale: ordinary invalid path, no trap */
     nt_gfx_end_pass();
@@ -3375,7 +3331,7 @@ void test_gfx_failed_bind_drops_the_previous_pipeline(void) {
     nt_gfx_end_pass();
     nt_gfx_end_frame();
 
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(live));
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(live));
     nt_gfx_destroy_shader(vs);
     nt_gfx_destroy_shader(fs);
 }
@@ -4124,7 +4080,6 @@ int main(void) {
     RUN_TEST(test_gfx_make_destroy_shader);
     RUN_TEST(test_gfx_make_destroy_buffer);
     RUN_TEST(test_gfx_defaults_applied);
-    RUN_TEST(test_gfx_make_pipeline);
     RUN_TEST(test_gfx_state_machine_valid_cycle);
     RUN_TEST(test_gfx_double_destroy_shader);
     RUN_TEST(test_gfx_destroy_shader_ignores_the_invalid_handle);
@@ -4155,7 +4110,6 @@ int main(void) {
     RUN_TEST(test_gfx_destroy_shader_destroys_only_its_pipelines);
     RUN_TEST(test_gfx_equal_shader_pairs_share_one_link);
     RUN_TEST(test_gfx_neighbouring_shader_pairs_stay_distinct);
-    RUN_TEST(test_gfx_pipeline_valid_and_ready);
     RUN_TEST(test_gfx_destroying_either_shader_invalidates_the_pipeline);
     RUN_TEST(test_gfx_pipeline_slot_reused_after_shader_destroy);
     RUN_TEST(test_gfx_program_pool_full_asserts);
@@ -4174,7 +4128,6 @@ int main(void) {
     RUN_TEST(test_gfx_pipeline_pool_full_asserts);
     RUN_TEST(test_gfx_make_pipeline_returns_the_live_pipeline_of_an_equal_desc);
     RUN_TEST(test_gfx_make_pipeline_lane_variants_on_neighbouring_pairs_stay_distinct);
-    RUN_TEST(test_gfx_make_pipeline_after_shader_destroy_creates_again);
     RUN_TEST(test_gfx_freed_pipeline_slots_are_reused_low_first);
     RUN_TEST(test_gfx_make_pipeline_misses_while_a_loss_is_latched);
     RUN_TEST(test_gfx_make_pipeline_misses_after_a_loss_even_after_a_hit);

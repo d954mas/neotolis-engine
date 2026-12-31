@@ -655,6 +655,34 @@ static void test_link_with_a_stage_left_unready_by_a_loss_ends_unready(void) {
     TEST_ASSERT_EQUAL_UINT32(NT_GFX_RESULT_UNREADY, result_of(nt_gfx_capture_read(), NT_GFX_OP_CREATE, NT_GFX_OBJECT_PIPELINE));
 }
 
+/* The CREATE of a pipeline that links its pair holds the CREATE of the program, which names the pair. */
+static void test_pipeline_create_nests_the_link_of_its_pair(void) {
+    record_next_frame();
+    const nt_pipeline_desc_t desc = nt_gfx_fake_pipeline_desc(NULL, 0);
+    (void)nt_gfx_make_pipeline(&desc);
+    nt_gfx_end_frame();
+    nt_gfx_begin_frame(0, 0);
+    const nt_gfx_capture_view_t capture = nt_gfx_capture_read();
+    uint32_t pipeline_op = 0; /* record index + 1, as in link */
+    uint32_t links = 0;
+    for (uint32_t i = 0; i < capture.count; i++) {
+        const nt_gfx_event_t *e = &capture.events[i];
+        if (e->kind != NT_GFX_EVENT_OP || e->operation != NT_GFX_OP_CREATE) {
+            continue;
+        }
+        if (e->object_kind == NT_GFX_OBJECT_PIPELINE) {
+            pipeline_op = i + 1U;
+        } else if (e->object_kind == NT_GFX_OBJECT_PROGRAM) {
+            links++;
+            TEST_ASSERT_NOT_EQUAL_UINT32(0, pipeline_op);
+            TEST_ASSERT_EQUAL_UINT32(pipeline_op, e->link);
+            TEST_ASSERT_EQUAL_UINT32(desc.vertex_shader.id, e->data.program.vertex_shader);
+            TEST_ASSERT_EQUAL_UINT32(desc.fragment_shader.id, e->data.program.fragment_shader);
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT32(1, links);
+}
+
 /* Loss frees render targets like vertex inputs, so the restore defines none. */
 static void test_restore_defines_no_render_targets(void) {
     nt_render_target_t target = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_RGBA8})});
@@ -1597,6 +1625,7 @@ int main(void) {
     RUN_TEST(test_restore_meeting_a_new_loss_stays_lost_and_the_next_restore_works);
     RUN_TEST(test_lazy_sampler_recreate_on_a_latched_loss_ends_context_lost);
     RUN_TEST(test_link_with_a_stage_left_unready_by_a_loss_ends_unready);
+    RUN_TEST(test_pipeline_create_nests_the_link_of_its_pair);
     RUN_TEST(test_restore_defines_no_render_targets);
     RUN_TEST(test_pipeline_cache_hit_defines_nothing_and_keeps_the_label);
     RUN_TEST(test_pipelines_of_one_pair_show_their_own_labels);

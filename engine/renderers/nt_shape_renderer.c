@@ -952,7 +952,7 @@ void nt_shape_renderer_flush(void) {
     /* Each shader pair finishes linking on its own frame; until all do, queued shapes are dropped. */
     if (!nt_gfx_pipeline_ready(s_shape.gpu.fill_pip[d]) || !nt_gfx_pipeline_ready(s_shape.gpu.batch_pip[d]) || !nt_gfx_pipeline_ready(s_shape.gpu.wire_pip[d]) ||
         !nt_gfx_pipeline_ready(s_shape.gpu.line_pip[d])) {
-        NT_GFX_NOTE("shape", NT_NOTE_STR("drop", "program not ready"));
+        NT_GFX_NOTE("shape", NT_NOTE_STR("drop", "pipeline not ready"));
         drop_queues();
         return;
     }

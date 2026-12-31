@@ -1113,8 +1113,8 @@ static void test_destroying_a_stage_leaves_another_programs_pipeline_drawing(voi
     test_target_t target = make_test_target(4, 4, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_DEPTH24);
 
     nt_gfx_destroy_shader(doomed_fs);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip_a));
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip_b));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip_a));
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(pip_b));
 
     uint8_t pixels[4 * 4 * 4] = {0};
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_color = {0.0F, 0.0F, 0.0F, 1.0F}, .clear_depth = 1.0F});
@@ -2146,7 +2146,7 @@ static void test_failed_link_records_both_compile_statuses_without_driver_logs(v
             char fields[64];
             (void)snprintf(fields, sizeof(fields), "program link stages: vs_compile=%d fs_compile=%d", s_vertex_compiled, s_fragment_compiled);
             char identity[64];
-            (void)snprintf(identity, sizeof(identity), "program %u/GL %u link: link failed: ", nt_pool_slot_index(pipeline.id), s_failed_link_program);
+            (void)snprintf(identity, sizeof(identity), "/GL %u link: link failed: ", s_failed_link_program);
             TEST_ASSERT_EQUAL_STRING(fields, s_previous_failure_log);
             TEST_ASSERT_NOT_NULL(strstr(s_program_failure_log, identity));
             TEST_ASSERT_NOT_NULL(strstr(s_program_failure_log, "\"failure/stages\""));
@@ -2165,8 +2165,8 @@ static void test_destroying_a_stage_drops_its_pending_links_only(void) {
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "out vec4 color; void main() { color = vec4(0.0, 1.0, 0.0, 1.0); }"});
     nt_shader_t doomed_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main() { gl_Position = vec4(0.0); }"});
     nt_shader_t doomed_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "out vec4 color; void main() { color = vec4(1.0, 0.0, 0.0, 1.0); }"});
-    nt_pipeline_t doomed_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = doomed_fs, .label = "cascade/by-fs"});
-    nt_pipeline_t by_vs = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = doomed_vs, .fragment_shader = fs, .label = "cascade/by-vs"});
+    (void)nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = doomed_fs, .label = "cascade/by-fs"});
+    (void)nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = doomed_vs, .fragment_shader = fs, .label = "cascade/by-vs"});
     nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .label = "cascade/kept"});
 
     /* No begin_frame ran since the links started, so all three are pending. */
@@ -2178,8 +2178,6 @@ static void test_destroying_a_stage_drops_its_pending_links_only(void) {
     nt_gfx_destroy_shader(doomed_vs);
     TEST_ASSERT_EQUAL_UINT32(programs + 2U, g_nt_gfx.counters.gl[NT_GFX_GL_glDeleteProgram]);
     TEST_ASSERT_EQUAL_UINT32(shaders + 2U, g_nt_gfx.counters.gl[NT_GFX_GL_glDeleteShader]);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(doomed_pipeline) || nt_gfx_pipeline_valid(by_vs) || nt_gfx_pipeline_valid(doomed_pipeline));
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pipeline) && nt_gfx_pipeline_valid(pipeline));
     TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
 
     nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);

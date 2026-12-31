@@ -236,7 +236,7 @@ void test_the_pipeline_has_the_shaders_and_the_state(void) {
     d.state.blend.constant_color[1] = 0.5F;
     d.state.blend.constant_color[2] = 0.75F;
     d.state.blend.constant_color[3] = 1.0F;
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(nt_material_get_info(nt_material_create(&d))->pipeline));
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_material_get_info(nt_material_create(&d))->pipeline.id);
     const nt_pipeline_desc_t pipeline = nt_gfx_fake_last_pipeline_desc();
     TEST_ASSERT_EQUAL_UINT32(nt_resource_get(d.vertex_shader), pipeline.vertex_shader.id);
     TEST_ASSERT_EQUAL_UINT32(nt_resource_get(d.fragment_shader), pipeline.fragment_shader.id);
@@ -271,6 +271,12 @@ void test_materials_with_one_pair_link_once(void) {
     TEST_ASSERT_NOT_EQUAL_UINT32(nt_material_get_info(opaque)->pipeline.id, nt_material_get_info(blended)->pipeline.id);
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_program_create_count());
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_pipeline_create_count());
+
+    d.vertex_shader = nt_test_fake_shaders(NULL, 0).vs;
+    step();
+    const nt_material_t other_pair = nt_material_create(&d);
+    TEST_ASSERT_NOT_EQUAL_UINT32(nt_material_get_info(blended)->pipeline.id, nt_material_get_info(other_pair)->pipeline.id);
+    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_program_create_count());
 }
 
 /* The location packs into the vertex-input key, so a bad one is rejected here and not on the first draw. */
@@ -383,27 +389,6 @@ void test_pool_full_returns_invalid(void) {
 
 static nt_material_t make_shader_material(nt_test_shaders_t shaders) { return nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .label = "test_material"}); }
 
-/* What a material without state fields asks for: a zeroed desc tests depth, once enabled, with LEQUAL. */
-static nt_pipeline_t make_default_pipeline(nt_test_shaders_t shaders) {
-    return nt_gfx_make_pipeline(
-        &(nt_pipeline_desc_t){.vertex_shader = {nt_resource_get(shaders.vs)}, .fragment_shader = {nt_resource_get(shaders.fs)}, .state = {.depth_func = NT_DEPTH_LEQUAL, .cull_mode = NT_CULL_NONE}});
-}
-
-void test_materials_with_one_pair_and_state_share_their_pipeline(void) {
-    const nt_test_shaders_t first = nt_test_fake_shaders(NULL, 0);
-    const nt_test_shaders_t second = nt_test_fake_shaders(NULL, 0);
-    step();
-    const nt_material_t a = make_shader_material(first);
-    const nt_material_t b = make_shader_material(first);
-    const nt_material_t other = make_shader_material(second);
-    TEST_ASSERT_EQUAL_UINT32(make_default_pipeline(first).id, nt_material_get_info(a)->pipeline.id);
-    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(a)->pipeline.id, nt_material_get_info(b)->pipeline.id);
-    TEST_ASSERT_EQUAL_UINT32(make_default_pipeline(second).id, nt_material_get_info(other)->pipeline.id);
-    TEST_ASSERT_NOT_EQUAL_UINT32(nt_material_get_info(a)->pipeline.id, nt_material_get_info(other)->pipeline.id);
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_program_create_count());
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_pipeline_create_count());
-}
-
 void test_the_pipeline_waits_for_both_shaders(void) {
     const nt_material_create_desc_t d = make_test_desc();
     const nt_material_t mat = nt_material_create(&d);
@@ -414,11 +399,11 @@ void test_the_pipeline_waits_for_both_shaders(void) {
     TEST_ASSERT_EQUAL_UINT32(0, info->pipeline.id);
     nt_resource_bind(d.fragment_shader, make_test_shader(NT_SHADER_FRAGMENT).id);
     step();
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(info->pipeline));
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, info->pipeline.id);
     TEST_ASSERT_EQUAL_STRING("test_material", nt_gfx_fake_last_program_label());
     nt_resource_clear(d.vertex_shader);
     nt_material_step(); /* nothing published yet */
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(info->pipeline));
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, info->pipeline.id);
     step();
     TEST_ASSERT_EQUAL_UINT32(0, info->pipeline.id);
 }
@@ -727,7 +712,6 @@ int main(void) {
     RUN_TEST(test_pool_full_returns_invalid);
 
     /* The program of the two shaders */
-    RUN_TEST(test_materials_with_one_pair_and_state_share_their_pipeline);
     RUN_TEST(test_the_pipeline_waits_for_both_shaders);
     RUN_TEST(test_new_shaders_after_a_loss_bring_the_pipeline_back);
     RUN_TEST(test_create_asserts_names_that_are_not_shaders);

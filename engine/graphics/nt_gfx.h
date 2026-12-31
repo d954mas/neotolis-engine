@@ -1219,12 +1219,8 @@ bool nt_gfx_render_target_valid(nt_render_target_t rt);
 /* Reports a backend object not discarded by engine loss synchronization;
  * does not verify GPU storage allocation or upload success. */
 bool nt_gfx_texture_ready(nt_texture_t tex);
-/* Reports a live pipeline slot, linking or ready; false once either shader is destroyed or after a
- * context loss (loss frees every pipeline slot -- pipelines are baked objects,
- * like vertex inputs). */
-bool nt_gfx_pipeline_valid(nt_pipeline_t pip);
-/* Live and linked, so it can be bound. Turns true only in nt_gfx_begin_frame, never inside a frame;
- * a handle that a loss or a shader destroy killed never becomes ready again. */
+/* Live and linked, so it can be bound. A linking pipeline becomes ready only in nt_gfx_begin_frame;
+ * one that a loss or a shader destroy killed never does. */
 bool nt_gfx_pipeline_ready(nt_pipeline_t pip);
 /* Reports a live vertex-input slot; false after direct destruction, the
  * destroy_buffer cascade, or a context loss (loss frees every vertex-input

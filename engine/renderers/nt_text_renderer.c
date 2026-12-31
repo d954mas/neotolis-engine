@@ -381,7 +381,7 @@ void nt_text_renderer_draw_n(const nt_text_style_t *style, const float model[16]
         return;
     }
     if (s_text.current.pipeline.id == 0) {
-        NT_GFX_NOTE("text", NT_NOTE_STR("material", s_text.current.info->label), NT_NOTE_U32("font", style->font.id), NT_NOTE_STR("drop", "program not ready"));
+        NT_GFX_NOTE("text", NT_NOTE_STR("material", s_text.current.info->label), NT_NOTE_U32("font", style->font.id), NT_NOTE_STR("drop", "pipeline not ready"));
         return;
     }
 

@@ -50,8 +50,7 @@ static nt_gfx_fake_program_t s_fake_program_template;
 /* Separate from the sampler template, which every sampler setter replaces whole. */
 static uint32_t s_fake_block_template[NT_GFX_MAX_UNIFORM_BUFFER_SLOTS];
 static nt_gfx_fake_program_t *s_fake_program_table;
-static uint32_t *s_fake_pipeline_programs; /* the program slot each pipeline was created with */
-static uint32_t s_fake_max_pipelines;      /* the program pool has the same size */
+static uint32_t s_fake_max_pipelines; /* the program pool has the same size */
 /* Buffer and texture records at the frontend slot, as the GL tables: a create into a live record
  * or a destroy of an empty one asserts. A restore clears them like GL's memset. */
 static bool *s_fake_buffer_live;
@@ -355,7 +354,6 @@ static void fake_record_draw(uint32_t first_index, uint32_t num_indices, uint32_
     }
     s_fake_draws[s_fake_draw_count++] = (nt_gfx_fake_draw_t){
         .pipeline = nt_gfx_test_pipeline_of_backend(s_fake_bound_pipeline),
-        .program = s_fake_pipeline_programs[s_fake_bound_pipeline],
         .first_index = first_index,
         .num_indices = num_indices,
         .first_vertex = first_vertex,
@@ -370,7 +368,6 @@ void nt_gfx_backend_init(const nt_gfx_desc_t *desc) {
     nt_gfx_fake_draw_trace_reset(false);
     s_fake_bound_pipeline = 0;
     free(s_fake_program_table);
-    free(s_fake_pipeline_programs);
     free(s_fake_buffer_live);
     free(s_fake_texture_live);
     s_fake_max_pipelines = desc->max_pipelines;
@@ -380,20 +377,17 @@ void nt_gfx_backend_init(const nt_gfx_desc_t *desc) {
     memset(s_fake_block_template, 0, sizeof(s_fake_block_template));
     /* Init-only: a mid-test reset must never forget a record that is still live. */
     s_fake_program_table = (nt_gfx_fake_program_t *)calloc((size_t)s_fake_max_pipelines + 1U, sizeof(nt_gfx_fake_program_t));
-    s_fake_pipeline_programs = (uint32_t *)calloc((size_t)s_fake_max_pipelines + 1U, sizeof(uint32_t));
     s_fake_buffer_live = (bool *)calloc((size_t)s_fake_max_buffers + 1U, sizeof(bool));
     s_fake_texture_live = (bool *)calloc((size_t)s_fake_max_textures + 1U, sizeof(bool));
-    NT_ASSERT(s_fake_program_table && s_fake_pipeline_programs && s_fake_buffer_live && s_fake_texture_live && "gfx fake backend init: out of memory");
+    NT_ASSERT(s_fake_program_table && s_fake_buffer_live && s_fake_texture_live && "gfx fake backend init: out of memory");
 }
 
 void nt_gfx_backend_shutdown(void) {
     free(s_fake_program_table);
-    free(s_fake_pipeline_programs);
     free(s_fake_buffer_live);
     free(s_fake_texture_live);
     free(s_fake_last_texture_data);
     s_fake_program_table = NULL;
-    s_fake_pipeline_programs = NULL;
     s_fake_buffer_live = NULL;
     s_fake_texture_live = NULL;
     s_fake_capture_texture_data = false;
@@ -554,9 +548,10 @@ void nt_gfx_backend_destroy_program(uint32_t backend_handle) {
 }
 
 void nt_gfx_backend_create_pipeline(const nt_pipeline_desc_t *desc, uint32_t program_backend, uint32_t slot) {
+    (void)program_backend;
+    (void)slot;
     s_fake_pipeline_create_count++;
     s_fake_last_pipeline_desc = *desc;
-    s_fake_pipeline_programs[slot] = program_backend;
 }
 
 void nt_gfx_backend_destroy_pipeline(uint32_t backend_handle) { (void)backend_handle; }

@@ -6,6 +6,7 @@
 #include "input/nt_input_feed.h"
 #include "test_helpers/nt_gfx_fake.h"
 #include "test_helpers/nt_input_test_frame.h"
+#include "test_helpers/nt_test_shaders.h"
 #include "unity.h"
 
 #include <stdlib.h>
@@ -747,6 +748,24 @@ static void test_memory_labels_distinguish_pending_unavailable_and_diagnostics(v
     s_example_frames.frames = old_frames;
 }
 
+/* The example's materials over fake shaders; only the rock's samples anything. */
+static void make_fake_materials(void) {
+    static const char *const samplers[] = {"u_noise"};
+    nt_resource_init();
+    nt_material_init(&(nt_material_desc_t){.max_materials = MATERIAL_COUNT});
+    for (uint32_t i = 0; i < MATERIAL_COUNT; i++) {
+        const nt_test_shaders_t shaders = nt_test_fake_shaders(samplers, i == MATERIAL_ROCK ? 1 : 0);
+        nt_resource_step();
+        nt_material_step();
+        s_materials[i] = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders)});
+    }
+}
+
+static void drop_fake_materials(void) {
+    nt_material_shutdown();
+    nt_resource_shutdown();
+}
+
 /* Content is generated once for the largest level; a level change only reselects instances. */
 static void test_content_is_generated_once_and_levels_reselect_instances(void) {
     const uint32_t old_level = s_level;
@@ -757,9 +776,9 @@ static void test_content_is_generated_once_and_levels_reselect_instances(void) {
     gfx.frame_capacity[NT_GFX_FRAME_UNIFORM] = AST_MAX_TEXTURES * 512U;
     nt_gfx_init(&gfx);
     nt_gfx_fake_reset();
-    const nt_pipeline_t noise_pipeline = nt_gfx_fake_make_pipeline(NULL, 0);
+    make_fake_materials();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    start_content(noise_pipeline);
+    start_content();
     TEST_ASSERT_FALSE(s_generated);
     nt_gfx_end_frame();
     collect_pending_noise();
@@ -792,6 +811,7 @@ static void test_content_is_generated_once_and_levels_reselect_instances(void) {
     drop_generated();
     TEST_ASSERT_FALSE(s_generated);
     TEST_ASSERT_EQUAL_UINT32(0, s_noise.id);
+    drop_fake_materials();
     nt_gfx_shutdown();
     nt_gfx_fake_reset();
     s_level = old_level;
@@ -983,8 +1003,6 @@ static void test_run_slots_stay_put_until_a_key_outgrows_its_capacity(void) {
  * (LOD 3 shape 999) x1, then planet and sky. */
 static void test_grouped_submission_draws_exact_runs_textures_offsets_and_scene_tail(void) {
     const uint32_t old_level = s_level;
-    nt_pipeline_t old_pipelines[3];
-    memcpy(old_pipelines, s_pipelines, sizeof(old_pipelines));
     const nt_hash32_t old_name = s_noise_name;
     s_level = 0;
     nt_gfx_desc_t gfx = nt_gfx_desc_defaults();
@@ -992,15 +1010,10 @@ static void test_grouped_submission_draws_exact_runs_textures_offsets_and_scene_
     gfx.frame_capacity[NT_GFX_FRAME_UNIFORM] = (AST_MAX_TEXTURES + 4U) * 512U; /* as the host: views, light and noise-tile Draw blocks */
     gfx.max_vertex_inputs = AST_KEY_COUNT + 64U;
     nt_gfx_init(&gfx);
-    const char *const samplers[] = {"u_noise"};
-    s_noise_name = nt_hash32_str(samplers[0]);
-    s_pipelines[0] = nt_gfx_fake_make_pipeline(samplers, 1);
-    /* Textureless tail programs isolate asteroid bindings while executing both real tail draws. */
-    s_pipelines[1] = nt_gfx_fake_make_pipeline(NULL, 0);
-    s_pipelines[2] = nt_gfx_fake_make_pipeline(NULL, 0);
-    const nt_pipeline_t noise_pipeline = nt_gfx_fake_make_pipeline(NULL, 0);
+    s_noise_name = nt_hash32_str("u_noise");
+    make_fake_materials();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    start_content(noise_pipeline);
+    start_content();
     nt_gfx_end_frame();
     collect_pending_noise();
     s_level = 0;
@@ -1040,8 +1053,7 @@ static void test_grouped_submission_draws_exact_runs_textures_offsets_and_scene_
         TEST_ASSERT_EQUAL_UINT32(indices[i], draw.num_indices);
         TEST_ASSERT_EQUAL_UINT32(starts[i], draw.first_index);
         TEST_ASSERT_EQUAL_UINT8(NT_INDEX_UINT32, draw.index_type);
-        const uint32_t pipeline = i < 4 ? 0 : i - 3U;
-        TEST_ASSERT_EQUAL_UINT32(s_pipelines[pipeline].id, draw.pipeline.id);
+        TEST_ASSERT_EQUAL_UINT32(material_pipeline(i < 4 ? MATERIAL_ROCK : i - 3U).id, draw.pipeline.id);
     }
     TEST_ASSERT_EQUAL_UINT32(6, nt_gfx_draw_calls(&g_nt_gfx.counters));
     TEST_ASSERT_EQUAL_UINT64(1001, g_nt_gfx.counters.instances);
@@ -1049,11 +1061,11 @@ static void test_grouped_submission_draws_exact_runs_textures_offsets_and_scene_
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_bound_texture_count());
     TEST_ASSERT_EQUAL_UINT32(base + (s_slot_count * (uint32_t)sizeof(asteroid_instance_t)), nt_gfx_fake_last_instance_offset());
     drop_generated();
+    drop_fake_materials();
     nt_gfx_shutdown();
     nt_gfx_fake_reset();
     s_level = old_level;
     s_noise_name = old_name;
-    memcpy(s_pipelines, old_pipelines, sizeof(old_pipelines));
 }
 
 int main(void) {

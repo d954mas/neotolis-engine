@@ -117,11 +117,6 @@ bool nt_gfx_texture_ready(nt_texture_t tex) {
     return false;
 }
 
-bool nt_gfx_pipeline_valid(nt_pipeline_t pip) {
-    (void)pip;
-    return false;
-}
-
 bool nt_gfx_vertex_input_valid(nt_vertex_input_t vi) {
     (void)vi;
     return false;

@@ -51,9 +51,8 @@ budget of its own. A shader is destroyed only outside a drawn frame (the frame r
 A game normally names two shaders in a [material](material.md#shaders-and-pipeline), which holds the pipeline.
 A module that draws without a material makes its shaders from embedded strings
 at init, keeps their handles and asks for the pipeline at once; after a restore it destroys
-the dead shaders and makes them again. A game that draws pack shaders without a material asks every frame in
-which `nt_resource_get_state` of both names is `NT_ASSET_STATE_READY`: it gets the same pipeline until a shader is replaced
-or a loss freed it. A name that only shows a shader may still show the old one of a pair being replaced.
+the dead shaders and makes them again. A game that records its own draws with pack shaders
+names them in a material too and binds `nt_material_get_info(mat)->pipeline`.
 
 Uniform block bindings are program state, not material state: a program is
 shared by many materials, so a material-declared binding would be
@@ -107,12 +106,9 @@ and the logs of its stages; native traps there, the web after the wait for a
 its compile status, so compile errors surface there too. A stage destroyed before
 that takes the program with it, so a failed link always finds both stages. A link the browser fails because the context
 was lost latches the loss instead and leaves the program unready.
-`nt_gfx_make_pipeline` returns an invalid handle on
-a lost context, including a loss the browser reports before its lost event
-arrives (the failed call latches it) and pending engine recovery after the browser has restored it, and for a live stage handle whose GPU object an earlier loss discarded --
-that stage is permanently unready, so whoever made it makes it again.
-A stale stage handle is a developer error and still traps. Because the builder validates each stage
-separately and never links a pair, the trap is also where mismatched varyings
+When `nt_gfx_make_pipeline` returns 0 and when it asserts:
+[Pipeline handles](../core/api-contracts.md#pipeline-handles). Because the builder validates each stage
+separately and never links a pair, the link is also where mismatched varyings
 and device limits surface — offline linking arrives with `ShaderAsset`.
 
 A live-context link or reflection failure checks what the driver returned, so it
@@ -140,9 +136,8 @@ extension for each stage, cut to 2 KB, ahead of the driver logs that a
 journal keeping its tail should retain. A stage without text logs nothing.
 Native GL compiles the packed source as is and logs no translation.
 
-The label is an optional debug name in static storage; the program stores the
-pointer, and the capture names the program's pipelines by it. NULL or empty labels report `<unnamed>`. Labels do not
-affect program identity or readiness.
+A program keeps the label of the first pipeline of its pair; a link failure
+reports it, `<unnamed>` when NULL or empty.
 
 ## ShaderAsset purpose
 

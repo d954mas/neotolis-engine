@@ -218,13 +218,9 @@ static uint32_t s_key_slot[AST_KEY_COUNT], s_key_capacity[AST_KEY_COUNT], s_key_
 static uint32_t s_slot_count;
 static nt_resource_t s_mars, s_sky_faces[6];
 static nt_texture_t s_noise;
-/* These draw with their own pipelines, without a material. */
-enum { PIPELINE_ROCK, PIPELINE_PLANET, PIPELINE_SKY, PIPELINE_NOISE, PIPELINE_COUNT };
-static struct {
-    nt_resource_t vs, fs;
-    const char *label;
-} s_shaders[PIPELINE_COUNT];
-static nt_pipeline_t s_pipelines[PIPELINE_COUNT]; /* gfx owns them; invalid again after a context loss */
+/* The example records these draws itself, with the pipelines its materials hold. */
+enum { MATERIAL_ROCK, MATERIAL_PLANET, MATERIAL_SKY, MATERIAL_NOISE, MATERIAL_COUNT };
+static nt_material_t s_materials[MATERIAL_COUNT];
 static nt_material_t s_text_material;
 static nt_font_t s_font;
 static nt_hash32_t s_noise_name, s_sky_names[6], s_diffuse_name;
@@ -874,7 +870,9 @@ static nt_texture_t s_noise_atlas_color;
 static nt_render_target_t s_noise_atlas;
 static nt_vertex_input_t s_empty_input;
 
-static void record_noise_atlas(nt_pipeline_t pipeline) {
+static nt_pipeline_t material_pipeline(uint32_t material) { return nt_material_get_info(s_materials[material])->pipeline; }
+
+static void record_noise_atlas(void) {
     _Static_assert(AST_NOISE_COLUMNS * AST_NOISE_ROWS >= AST_MAX_TEXTURES, "noise atlas grid holds every texture");
     s_noise_atlas_color = nt_gfx_make_texture(&(nt_texture_desc_t){
         .width = (uint16_t)(AST_NOISE_COLUMNS * AST_NOISE_SIZE), .height = (uint16_t)(AST_NOISE_ROWS * AST_NOISE_SIZE), .format = NT_TEXTURE_FORMAT_RGBA8, .label = "asteroid_noise_render"});
@@ -883,7 +881,7 @@ static void record_noise_atlas(nt_pipeline_t pipeline) {
         s_empty_input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.label = "asteroid_noise"});
     }
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = s_noise_atlas});
-    nt_gfx_bind_pipeline(pipeline);
+    nt_gfx_bind_pipeline(material_pipeline(MATERIAL_NOISE));
     nt_gfx_bind_vertex_input(s_empty_input);
     for (uint32_t t = 0; t < AST_MAX_TEXTURES; t++) {
         const noise_params_t params = noise_params(t);
@@ -1047,12 +1045,12 @@ static bool s_noise_pending;
 
 /* Meshes are built now; the noise textures are rendered by this frame and
  * collected after its end_frame. */
-static void start_content(nt_pipeline_t noise_pipeline) {
+static void start_content(void) {
     s_generate_begin = nt_time_now();
     s_instance_layout_handle = nt_gfx_make_instance_layout(&s_instance_layout);
     generate_environment();
     generate_rocks();
-    record_noise_atlas(noise_pipeline);
+    record_noise_atlas();
     s_noise_pending = true;
 }
 
@@ -1088,24 +1086,8 @@ static void restore_gpu(void) {
 
 static bool prepare_gpu(void) {
     bool ready = !g_nt_gfx.context_lost && s_generated;
-    for (uint32_t i = 0; i < PIPELINE_COUNT; i++) {
-        if (nt_resource_get_state(s_shaders[i].vs) == NT_ASSET_STATE_READY && nt_resource_get_state(s_shaders[i].fs) == NT_ASSET_STATE_READY) {
-            /* Rock and planet fronts are clockwise after the LH projection; the camera sits inside the sky. */
-            const bool planet_or_rock = i == PIPELINE_ROCK || i == PIPELINE_PLANET;
-            s_pipelines[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-                .vertex_shader = {nt_resource_get(s_shaders[i].vs)},
-                .fragment_shader = {nt_resource_get(s_shaders[i].fs)},
-                .state =
-                    {
-                        .depth_test = i != PIPELINE_NOISE,
-                        .depth_write = planet_or_rock,
-                        .depth_func = NT_DEPTH_GEQUAL,
-                        .cull_mode = planet_or_rock ? NT_CULL_FRONT : NT_CULL_NONE,
-                    },
-                .label = s_shaders[i].label,
-            });
-        }
-        ready = nt_gfx_pipeline_ready(s_pipelines[i]) && ready;
+    for (uint32_t i = 0; i < MATERIAL_COUNT; i++) {
+        ready = nt_material_ready(s_materials[i]) && ready;
     }
     ready = nt_material_ready(s_text_material) && ready;
     ready = nt_resource_is_ready(s_mars) && ready;
@@ -2079,7 +2061,7 @@ static void draw_world(uint32_t base, const nt_frame_uniforms_t *globals) {
     const nt_buffer_t instances = nt_gfx_frame_buffer(AST_STREAM_INSTANCES);
     const complexity_t *complexity = &s_complexities[s_level];
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_GLOBALS, globals, sizeof(*globals));
-    nt_gfx_bind_pipeline(s_pipelines[PIPELINE_ROCK]);
+    nt_gfx_bind_pipeline(material_pipeline(MATERIAL_ROCK));
     /* The rock and planet shaders' Draw block: u_light_position. */
     const float light[4] = {s_light.eye[0], s_light.eye[1], s_light.eye[2], 1};
     nt_gfx_bind_uniform_block(NT_GFX_SLOT_DRAW, light, sizeof(light));
@@ -2098,12 +2080,12 @@ static void draw_world(uint32_t base, const nt_frame_uniforms_t *globals) {
         nt_gfx_draw_indexed_instanced(s_lod_first_index[lod] + (mesh * s_lod_indices[lod]), s_lod_indices[lod], s_lod_vertices[lod], end - i);
         i = end;
     }
-    nt_gfx_bind_pipeline(s_pipelines[PIPELINE_PLANET]);
+    nt_gfx_bind_pipeline(material_pipeline(MATERIAL_PLANET));
     nt_gfx_bind_vertex_input_instanced(s_planet_mesh.input, s_instance_layout_handle, instances, base + (s_slot_count * (uint32_t)sizeof(asteroid_instance_t)));
     const nt_gfx_texture_binding_t mars = {.name = s_diffuse_name, .texture = {.id = nt_resource_get(s_mars)}};
     nt_gfx_apply_texture_bindings(&mars, 1);
     nt_gfx_draw_indexed_instanced(0, s_planet_mesh.index_count, s_planet_mesh.vertex_count, 1);
-    nt_gfx_bind_pipeline(s_pipelines[PIPELINE_SKY]);
+    nt_gfx_bind_pipeline(material_pipeline(MATERIAL_SKY));
     nt_gfx_bind_vertex_input(s_sky_mesh.input);
     nt_gfx_texture_binding_t sky[6];
     for (uint32_t i = 0; i < 6; i++) {
@@ -2163,8 +2145,8 @@ static void frame(void) {
     if (!s_generated && !g_nt_gfx.context_lost) {
         if (s_notice[0] == '\0') {
             (void)snprintf(s_notice, sizeof(s_notice), "Generating asteroids...");
-        } else if (!s_noise_pending && nt_gfx_pipeline_ready(s_pipelines[PIPELINE_NOISE])) {
-            start_content(s_pipelines[PIPELINE_NOISE]);
+        } else if (!s_noise_pending && nt_material_ready(s_materials[MATERIAL_NOISE])) {
+            start_content();
         }
     } else if (s_requested_level != s_level) {
         select_level(s_requested_level);
@@ -2308,7 +2290,7 @@ int main(int argc, char **argv) {
     nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
     s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 128, .measure_cache_size = 128});
 
-    nt_material_init(&(nt_material_desc_t){.max_materials = 2});
+    nt_material_init(&(nt_material_desc_t){.max_materials = MATERIAL_COUNT + 2});
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(nt_hash64_str("assets/shaders/slug_text.vert"), NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(nt_hash64_str("assets/shaders/slug_text.frag"), NT_ASSET_SHADER_CODE),
@@ -2320,16 +2302,29 @@ int main(int argc, char **argv) {
         .label = "asteroids_text",
     });
     init_ui();
-    const char *vertices[PIPELINE_COUNT] = {"scene", "planet", "sky", "noise"};
-    const char *fragments[PIPELINE_COUNT] = {"rock", "planet", "sky", "noise"};
-    static const char *const labels[PIPELINE_COUNT] = {"asteroids/rock", "asteroids/planet", "asteroids/sky", "asteroids/noise"};
-    for (uint32_t i = 0; i < PIPELINE_COUNT; i++) {
-        char path[128];
-        (void)snprintf(path, sizeof(path), "examples/asteroids/shaders/%s.vert", vertices[i]);
-        s_shaders[i].vs = nt_resource_declare(nt_hash64_str(path), NT_ASSET_SHADER_CODE);
-        (void)snprintf(path, sizeof(path), "examples/asteroids/shaders/%s.frag", fragments[i]);
-        s_shaders[i].fs = nt_resource_declare(nt_hash64_str(path), NT_ASSET_SHADER_CODE);
-        s_shaders[i].label = labels[i];
+    static const struct {
+        const char *vs, *fs, *label;
+        nt_render_state_t state;
+    } materials[MATERIAL_COUNT] = {
+        /* Rock and planet fronts are clockwise after the LH projection; the camera sits inside the sky. */
+        [MATERIAL_ROCK] = {"examples/asteroids/shaders/scene.vert",
+                           "examples/asteroids/shaders/rock.frag",
+                           "asteroids/rock",
+                           {.depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_GEQUAL, .cull_mode = NT_CULL_FRONT}},
+        [MATERIAL_PLANET] = {"examples/asteroids/shaders/planet.vert",
+                             "examples/asteroids/shaders/planet.frag",
+                             "asteroids/planet",
+                             {.depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_GEQUAL, .cull_mode = NT_CULL_FRONT}},
+        [MATERIAL_SKY] = {"examples/asteroids/shaders/sky.vert", "examples/asteroids/shaders/sky.frag", "asteroids/sky", {.depth_test = true, .depth_func = NT_DEPTH_GEQUAL}},
+        [MATERIAL_NOISE] = {"examples/asteroids/shaders/noise.vert", "examples/asteroids/shaders/noise.frag", "asteroids/noise", {0}},
+    };
+    for (uint32_t i = 0; i < MATERIAL_COUNT; i++) {
+        s_materials[i] = nt_material_create(&(nt_material_create_desc_t){
+            .vertex_shader = nt_resource_declare(nt_hash64_str(materials[i].vs), NT_ASSET_SHADER_CODE),
+            .fragment_shader = nt_resource_declare(nt_hash64_str(materials[i].fs), NT_ASSET_SHADER_CODE),
+            .state = materials[i].state,
+            .label = materials[i].label,
+        });
     }
     s_mars = nt_resource_declare(nt_hash64_str("asteroids/mars"), NT_ASSET_TEXTURE);
     const char *sky_names[] = {"u_sky_px", "u_sky_nx", "u_sky_py", "u_sky_ny", "u_sky_pz", "u_sky_nz"};
@@ -2365,6 +2360,9 @@ int main(int argc, char **argv) {
     nt_font_destroy(s_font);
     nt_font_shutdown();
     nt_material_destroy(s_text_material);
+    for (uint32_t i = 0; i < MATERIAL_COUNT; i++) {
+        nt_material_destroy(s_materials[i]);
+    }
     nt_material_shutdown();
     nt_resource_shutdown();
     nt_atlas_shutdown();
