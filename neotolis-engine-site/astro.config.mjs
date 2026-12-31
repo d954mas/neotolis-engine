@@ -1,10 +1,16 @@
 import { defineConfig } from 'astro/config';
-import tailwindcss from '@tailwindcss/vite';
+import sitemap from '@astrojs/sitemap';
 
 export default defineConfig({
-  site: 'https://neotolis-engine.dev',
-  base: '/',
+  site: 'https://engine.neotolis.dev',
+  integrations: [sitemap()],
+  devToolbar: { enabled: false }, // covers the bottom of the running examples
   vite: {
-    plugins: [tailwindcss()],
+    server: {
+      // Example covers and previews live next to the examples, outside this folder.
+      fs: { allow: ['..'] },
+      // CI adds the WASM builds on deploy; `npm run dev` runs the published ones.
+      proxy: { '/wasm': { target: 'https://neotolis-engine.dev', changeOrigin: true } },
+    },
   },
 });

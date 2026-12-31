@@ -1,11 +1,37 @@
-@import "tailwindcss";
-
-@theme {
-  --color-bg-primary: #0a0a0a;
-  --color-bg-secondary: #141414;
-  --color-bg-card: #1a1a1a;
-  --color-text-primary: #e5e5e5;
-  --color-text-secondary: #a3a3a3;
-  --color-accent: #3b82f6;
-  --color-accent-hover: #60a5fa;
+/* Tokens follow brand/tokens.css of neotolis.dev; the engine color there is indigo. */
+:root {
+  --night: #0a1020;
+  --night-2: #111a32;
+  --line: #24345c;
+  --ink: #e6edfa;
+  --muted: #a4b4d2;
+  --indigo: #6f8dff;
+  --indigo-deep: #2c37a6;
+  --sky: #46d4ff;
+  --yellow: #ffd94d;
+  --mint: #5ee6b0;
+  --pink: #ff9ec0;
+  --amber: #e89b5e;
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
+  --disp: 'Lilita One', system-ui, sans-serif;
+  --body: 'Atkinson Hyperlegible', system-ui, sans-serif;
+  --mono: ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
 }
+
+@font-face { font-family: 'Lilita One'; src: url('../assets/fonts/lilita-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Atkinson Hyperlegible'; src: url('../assets/fonts/atkinson-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Atkinson Hyperlegible'; src: url('../assets/fonts/atkinson-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: var(--body); line-height: 1.6; color: var(--ink); background: var(--night); }
+img, video { display: block; max-width: 100%; }
+a { color: var(--indigo); text-underline-offset: 4px; }
+a:hover { color: #fff; }
+:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+::selection { background: var(--indigo); color: var(--night); }
+
+h1, h2, h3 { font-family: var(--disp); font-weight: 400; line-height: 1.1; color: #fff; text-wrap: balance; }
+
+.wrap { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }

@@ -1,29 +1,66 @@
 ---
-import { existsSync } from 'node:fs';
-import { getCollection } from 'astro:content';
-import ExampleLayout from '../../layouts/ExampleLayout.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { formatSize, getExamples } from '../../lib/examples';
+import { REPO_URL } from '../../lib/github';
 
 export async function getStaticPaths() {
-  const examples = await getCollection('examples');
-  return examples.map((example) => ({
-    params: { slug: example.id },
-    props: { example },
-  }));
+  return (await getExamples()).map((example) => ({ params: { slug: example.id }, props: { example } }));
 }
 
-const { example } = Astro.props;
+const { id, title, description, controls, size, hasCredits } = Astro.props.example;
+// A browser downloads one of the two builds, and the total counts one.
+const files = Object.entries(size?.files ?? {})
+  .filter(([file]) => !(size!.files['index_simd.wasm'] && (file === 'index.wasm' || file === 'index.js')));
 ---
-<ExampleLayout title={example.data.title}>
-  <Fragment slot="credits">
-    {existsSync(`../examples/${example.id}/CREDITS.md`) && (
-      <a href={`/wasm/${example.id}/CREDITS.md`} class="ml-auto text-sm">Credits</a>
+<BaseLayout title={title} description={description} app>
+  <div class="tools" slot="bar">
+    <a id="back" href="/#examples">&larr; Examples</a>
+    <h1>{title}</h1>
+    <span class="controls">{controls}</span>
+    {size && (
+      <details>
+        <summary>{formatSize(size.total.gzip)}</summary>
+        <table>
+          {files.map(([file, s]) => (
+            <tr><td>{file}</td><td>{formatSize(s.gzip)}</td></tr>
+          ))}
+        </table>
+      </details>
     )}
-  </Fragment>
+    <a href={`${REPO_URL}/tree/master/examples/${id}`}>Source</a>
+    {hasCredits && <a href={`${REPO_URL}/blob/master/examples/${id}/CREDITS.md`}>Credits</a>}
+  </div>
   <iframe
-    src={`/wasm/${example.id}/`}
-    title={example.data.title}
-    class="w-full h-full border-none"
+    src={`/wasm/${id}/`}
+    title={title}
     allow="autoplay; fullscreen; gamepad"
     onload="this.contentWindow.focus()"
   ></iframe>
-</ExampleLayout>
+</BaseLayout>
+
+<script>
+  // Going back instead of following the link keeps the scroll position of the home page.
+  document.getElementById('back')!.addEventListener('click', (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    // A tab opened from the home page has that referrer too, but no history to go back to.
+    if (document.referrer.split('?')[0] !== `${location.origin}/` || history.length < 2) return;
+    e.preventDefault();
+    history.back();
+  });
+</script>
+
+<style>
+  .tools { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 0 24px; }
+  h1 { font-size: 1.1rem; }
+  .controls { margin-right: auto; color: var(--muted); font-size: .9rem; }
+  @media (max-width: 820px) { h1 { margin-right: auto; } .controls { order: 1; flex-basis: 100%; } }
+  @media (hover: none) { h1 { margin-right: auto; } .controls { display: none; } }
+  summary { cursor: pointer; }
+  table {
+    position: absolute; right: 24px; top: calc(100% + 8px); z-index: 5; max-width: calc(100% - 48px);
+    background: var(--night-2); border: 3px solid var(--line); border-radius: 12px; padding: 10px 14px; font-size: .9rem;
+  }
+  td { overflow-wrap: anywhere; }
+  td + td { padding-left: 24px; text-align: right; white-space: nowrap; }
+  iframe { flex: 1; width: 100%; border: 0; background: #000; }
+</style>

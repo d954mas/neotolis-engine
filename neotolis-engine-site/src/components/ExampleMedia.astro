@@ -1,0 +1,51 @@
+---
+import type { Example } from '../lib/examples';
+
+interface Props {
+  example: Example;
+}
+
+const { cover, preview } = Astro.props.example;
+---
+<div class="media">
+  {cover && <img src={cover} alt="" width="640" height="360" loading="lazy" />}
+  {preview && <video data-src={preview} muted loop playsinline preload="none" aria-hidden="true"></video>}
+  <slot />
+</div>
+
+<style>
+  .media { position: relative; aspect-ratio: 16 / 9; overflow: hidden; display: grid; place-items: center; background: var(--night-2); }
+  img, video { width: 100%; height: 100%; object-fit: cover; }
+  video { position: absolute; inset: 0; opacity: 0; transition: opacity .15s; }
+  video.on { opacity: 1; }
+</style>
+
+<script>
+  // A short pause keeps previews from firing while the pointer only crosses the grid.
+  const HOVER_DELAY_MS = 250;
+
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    for (const video of document.querySelectorAll<HTMLVideoElement>('video[data-src]')) {
+      const link = video.closest('a')!;
+      let timer = 0;
+      const stop = () => {
+        clearTimeout(timer);
+        video.pause();
+        video.classList.remove('on');
+      };
+      const start = () => {
+        clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          video.src ||= video.dataset.src!;
+          video.currentTime = 0;
+          video.play().catch(() => {}); // rejected when the pointer leaves before the clip loads
+        }, HOVER_DELAY_MS);
+      };
+      video.addEventListener('playing', () => video.classList.add('on'));
+      link.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && start());
+      link.addEventListener('pointerleave', stop);
+      link.addEventListener('focus', () => link.matches(':focus-visible') && start());
+      link.addEventListener('blur', stop);
+    }
+  }
+</script>

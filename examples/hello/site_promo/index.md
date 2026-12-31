@@ -1,6 +1,7 @@
 ---
 title: Hello
-description: Minimal WASM example demonstrating engine initialization and WebGL canvas setup.
+description: Minimal WASM example demonstrating engine initialization.
+controls: output in the browser console · Space, click log input
 ---
 
-Basic example showing engine init/shutdown cycle with a WebGL 2 canvas.
+Basic example showing the engine init/shutdown cycle.

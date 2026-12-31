@@ -1,6 +1,6 @@
 ---
 title: 3D UI
-description: UI rendered in 3D space — world-anchored panels, transformed widgets, and a 2D-vs-3D input comparison.
+description: UI rendered in 3D space — walkable space with a central rotating primitive and two world-mounted UI panels.
 ---
 
-UI placed in a walkable 3D scene: wall-mounted interactive panels, a card-flip transform, world-space elements, and a side-by-side 2D-vs-3D pointer-input benchmark.
+Walkable space with a central rotating primitive, two world-mounted UI panels, and two overlapping test panels that exercise input arbitration.

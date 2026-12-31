@@ -1,6 +1,7 @@
 ---
-title: Textured Quad
-description: Texture pipeline demo — creates a 4x4 checkerboard texture and renders it on a quad with NEAREST filtering.
+title: Textured Cube
+description: Full mesh rendering pipeline demo — asset packs, material system, instanced mesh rendering, texture hot-swap.
+controls: Space load textures · Enter swap pack
 ---
 
-Minimal example proving the full texture path: create, bind, sample, destroy via the nt_gfx texture API.
+Cube mesh and shaders load on start; two texture packs hot-swap by assigning another pack's entry.

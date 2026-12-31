@@ -828,12 +828,12 @@ jobs:
       # Metrics ON: the deployed bunnymark / ui_showcase HUDs read nt_metrics (stubs would show zeros).
       - name: Build paired WASM release for deploy
         run: |
-          cmake --preset wasm-release-paired -DNT_CDN_URL="https://cdn.neotolis-engine.dev" -DNT_METRICS_ENABLED=ON
-          cmake --preset wasm-release-simd -DNT_CDN_URL="https://cdn.neotolis-engine.dev" -DNT_METRICS_ENABLED=ON
+          cmake --preset wasm-release-paired -DNT_CDN_URL="https://cdn.neotolis.dev" -DNT_METRICS_ENABLED=ON
+          cmake --preset wasm-release-simd -DNT_CDN_URL="https://cdn.neotolis.dev" -DNT_METRICS_ENABLED=ON
           cmake --build --preset wasm-release-paired
           cmake --build --preset wasm-release-simd
           ./scripts/package_all_simd.sh wasm-release-paired wasm-release-simd
-          bash scripts/build_gamepad.sh -DNT_CDN_URL="https://cdn.neotolis-engine.dev"
+          bash scripts/build_gamepad.sh -DNT_CDN_URL="https://cdn.neotolis.dev"
 
       - name: Checkout gh-pages branch
         uses: actions/checkout@v7
@@ -866,17 +866,9 @@ jobs:
             fi
           done
 
-      - name: Copy example cover images
-        run: |
-          for promo_dir in examples/*/site_promo; do
-            example_name=$(basename $(dirname "$promo_dir"))
-            if [ -f "$promo_dir/cover.png" ]; then
-              mkdir -p "gh-pages-data/examples/$example_name"
-              cp "$promo_dir/cover.png" "gh-pages-data/examples/$example_name/cover.png"
-            fi
-          done
-
       - name: Build promo site
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # star count; anonymous API calls run out on shared runners
         run: |
           cd neotolis-engine-site
           npm install
