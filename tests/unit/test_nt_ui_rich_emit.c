@@ -59,7 +59,7 @@ void tearDown(void) { ui_walker_fixture_shutdown(&s_fx); }
 
 static bool approx(float a, float b) { return fabsf(a - b) < 1e-3F; }
 
-static nt_program_t text_program(void) { return nt_material_get_info(s_fx.text_material)->program; }
+static nt_pipeline_t text_pipeline(void) { return nt_material_get_info(s_fx.text_material)->pipeline; }
 
 /* Horizontal lean of quad `q` of a text draw: its TL corner x minus its BL corner x. */
 static float quad_lean(nt_gfx_fake_draw_t d, uint32_t q) { return ui_walker_fx_vertex_float(ui_walker_fx_text_vertex(d, q, 3), 0) - ui_walker_fx_vertex_float(ui_walker_fx_text_vertex(d, q, 0), 0); }
@@ -131,8 +131,8 @@ static void test_emit_produces_text_spans(void) {
 
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(2U, nt_ui_rich_test_emit_span_count(s_fx.ctx), "two style runs on one line -> two draw_n spans");
     /* The spans reach the renderer: one quad per visible glyph of "Hello world" (the space has none). */
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, ui_walker_fx_draw_count(text_program()), "both spans merge into one text draw");
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(10U, ui_walker_fx_quads(ui_walker_fx_draw_at(text_program(), 0)), "every glyph of both spans is drawn");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, ui_walker_fx_draw_count(text_pipeline()), "both spans merge into one text draw");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(10U, ui_walker_fx_quads(ui_walker_fx_draw_at(text_pipeline(), 0)), "every glyph of both spans is drawn");
 
     TEST_ASSERT_TRUE_MESSAGE(nt_ui_rich_test_atom_count(s_fx.ctx) >= 2U, "solver placed >=2 TEXT atoms");
 }
@@ -149,8 +149,8 @@ static void test_rich_only_frame_binds_text_material(void) {
     frame_two_run_text(400.0F, NT_RICH_ALIGN_LEFT); /* rich block only, no nt_ui_label */
     ui_walker_fixture_end_frame(&s_fx);
 
-    TEST_ASSERT_TRUE_MESSAGE(ui_walker_fx_draw_count(text_program()) > 0U, "rich-only frame draws its glyphs with the ctx text material");
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0U, ui_walker_fx_draw_count(nt_material_get_info(s_fx.text_material_b)->program), "no glyph draws with the foreign material");
+    TEST_ASSERT_TRUE_MESSAGE(ui_walker_fx_draw_count(text_pipeline()) > 0U, "rich-only frame draws its glyphs with the ctx text material");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0U, ui_walker_fx_draw_count(nt_material_get_info(s_fx.text_material_b)->pipeline), "no glyph draws with the foreign material");
 }
 
 /* A block's own text_material replaces the ctx text material for its glyphs. */
@@ -173,8 +173,8 @@ static void test_rich_block_text_material_overrides_ctx(void) {
     nt_ui_walk(s_fx.ctx);
     ui_walker_fixture_end_frame(&s_fx);
 
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, ui_walker_fx_draw_count(nt_material_get_info(s_fx.text_material_b)->program), "glyphs draw with the block's material");
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0U, ui_walker_fx_draw_count(text_program()), "not with the ctx's");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, ui_walker_fx_draw_count(nt_material_get_info(s_fx.text_material_b)->pipeline), "glyphs draw with the block's material");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0U, ui_walker_fx_draw_count(text_pipeline()), "not with the ctx's");
 }
 
 /* (2) the FIXED block size equals the solved total size. */
@@ -288,7 +288,7 @@ static void test_emit_groups_text_by_font(void) {
     frame_multi_face(fam);
     ui_walker_fixture_end_frame(&s_fx);
 
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(4U, ui_walker_fx_draw_count(text_program()), "one text draw per DISTINCT font (4), not per transition (7)");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(4U, ui_walker_fx_draw_count(text_pipeline()), "one text draw per DISTINCT font (4), not per transition (7)");
 }
 
 /* (1d) a SINGLE-face block (one font, two color runs) records one text draw. */
@@ -297,7 +297,7 @@ static void test_emit_single_face_one_font_switch(void) {
     nt_gfx_fake_draw_trace_reset(true);
     frame_two_run_text(400.0F, NT_RICH_ALIGN_LEFT); /* two color runs, ONE font */
     ui_walker_fixture_end_frame(&s_fx);
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, ui_walker_fx_draw_count(text_program()), "single-face block: the two runs merge into one text draw");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, ui_walker_fx_draw_count(text_pipeline()), "single-face block: the two runs merge into one text draw");
 }
 
 /* Build a block whose second run is italic on a family with NO italic face -> NT_UI_RICH_RUN_SYNTH_ITALIC. */
@@ -333,8 +333,8 @@ static void test_emit_synth_italic_wires_oblique(void) {
     ui_walker_fixture_end_frame(&s_fx);
 
     uint32_t leaning = 0;
-    for (uint32_t i = 0; i < ui_walker_fx_draw_count(text_program()); i++) {
-        const nt_gfx_fake_draw_t d = ui_walker_fx_draw_at(text_program(), i);
+    for (uint32_t i = 0; i < ui_walker_fx_draw_count(text_pipeline()); i++) {
+        const nt_gfx_fake_draw_t d = ui_walker_fx_draw_at(text_pipeline(), i);
         for (uint32_t q = 0; q < ui_walker_fx_quads(d); q++) {
             const float lean = quad_lean(d, q);
             TEST_ASSERT_TRUE_MESSAGE(lean > 1.0F || lean == 0.0F, "a quad is either sheared or upright");
@@ -351,10 +351,10 @@ static void test_emit_real_italic_face_no_oblique(void) {
     nt_gfx_fake_draw_trace_reset(true);
     frame_multi_face(fam); /* pushes italic / bold-italic against a family that HAS those faces */
     ui_walker_fixture_end_frame(&s_fx);
-    const uint32_t draws = ui_walker_fx_draw_count(text_program());
+    const uint32_t draws = ui_walker_fx_draw_count(text_pipeline());
     TEST_ASSERT_TRUE(draws > 0U);
     for (uint32_t i = 0; i < draws; i++) {
-        const nt_gfx_fake_draw_t d = ui_walker_fx_draw_at(text_program(), i);
+        const nt_gfx_fake_draw_t d = ui_walker_fx_draw_at(text_pipeline(), i);
         for (uint32_t q = 0; q < ui_walker_fx_quads(d); q++) {
             TEST_ASSERT_TRUE_MESSAGE(quad_lean(d, q) == 0.0F, "real italic face -> no synthetic shear");
         }
@@ -397,8 +397,8 @@ static void test_emit_synth_bold_wires_weight(void) {
     ui_walker_fixture_end_frame(&s_fx);
 
     uint32_t grown = 0;
-    for (uint32_t i = 0; i < ui_walker_fx_draw_count(text_program()); i++) {
-        const nt_gfx_fake_draw_t d = ui_walker_fx_draw_at(text_program(), i);
+    for (uint32_t i = 0; i < ui_walker_fx_draw_count(text_pipeline()); i++) {
+        const nt_gfx_fake_draw_t d = ui_walker_fx_draw_at(text_pipeline(), i);
         for (uint32_t q = 0; q < ui_walker_fx_quads(d); q++) {
             grown += (quad_glyph_x1(d, q) > 400.0F) ? 1U : 0U;
         }
@@ -415,10 +415,10 @@ static void test_emit_real_bold_face_no_weight(void) {
     nt_gfx_fake_draw_trace_reset(true);
     frame_multi_face(fam); /* pushes bold / italic / bold-italic against a family that HAS those faces */
     ui_walker_fixture_end_frame(&s_fx);
-    const uint32_t draws = ui_walker_fx_draw_count(text_program());
+    const uint32_t draws = ui_walker_fx_draw_count(text_pipeline());
     TEST_ASSERT_TRUE(draws > 0U);
     for (uint32_t i = 0; i < draws; i++) {
-        const nt_gfx_fake_draw_t d = ui_walker_fx_draw_at(text_program(), i);
+        const nt_gfx_fake_draw_t d = ui_walker_fx_draw_at(text_pipeline(), i);
         for (uint32_t q = 0; q < ui_walker_fx_quads(d); q++) {
             TEST_ASSERT_TRUE_MESSAGE(quad_glyph_x1(d, q) == 400.0F, "real bold face -> no synthetic weight");
         }
@@ -471,7 +471,7 @@ static void test_emit_more_than_four_fonts_no_drop(void) {
             text_atoms++;
         }
     }
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(6U, ui_walker_fx_draw_count(text_program()), "six distinct fonts -> six text draws (no cap)");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(6U, ui_walker_fx_draw_count(text_pipeline()), "six distinct fonts -> six text draws (no cap)");
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(text_atoms, nt_ui_rich_test_emit_span_count(s_fx.ctx), "every TEXT atom emits a span -> no font dropped past 4");
 }
 
@@ -2272,8 +2272,8 @@ static void test_later_band_text_reselects_block_text_material(void) {
     nt_gfx_fake_draw_trace_reset(true);
     nt_ui_walk(s_fx.ctx);
     ui_walker_fixture_end_frame(&s_fx);
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, ui_walker_fx_draw_count(text_program()), "band 1 text is drawn with the block's text material");
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0U, ui_walker_fx_draw_count(nt_material_get_info(s_fx.text_material_b)->program), "not with the object's");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, ui_walker_fx_draw_count(text_pipeline()), "band 1 text is drawn with the block's text material");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0U, ui_walker_fx_draw_count(nt_material_get_info(s_fx.text_material_b)->pipeline), "not with the object's");
 }
 
 /* Build a multi-face block split across TWO explicit layers: faces R,B on layer 0 and faces I,BI on layer 1. */
@@ -2321,7 +2321,7 @@ static void test_font_group_per_layer(void) {
     nt_gfx_fake_draw_trace_reset(true);
     frame_multi_face_two_layers(fam);
     ui_walker_fixture_end_frame(&s_fx);
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(4U, ui_walker_fx_draw_count(text_program()), "2 fonts in band 0 + 2 in band 1 = 4 text draws");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(4U, ui_walker_fx_draw_count(text_pipeline()), "2 fonts in band 0 + 2 in band 1 = 4 text draws");
 }
 
 /* (L3b) the gather does not reach across bands: layer 0 {R,B} then layer 1 {R} records R, B, R -- a
@@ -2355,7 +2355,7 @@ static void test_font_group_does_not_cross_layers(void) {
     nt_ui_end(s_fx.ctx);
     walk_traced();
     ui_walker_fixture_end_frame(&s_fx);
-    TEST_ASSERT_EQUAL_UINT32(3U, ui_walker_fx_draw_count(text_program()));
+    TEST_ASSERT_EQUAL_UINT32(3U, ui_walker_fx_draw_count(text_pipeline()));
 }
 
 /* Build two inline images on DISTINCT explicit layers: a red image on layer 0 (lower band) and a green
@@ -2648,7 +2648,7 @@ static void test_nonfinite_base_outline_emits_plain_text(void) {
         nt_ui_end(s_fx.ctx);
         walk_traced();
         ui_walker_fixture_end_frame(&s_fx);
-        TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, ui_walker_fx_quads(ui_walker_fx_draw_at(text_program(), 0)), "one fill quad, no outline pass");
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, ui_walker_fx_quads(ui_walker_fx_draw_at(text_pipeline(), 0)), "one fill quad, no outline pass");
         ui_walker_fixture_next_frame(&s_fx);
     }
 }

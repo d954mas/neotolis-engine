@@ -545,19 +545,13 @@ int main(int argc, char *argv[]) {
     init_atlas_refs();
 
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state = {.blend = nt_blend_alpha_premultiplied()},
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
         .label = "slice9_demo_sprite",
     });
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state = {.blend = nt_blend_alpha_premultiplied()},
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
         .label = "slice9_demo_text",

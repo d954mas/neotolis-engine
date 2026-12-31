@@ -40,9 +40,9 @@ void tearDown(void) { nt_gfx_shutdown(); }
 static nt_pipeline_t make_pipeline(const char *vs_source, const char *fs_source) {
     const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source});
     const nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_source});
-    const nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    const nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
+    return pipeline;
 }
 
 /* The open frame ends; the next begin_frame opens the run's first frame. */

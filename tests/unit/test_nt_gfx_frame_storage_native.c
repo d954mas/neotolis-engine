@@ -58,9 +58,9 @@ void tearDown(void) { nt_gfx_shutdown(); }
 static nt_pipeline_t make_pipeline(const char *vs_src, const char *fs_src) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_src});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
+    return pipeline;
 }
 
 /* A position at offset 0 of each stride-sized vertex, over the frame vertex and index storage. */

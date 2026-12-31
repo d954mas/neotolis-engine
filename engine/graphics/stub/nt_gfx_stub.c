@@ -57,13 +57,6 @@ nt_shader_t nt_gfx_make_shader(const nt_shader_desc_t *desc) {
     return (nt_shader_t){0};
 }
 
-nt_program_t nt_gfx_make_program(nt_shader_t vs, nt_shader_t fs, const char *label) {
-    (void)vs;
-    (void)fs;
-    (void)label;
-    return (nt_program_t){0};
-}
-
 nt_pipeline_t nt_gfx_make_pipeline(const nt_pipeline_desc_t *desc) {
     (void)desc;
     return (nt_pipeline_t){0};
@@ -124,29 +117,14 @@ bool nt_gfx_texture_ready(nt_texture_t tex) {
     return false;
 }
 
-bool nt_gfx_program_valid(nt_program_t prog) {
-    (void)prog;
-    return false;
-}
-
-bool nt_gfx_pipeline_valid(nt_pipeline_t pip) {
-    (void)pip;
-    return false;
-}
-
 bool nt_gfx_vertex_input_valid(nt_vertex_input_t vi) {
     (void)vi;
     return false;
 }
 
-bool nt_gfx_program_ready(nt_program_t prog) {
-    (void)prog;
-    return false;
-}
-
-nt_program_t nt_gfx_pipeline_program(nt_pipeline_t pip) {
+bool nt_gfx_pipeline_ready(nt_pipeline_t pip) {
     (void)pip;
-    return (nt_program_t){0};
+    return false;
 }
 
 bool nt_gfx_texture_size(nt_texture_t tex, uint16_t *out_width, uint16_t *out_height) {

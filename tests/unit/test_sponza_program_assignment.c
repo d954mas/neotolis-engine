@@ -102,12 +102,12 @@ static void load_all_stages(void) {
     step_resources();
 }
 
-static nt_program_t material_program(uint32_t node) { return nt_material_get_info(s_materials[node])->program; }
+static nt_pipeline_t material_pipeline(uint32_t node) { return nt_material_get_info(s_materials[node])->pipeline; }
 
 /* A link finishes at a later begin_frame. The first three nodes have one shader type each. */
 static void wait_scene_links(void) {
     for (uint32_t type = 0; type < 3U; type++) {
-        nt_test_gfx_link_wait(material_program(type), 0, 0);
+        nt_test_gfx_link_wait(material_pipeline(type), 0, 0);
     }
 }
 
@@ -116,8 +116,19 @@ static void assert_scene_programs(void) {
         const uint8_t type = s_expected_types[i];
         const nt_shader_t vs = {nt_resource_get(s_shaders[type].vs)};
         const nt_shader_t fs = {nt_resource_get(s_shaders[type].fs)};
-        TEST_ASSERT_TRUE(nt_gfx_program_ready(material_program(i)));
-        TEST_ASSERT_EQUAL_UINT32(nt_gfx_make_program(vs, fs, NULL).id, material_program(i).id);
+        TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(material_pipeline(i)));
+        const nt_pipeline_t expected = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
+            .vertex_shader = vs,
+            .fragment_shader = fs,
+            .state =
+                {
+                    .depth_test = true,
+                    .depth_write = true,
+                    .depth_func = NT_DEPTH_LEQUAL,
+                    .cull_mode = type == SPONZA_SHADER_ALPHA ? NT_CULL_NONE : NT_CULL_BACK,
+                },
+        });
+        TEST_ASSERT_EQUAL_UINT32(expected.id, material_pipeline(i).id);
         TEST_ASSERT_EQUAL_UINT32(s_materials[i].id, nt_material_comp_handle(s_entities[i])->id);
     }
 }
@@ -130,7 +141,6 @@ void setUp(void) {
     memset(s_entities, 0, sizeof(s_entities));
 
     nt_gfx_desc_t gfx = nt_gfx_desc_defaults();
-    gfx.max_programs = 8;
     nt_gfx_init(&gfx);
     nt_gfx_begin_frame(0, 0);
     nt_http_init();
@@ -178,7 +188,7 @@ static void test_stages_before_manifest_gives_programs_at_material_creation(void
 static void test_manifest_before_stages_gives_all_programs_in_one_step(void) {
     load_manifest();
     for (uint32_t i = 0; i < TEST_NODE_COUNT; i++) {
-        TEST_ASSERT_EQUAL_UINT32(0, material_program(i).id);
+        TEST_ASSERT_EQUAL_UINT32(0, material_pipeline(i).id);
     }
     load_all_stages();
     wait_scene_links();
@@ -191,10 +201,10 @@ static void test_context_restore_gives_new_programs_to_existing_materials(void) 
     wait_scene_links();
     assert_scene_programs();
     nt_material_t materials[TEST_NODE_COUNT];
-    nt_program_t programs[TEST_NODE_COUNT];
+    nt_pipeline_t pipelines[TEST_NODE_COUNT];
     memcpy(materials, s_materials, sizeof(materials));
     for (uint32_t i = 0; i < TEST_NODE_COUNT; i++) {
-        programs[i] = material_program(i);
+        pipelines[i] = material_pipeline(i);
     }
 
     nt_gfx_fake_set_context_lost(true);
@@ -207,12 +217,12 @@ static void test_context_restore_gives_new_programs_to_existing_materials(void) 
     nt_resource_restore_gpu();
     for (uint32_t i = 0; i < TEST_NODE_COUNT; i++) {
         TEST_ASSERT_EQUAL_UINT32(materials[i].id, s_materials[i].id);
-        TEST_ASSERT_FALSE(nt_gfx_program_ready(material_program(i)));
+        TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(material_pipeline(i)));
     }
 
     step_resources();
     for (uint32_t i = 0; i < TEST_NODE_COUNT; i++) {
-        TEST_ASSERT_NOT_EQUAL_UINT32(programs[i].id, material_program(i).id);
+        TEST_ASSERT_NOT_EQUAL_UINT32(pipelines[i].id, material_pipeline(i).id);
     }
     wait_scene_links();
     assert_scene_programs();

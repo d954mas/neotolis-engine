@@ -146,7 +146,7 @@ static const char *const k_depth_blit_fs_src = "precision highp float;\n"
                                                "    frag_color = vec4(d, d, d, 1.0);\n"
                                                "}\n";
 
-/* Linking is asynchronous: programs persist across calls and the spec polls until ready. */
+/* Linking is asynchronous: pipelines persist across calls and the spec polls until ready. */
 static nt_shader_t s_skin_vs;
 static nt_shader_t s_ref_vs;
 static nt_shader_t s_fs;
@@ -158,11 +158,11 @@ static nt_resource_t s_skin_vs_name;
 static nt_resource_t s_ref_vs_name;
 static nt_resource_t s_fs_name;
 static nt_resource_t s_depth_fs_name;
-static nt_program_t s_skin_program;
-static nt_program_t s_ref_program;
-static nt_program_t s_skin_depth_program;
-static nt_program_t s_ref_depth_program;
-static nt_program_t s_depth_blit_program;
+static nt_pipeline_t s_skin_pipeline;
+static nt_pipeline_t s_ref_pipeline;
+static nt_pipeline_t s_skin_depth_pipeline;
+static nt_pipeline_t s_ref_depth_pipeline;
+static nt_pipeline_t s_depth_blit_pipeline;
 
 static uint8_t s_actual[BANK_FRAME_BYTES];
 static uint8_t s_expected[BANK_FRAME_BYTES];
@@ -188,11 +188,11 @@ void nt_test_skeletal_probe_on_restore(void) {
     nt_gfx_destroy_shader(s_fs);
     nt_gfx_destroy_shader(s_ref_vs);
     nt_gfx_destroy_shader(s_skin_vs);
-    s_depth_blit_program = NT_PROGRAM_INVALID;
-    s_ref_depth_program = NT_PROGRAM_INVALID;
-    s_skin_depth_program = NT_PROGRAM_INVALID;
-    s_ref_program = NT_PROGRAM_INVALID;
-    s_skin_program = NT_PROGRAM_INVALID;
+    s_depth_blit_pipeline = (nt_pipeline_t){0};
+    s_ref_depth_pipeline = (nt_pipeline_t){0};
+    s_skin_depth_pipeline = (nt_pipeline_t){0};
+    s_ref_pipeline = (nt_pipeline_t){0};
+    s_skin_pipeline = (nt_pipeline_t){0};
     s_blit_fs = (nt_shader_t){0};
     s_blit_vs = (nt_shader_t){0};
     s_depth_fs = (nt_shader_t){0};
@@ -201,7 +201,7 @@ void nt_test_skeletal_probe_on_restore(void) {
     s_skin_vs = (nt_shader_t){0};
 }
 
-static bool bank_programs_ready(void) {
+static bool bank_pipelines_ready(void) {
     if (g_nt_gfx.context_lost) {
         return false;
     }
@@ -221,12 +221,12 @@ static bool bank_programs_ready(void) {
             nt_test_skeletal_probe_on_restore();
             return false;
         }
-        s_skin_program = nt_gfx_make_program(s_skin_vs, s_fs, "browser/skeletal-bank-skin");
-        s_ref_program = nt_gfx_make_program(s_ref_vs, s_fs, "browser/skeletal-bank-ref");
-        s_skin_depth_program = nt_gfx_make_program(s_skin_vs, s_depth_fs, "browser/skeletal-depth-skin");
-        s_ref_depth_program = nt_gfx_make_program(s_ref_vs, s_depth_fs, "browser/skeletal-depth-ref");
-        s_depth_blit_program = nt_gfx_make_program(s_blit_vs, s_blit_fs, "browser/skeletal-depth-blit");
-        if (g_nt_gfx.context_lost || s_skin_program.id == 0U || s_ref_program.id == 0U || s_skin_depth_program.id == 0U || s_ref_depth_program.id == 0U || s_depth_blit_program.id == 0U) {
+        s_skin_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = s_skin_vs, .fragment_shader = s_fs, .label = "browser/skeletal-bank-skin"});
+        s_ref_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = s_ref_vs, .fragment_shader = s_fs, .label = "browser/skeletal-bank-ref"});
+        s_skin_depth_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = s_skin_vs, .fragment_shader = s_depth_fs, .label = "browser/skeletal-depth-skin"});
+        s_ref_depth_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = s_ref_vs, .fragment_shader = s_depth_fs, .label = "browser/skeletal-depth-ref"});
+        s_depth_blit_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = s_blit_vs, .fragment_shader = s_blit_fs, .label = "browser/skeletal-depth-blit"});
+        if (g_nt_gfx.context_lost || s_skin_pipeline.id == 0U || s_ref_pipeline.id == 0U || s_skin_depth_pipeline.id == 0U || s_ref_depth_pipeline.id == 0U || s_depth_blit_pipeline.id == 0U) {
             nt_test_skeletal_probe_on_restore();
             return false;
         }
@@ -236,8 +236,8 @@ static bool bank_programs_ready(void) {
         s_fs_name = show_shader("browser/bank.frag", s_fs);
         s_depth_fs_name = show_shader("browser/bank_depth.frag", s_depth_fs);
     }
-    return nt_gfx_program_ready(s_skin_program) && nt_gfx_program_ready(s_ref_program) && nt_gfx_program_ready(s_skin_depth_program) && nt_gfx_program_ready(s_ref_depth_program) &&
-           nt_gfx_program_ready(s_depth_blit_program);
+    return nt_gfx_pipeline_ready(s_skin_pipeline) && nt_gfx_pipeline_ready(s_ref_pipeline) && nt_gfx_pipeline_ready(s_skin_depth_pipeline) && nt_gfx_pipeline_ready(s_ref_depth_pipeline) &&
+           nt_gfx_pipeline_ready(s_depth_blit_pipeline);
 }
 
 static nt_mesh_t make_probe_mesh(const bank_probe_vertex_t vertices[BANK_VERTEX_COUNT]) {
@@ -436,9 +436,8 @@ static uint32_t run_bank_probe(nt_render_target_t target) {
     const bool meta_rev = rev_t >= 0.0 && rev_t < c_dyn.duration && fabs(rev_t - 0.85) < 1e-5 && rev_clamp_t == 0.0 && b_clamp.y0 == 0U && b_clamp.alpha == 0.0F;
 
     const nt_mesh_t skinned_mesh = make_probe_mesh(k_bar);
-    const nt_material_t skin_mat =
-        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_fs_name, .cull_mode = NT_CULL_NONE, .label = "bank_probe_skin"});
-    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_fs_name, .cull_mode = NT_CULL_NONE, .label = "bank_probe_ref"});
+    const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_fs_name, .label = "bank_probe_skin"});
+    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_fs_name, .label = "bank_probe_ref"});
 
     static const float k_pos[4][2] = {{-0.48F, -0.48F}, {0.48F, -0.48F}, {-0.48F, 0.48F}, {0.48F, 0.48F}};
     const nt_deformation_binding_t binds[4] = {b_row, b_st, b_fwd, b_rev};
@@ -520,7 +519,7 @@ static uint32_t run_bank_probe(nt_render_target_t target) {
 
 NT_TEST_KEEPALIVE uint32_t nt_test_skeletal_bank_probe(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    if (!bank_programs_ready()) {
+    if (!bank_pipelines_ready()) {
         nt_gfx_end_frame();
         return BANK_PROBE_NOT_READY;
     }
@@ -596,19 +595,18 @@ static void make_v1_rig_views(nt_skeletal_skeleton_t *out_skel, nt_skin_binding_
 
 static bool blit_depth_to_rt(nt_render_target_t color_rt, nt_texture_t depth_tex, uint8_t out_rgba[BANK_FRAME_BYTES]) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    if (!nt_gfx_program_ready(s_depth_blit_program)) {
+    if (!nt_gfx_pipeline_ready(s_depth_blit_pipeline)) {
         nt_gfx_end_frame();
         return false;
     }
-    const nt_pipeline_t blit_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_depth_blit_program, .cull_mode = NT_CULL_NONE});
     const nt_vertex_input_t empty_vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
-    if (blit_pip.id == 0U || empty_vi.id == 0U) {
+    if (empty_vi.id == 0U) {
         nt_gfx_destroy_vertex_input(empty_vi);
         nt_gfx_end_frame();
         return false;
     }
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = color_rt, .clear_color = {0.0F, 0.0F, 0.0F, 1.0F}});
-    nt_gfx_bind_pipeline(blit_pip);
+    nt_gfx_bind_pipeline(s_depth_blit_pipeline);
     nt_gfx_bind_vertex_input(empty_vi);
     const nt_gfx_texture_binding_t tb = {.name = nt_hash32_str("u_depth_tex"), .texture = depth_tex, .sampler = NT_SAMPLER_DEFAULT};
     nt_gfx_apply_texture_bindings(&tb, 1U);
@@ -664,13 +662,13 @@ static uint32_t run_v1_multipass_probe(nt_render_target_t depth_rt, nt_texture_t
 
     const nt_mesh_t skinned_mesh = make_probe_mesh(k_bar);
     const nt_material_t skin_depth_mat =
-        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_depth_fs_name, .depth_test = true, .depth_write = true, .cull_mode = NT_CULL_NONE});
+        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_depth_fs_name, .state = {.depth_test = true, .depth_write = true}});
     const nt_material_t skin_color_mat =
-        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_fs_name, .depth_test = true, .depth_write = true, .cull_mode = NT_CULL_NONE});
+        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_fs_name, .state = {.depth_test = true, .depth_write = true}});
     const nt_material_t ref_depth_mat =
-        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_depth_fs_name, .depth_test = true, .depth_write = true, .cull_mode = NT_CULL_NONE});
+        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_depth_fs_name, .state = {.depth_test = true, .depth_write = true}});
     const nt_material_t ref_color_mat =
-        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_fs_name, .depth_test = true, .depth_write = true, .cull_mode = NT_CULL_NONE});
+        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_fs_name, .state = {.depth_test = true, .depth_write = true}});
 
     /* Pack once into frame vertex stream and reuse across both DEPTH24 and Color passes. */
     uint32_t cpu_off = 0U;
@@ -770,7 +768,7 @@ static uint32_t run_v1_multipass_probe(nt_render_target_t depth_rt, nt_texture_t
 
 NT_TEST_KEEPALIVE uint32_t nt_test_skeletal_v1_multipass_probe(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    if (!bank_programs_ready()) {
+    if (!bank_pipelines_ready()) {
         nt_gfx_end_frame();
         return BANK_PROBE_NOT_READY;
     }
@@ -823,8 +821,8 @@ static uint32_t verify_restore_render(nt_render_target_t target) {
     const nt_deformation_binding_t b_baked = nt_skeletal_bank_lookup(&s_restore_bank, 0U, 0.5);
 
     const nt_mesh_t skinned_mesh = make_probe_mesh(k_bar);
-    const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_fs_name, .cull_mode = NT_CULL_NONE});
-    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_fs_name, .cull_mode = NT_CULL_NONE});
+    const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_fs_name, .state = {.cull_mode = NT_CULL_NONE}});
+    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_fs_name, .state = {.cull_mode = NT_CULL_NONE}});
     uint32_t cpu_off = 0U;
     uint32_t baked_off = 0U;
     nt_skinned_mesh_instance_t *cpu_inst = (nt_skinned_mesh_instance_t *)nt_gfx_frame_alloc(NT_GFX_FRAME_VERTEX + 1, (uint32_t)sizeof(*cpu_inst), 4U, &cpu_off);
@@ -894,7 +892,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_skeletal_v1_restore_probe(int step) {
         return 1U;
     }
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    if (!bank_programs_ready()) {
+    if (!bank_pipelines_ready()) {
         nt_gfx_end_frame();
         return BANK_PROBE_NOT_READY;
     }

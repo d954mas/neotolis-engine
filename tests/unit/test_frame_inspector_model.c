@@ -28,7 +28,7 @@ void setUp(void) {
     nt_buffer_t ibo = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_INDEX, .usage = NT_USAGE_IMMUTABLE, .data = indices, .size = sizeof(indices), .index_type = NT_INDEX_UINT16});
     s_vi = nt_gfx_make_vertex_input(
         &(nt_vertex_input_desc_t){.layout = {.attr_count = 1, .stride = 12, .attrs = {{.location = 0, .type = NT_VERTEX_FLOAT, .count = 3}}}, .vertex_buffer = s_vbo, .index_buffer = ibo});
-    s_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = nt_gfx_fake_make_program(NULL, 0)});
+    s_pipeline = nt_gfx_fake_make_pipeline(NULL, 0);
     nt_gfx_begin_frame(0, 0);
 }
 
@@ -490,7 +490,6 @@ static void request_body(void) {
     nt_gfx_bind_pipeline(s_pipeline); /* CACHE: already bound */
     nt_gfx_set_scissor(1, 2, 3, 4);
     nt_gfx_set_viewport(0, 0, 4, 4);
-    nt_gfx_bind_pipeline((nt_pipeline_t){.id = 0x00FF00FFU}); /* invalid: the unbind */
     nt_gfx_end_pass();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_vertex_input(s_vi);
@@ -539,7 +538,7 @@ static void test_texture_sets_compare_by_textures(void) {
     TEST_ASSERT_FALSE(fi_same_setting(fr, 0, 2));
 }
 
-/* PASS resets the pass bindings and the scissor rect, and an invalid pipeline unbinds. */
+/* PASS resets the pass bindings and the scissor rect. */
 static void test_request_state_follows_the_frontend_rules(void) {
     const fi_frame_t *fr = capture(request_body);
     fi_request_state_t st;
@@ -549,10 +548,9 @@ static void test_request_state_follows_the_frontend_rules(void) {
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_PIPELINE, 0), st.pipeline);
     TEST_ASSERT_EQUAL_UINT32(viewport, st.viewport);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_SCISSOR, 0), st.scissor);
-    fi_request_state(fr, find_op(fr, NT_GFX_OP_PIPELINE, 2), &st);
-    TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.pipeline);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_VERTEX_INPUT, 0), st.vertex_input);
     fi_request_state(fr, find_op(fr, NT_GFX_OP_VERTEX_INPUT, 1), &st);
+    TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.pipeline);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_PASS, 1), st.pass);
     TEST_ASSERT_EQUAL_UINT32(FI_NONE, st.viewport);
     TEST_ASSERT_EQUAL_UINT32(find_op(fr, NT_GFX_OP_VERTEX_INPUT, 1), st.vertex_input);

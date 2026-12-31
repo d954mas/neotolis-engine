@@ -327,7 +327,7 @@ static void test_button_label_walks_in_3d_ctx(void) {
     nt_ui_walk(s_fx.ctx);
     ui_walker_fixture_end_frame(&s_fx);
 
-    TEST_ASSERT_GREATER_OR_EQUAL_UINT32(1U, ui_walker_fx_draw_count(nt_material_get_info(s_fx.text_material)->program));
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT32(1U, ui_walker_fx_draw_count(nt_material_get_info(s_fx.text_material)->pipeline));
 }
 
 /* ---- Test: slice9_scale propagates from style to the IMAGE payload. ---- */

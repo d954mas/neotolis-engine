@@ -360,7 +360,6 @@ static void init_v1_stack_with_textures(uint16_t max_skeletal_assets, uint16_t m
     gfx.max_buffers = 32;
     gfx.max_meshes = 8;
     gfx.max_pipelines = 16;
-    gfx.max_programs = 8;
     gfx.max_shaders = 16;
     gfx.max_render_targets = 4;
     gfx.frame_capacity[NT_GFX_FRAME_VERTEX] = 16U * 1024U;
@@ -491,8 +490,8 @@ static void test_v1_steady_frame_zero_hot_heap_and_multipass(void) {
     const char *skin_samplers[1] = {"u_skin_matrices"};
     const nt_test_shaders_t depth_shaders = nt_test_fake_shaders(skin_samplers, 1U);
     const nt_test_shaders_t color_shaders = nt_test_fake_shaders(skin_samplers, 1U);
-    const nt_material_t depth_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(depth_shaders), .depth_test = true, .depth_write = true});
-    const nt_material_t color_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(color_shaders), .depth_test = true, .depth_write = true});
+    const nt_material_t depth_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(depth_shaders), .state = {.depth_test = true, .depth_write = true}});
+    const nt_material_t color_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(color_shaders), .state = {.depth_test = true, .depth_write = true}});
     const nt_texture_t depth_tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 64, .height = 64, .format = NT_TEXTURE_FORMAT_DEPTH24});
     const nt_render_target_t depth_rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.depth = depth_tex});
     const nt_mesh_t mesh = make_fake_skinned_mesh();
@@ -927,7 +926,7 @@ static void test_hard_switches_and_context_loss_restore_all_modes(void) {
 
         /* Next frame finishes async program link so draw_skinned actually records a draw. */
         nt_gfx_begin_frame(0, 0);
-        TEST_ASSERT_TRUE(nt_gfx_program_ready(nt_material_get_info(mat)->program));
+        TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(nt_material_get_info(mat)->pipeline));
         nt_deformation_binding_t b;
         if (!use_baked) {
             nt_skeletal_trs_t local[GATE_JOINTS];

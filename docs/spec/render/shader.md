@@ -11,19 +11,19 @@ Related: [Material System](material.md), [Runtime Formats](../assets/runtime-for
 ## Runtime objects: ShaderCode, Program
 
 `NT_ASSET_SHADER_CODE` is the text of ONE stage; there is no program asset.
-`nt_gfx_make_shader` compiles a stage and `nt_gfx_make_program(vs, fs, label)` links
-a pair, from either an embedded source string or two resolved resources. The
+`nt_gfx_make_shader` compiles a stage, and `nt_gfx_make_pipeline` links the pair its
+desc names, from either embedded source strings or two resolved resources. The linked
+program is a detail inside gfx: no public handle names it, and only a capture shows it. The
 shader resource exists so the builder can compile each stage offline and reject
 a broken one at build time. That validation needs a GL context: a headless build
 host logs a skip and packs the stage unchecked, so the runtime compile stays the
 backstop.
 
-A program's linked executable and identity are immutable after
-`nt_gfx_make_program`, and so are its sampler units and block bindings.
+A pair's linked executable, sampler units and block bindings are immutable.
 A context loss frees every program: the shaders are made again and
-`nt_gfx_make_program` links a new one.
+`nt_gfx_make_pipeline` links their new pair.
 
-Linking is asynchronous. `nt_gfx_make_program` starts the link and returns a
+Linking is asynchronous. The first pipeline of a pair starts the link and gets a
 valid handle without reading its status: browsers link on a worker thread, and
 asking for the status at once blocks the main thread until it finishes.
 `nt_gfx_begin_frame` finishes pending links. With
@@ -32,30 +32,27 @@ asking for the status at once blocks the main thread until it finishes.
 complete and leaves unfinished ones pending; without the extension it finishes
 every pending link there, which may block. Finishing reads the link status,
 binds the uniform blocks, reflects uniforms and samplers and writes the sampler
-units. A program is therefore ready no earlier than the frame after
-`nt_gfx_make_program`. Readiness turns true only in `nt_gfx_begin_frame` and
+units. A pipeline is therefore ready no earlier than the frame after the one that
+started its pair's link. Readiness turns true only in `nt_gfx_begin_frame` and
 turns false only by a destroy or by the loss processing in `nt_gfx_begin_frame`,
-so a program never becomes ready inside a frame. Until then
-`nt_gfx_program_ready` is false: `nt_gfx_make_pipeline` accepts the program,
-binding a pipeline on it asserts, and renderers and games skip draws that
-need it.
+so a link never finishes inside a frame. Until then
+`nt_gfx_pipeline_ready` is false: binding the pipeline asserts, and renderers and games
+skip draws that need it. Another pipeline of a pair that is already linked is ready at once.
 
-gfx owns the programs and keeps one per pair of shaders: `nt_gfx_make_program` with a
-pair it already linked returns the same handle (a `CACHE` result), whoever asks, and the
-first label stays. The identity is the exact pair of handles. Materials, modules and games may all
-ask for a pair; nobody destroys a program. It lives until one of its shaders is destroyed, a
-context loss, or `nt_gfx_shutdown`: `nt_gfx_destroy_shader` first destroys every program linked or
-linking from the shader, with its pipelines. So whoever makes a shader keeps it as
-long as anything draws with it, and `max_programs` budgets the pairs of live shaders in use.
-A shader is destroyed only outside a drawn frame (the frame rule in
+gfx keeps one program per pair of shaders: every pipeline of the pair, whoever asks for it and
+whatever its render state, shares one link. The identity is the exact pair of handles. A program
+lives until one of its shaders is destroyed, a context loss, or `nt_gfx_shutdown`:
+`nt_gfx_destroy_shader` first destroys every program linked or linking from the shader, with its
+pipelines. So whoever makes a shader keeps it as long as anything draws with it. A program has at
+least one pipeline and dies with them, so the program pool has the size of `max_pipelines` and no
+budget of its own. A shader is destroyed only outside a drawn frame (the frame rule in
 [render architecture](architecture.md#draw-phase-command-stream)).
 
-A game normally names two shaders in a [material](material.md#shaders-and-program) and never sees the program.
+A game normally names two shaders in a [material](material.md#shaders-and-pipeline), which holds the pipeline.
 A module that draws without a material makes its shaders from embedded strings
-at init, keeps their handles and asks for the program at once; after a restore it destroys
-the dead shaders and makes them again. A game that draws pack shaders without a material asks every frame in
-which `nt_resource_get_state` of both names is `NT_ASSET_STATE_READY`: it gets the same program until a shader is replaced
-or a loss freed it. A name that only shows a shader may still show the old one of a pair being replaced.
+at init, keeps their handles and asks for the pipeline at once; after a restore it destroys
+the dead shaders and makes them again. A game that records its own draws with pack shaders
+names them in a material too and draws after `nt_material_apply`.
 
 Uniform block bindings are program state, not material state: a program is
 shared by many materials, so a material-declared binding would be
@@ -64,7 +61,7 @@ last-writer-wins across them. A block binds by name instead: the engine reserves
 lists its own names in `nt_gfx_desc_t.game_blocks` (slots from 3); an unknown
 active block name asserts at link. The contract (member types, std140, the draw
 check and frame data) is in
-[API contracts](../core/api-contracts.md#program-handles).
+[API contracts](../core/api-contracts.md#pipeline-handles).
 
 Every shader value arrives in a uniform block; there are no standalone value
 uniforms. An active standalone non-sampler uniform asserts when the link finishes,
@@ -109,12 +106,9 @@ and the logs of its stages; native traps there, the web after the wait for a
 its compile status, so compile errors surface there too. A stage destroyed before
 that takes the program with it, so a failed link always finds both stages. A link the browser fails because the context
 was lost latches the loss instead and leaves the program unready.
-`nt_gfx_make_program` returns an invalid handle on
-a lost context, including a loss the browser reports before its lost event
-arrives (the failed call latches it) and pending engine recovery after the browser has restored it, and for a live stage handle whose GPU object an earlier loss discarded --
-that stage is permanently unready, so whoever made it makes it again.
-A stale stage handle is a developer error and still traps. Because the builder validates each stage
-separately and never links a pair, the trap is also where mismatched varyings
+When `nt_gfx_make_pipeline` returns 0 and when it asserts:
+[Pipeline handles](../core/api-contracts.md#pipeline-handles). Because the builder validates each stage
+separately and never links a pair, the link is also where mismatched varyings
 and device limits surface — offline linking arrives with `ShaderAsset`.
 
 A live-context link or reflection failure checks what the driver returned, so it
@@ -142,9 +136,8 @@ extension for each stage, cut to 2 KB, ahead of the driver logs that a
 journal keeping its tail should retain. A stage without text logs nothing.
 Native GL compiles the packed source as is and logs no translation.
 
-The label is an optional debug name in static storage; the program stores the
-pointer, and the capture names the program's pipelines by it. NULL or empty labels report `<unnamed>`. Labels do not
-affect program identity or readiness.
+A program keeps the label of the first pipeline of its pair; a link failure
+reports it, `<unnamed>` when NULL or empty.
 
 ## ShaderAsset purpose
 

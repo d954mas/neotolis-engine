@@ -16,7 +16,7 @@
 
 void setUp(void) {
     nt_test_assert_install();
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 4, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 16));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 4, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 16));
     nt_gfx_begin_frame(WINDOW_W, WINDOW_H);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);

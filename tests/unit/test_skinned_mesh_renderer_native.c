@@ -173,7 +173,7 @@ static nt_material_t make_skinned_material(float probe_mode) {
         NT_TEST_SHADERS(s_skin),
         .params = (const float[4]){probe_mode, 0.0F, 0.0F, 0.0F}, /* Material { vec4 u_probe_mode; } */
         .params_size = 4 * sizeof(float),
-        .cull_mode = NT_CULL_NONE,
+        .state = {.cull_mode = NT_CULL_NONE},
         .label = "native_skinned_probe",
     });
 }
@@ -183,7 +183,7 @@ static nt_material_t make_reference_material(float probe_mode) {
         NT_TEST_SHADERS(s_reference),
         .params = (const float[4]){probe_mode, 0.0F, 0.0F, 0.0F},
         .params_size = 4 * sizeof(float),
-        .cull_mode = NT_CULL_NONE,
+        .state = {.cull_mode = NT_CULL_NONE},
         .label = "native_skin_cpu_reference",
     });
 }
@@ -374,7 +374,7 @@ void setUp(void) {
     char *skin_source = NULL;
     char *reference_source = NULL;
     char *fragment_source = NULL;
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 8, .max_buffers = 32, .max_textures = 8, .max_meshes = 16, .max_vertex_inputs = 64, .max_render_targets = 4));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 8, .max_buffers = 32, .max_textures = 8, .max_meshes = 16, .max_vertex_inputs = 64, .max_render_targets = 4));
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     nt_resource_init();
     nt_entity_init(&(nt_entity_desc_t){.max_entities = 32});
@@ -397,8 +397,6 @@ void setUp(void) {
     free(skin_source);
     free(reference_source);
     free(fragment_source);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, s_skin.program.id);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, s_reference.program.id);
 
     /* nt_gfx_shutdown releases the attachment textures. */
     s_target = nt_gfx_make_render_target(&(nt_render_target_desc_t){

@@ -33,7 +33,7 @@ typedef struct {
     nt_ui_context_t *ctx;
     minimal_ui_atlas_t atlas;
     nt_material_t sprite_material;
-    nt_test_shaders_t sprite_shaders; /* for a test material on the sprite program */
+    nt_test_shaders_t sprite_shaders; /* for a test material on the sprite shaders */
     nt_material_t text_material;
     nt_material_t text_material_b; /* a second text material, never bound to the ctx */
     /* Empty font handle bound to ctx->fonts[0]. Passes nt_font_valid check
@@ -68,8 +68,8 @@ nt_font_t ui_walker_fixture_make_real_font(ui_walker_fixture_t *fx);
 void ui_walker_fixture_fill_stub_font(ui_walker_fixture_t *fx);
 
 /* Fake-backend draw trace probes (arm it with nt_gfx_fake_draw_trace_reset). */
-uint32_t ui_walker_fx_draw_count(nt_program_t program);
-nt_gfx_fake_draw_t ui_walker_fx_draw_at(nt_program_t program, uint32_t n);
+uint32_t ui_walker_fx_draw_count(nt_pipeline_t pipeline);
+nt_gfx_fake_draw_t ui_walker_fx_draw_at(nt_pipeline_t pipeline, uint32_t n);
 /* Bytes of corner `corner` (0 BL, 1 BR, 2 TR, 3 TL) of quad `quad` of an indexed text draw. */
 const uint8_t *ui_walker_fx_text_vertex(nt_gfx_fake_draw_t draw, uint32_t quad, uint32_t corner);
 float ui_walker_fx_vertex_float(const uint8_t *vertex, uint32_t byte_offset);

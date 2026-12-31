@@ -4,26 +4,26 @@
 #include "graphics/nt_gfx.h"
 
 /* Subsequent links copy this sampler list; reset clears observations, not this list.
- * Needed directly only where the engine links the program itself (postfx, text). */
+ * Needed directly only where the test makes the shaders itself (postfx, materials). */
 void nt_gfx_fake_set_samplers(const char *const *names, uint8_t count);
 /* A NULL list means float class, or 2D type, for every sampler. */
 void nt_gfx_fake_set_samplers_typed(const char *const *names, const uint8_t *sampler_classes, const uint8_t *texture_types, uint8_t count);
 
-/* Links a program whose active samplers are exactly `names`. The fake ignores shader
- * source, so the stages are placeholders. */
-nt_program_t nt_gfx_fake_make_program(const char *const *names, uint8_t count);
-nt_program_t nt_gfx_fake_make_program_typed(const char *const *names, const uint8_t *sampler_classes, const uint8_t *texture_types, uint8_t count);
+/* A new shader pair whose program has exactly the active samplers `names`, in a desc with default
+ * state. The fake ignores shader source, so the stages are placeholders. */
+nt_pipeline_desc_t nt_gfx_fake_pipeline_desc(const char *const *names, uint8_t count);
+nt_pipeline_t nt_gfx_fake_make_pipeline(const char *const *names, uint8_t count);
+nt_pipeline_t nt_gfx_fake_make_pipeline_typed(const char *const *names, const uint8_t *sampler_classes, const uint8_t *texture_types, uint8_t count);
 
 /* Subsequent links use a uniform block of `size` bytes at slot (0 = none) -- the size a draw
  * requires bound there. Kept until changed or until gfx init clears it. */
 void nt_gfx_fake_set_block(uint32_t slot, uint32_t size);
 
 /* Draw trace: recorded by the fake backend, so the engine's draw path stays
- * free of test bookkeeping. pipeline/program are the FRONTEND handles of the
- * pipeline the fake backend last bound. */
+ * free of test bookkeeping. pipeline is the FRONTEND handle of the pipeline the
+ * fake backend last bound. */
 typedef struct {
     nt_pipeline_t pipeline;
-    nt_program_t program;
     uint32_t first_index;  /* indexed draws only */
     uint32_t num_indices;  /* 0 on a non-indexed draw */
     uint32_t first_vertex; /* non-indexed draws only */
@@ -65,7 +65,7 @@ uint32_t nt_gfx_fake_scissor_count(void);
 const int *nt_gfx_fake_scissor_at(uint32_t index);
 /* Program links finish in nt_gfx_begin_frame; these act there. Hold keeps every link pending. */
 void nt_gfx_fake_hold_program_links(bool hold);
-/* Keeps only the link of the program made with this label pending; NULL releases it. */
+/* Keeps only the link started by the pipeline with this label pending; NULL releases it. */
 void nt_gfx_fake_hold_program_link(const char *label);
 /* Fails one link while the context still reads live: a dying GPU fails calls before the browser reports the loss. */
 void nt_gfx_fake_fail_program_link(void);
@@ -135,7 +135,6 @@ uint32_t nt_gfx_fake_last_instance_offset(void);
 uint32_t nt_gfx_fake_last_instance_vertex_input(void);
 uint32_t nt_gfx_fake_last_instance_buffer(void); /* instance buffer backend of the last instanced bind */
 uint32_t nt_gfx_fake_last_instance_layout(void); /* instance layout slot of the last instanced bind */
-nt_blend_state_t nt_gfx_fake_last_pipeline_blend(void);
 uint32_t nt_gfx_fake_vertex_input_create_count(void);
 uint32_t nt_gfx_fake_bind_vertex_input_count(void);
 uint32_t nt_gfx_fake_last_bound_vertex_input(void);

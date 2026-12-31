@@ -367,9 +367,12 @@ int main(int argc, char *argv[]) {
     s_cube_material = nt_material_create(&(nt_material_create_desc_t){
         .textures = {{.name = "u_texture", .resource = s_lenna_handle}},
         .texture_count = 1,
-        .depth_test = true,
-        .depth_write = true,
-        .cull_mode = NT_CULL_BACK,
+        .state =
+            {
+                .depth_test = true,
+                .depth_write = true,
+                .cull_mode = NT_CULL_BACK,
+            },
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE),
         .label = "cube_lenna_instanced",

@@ -22,7 +22,7 @@ static void next_frame(void) {
 }
 
 void setUp(void) {
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 3, .max_programs = 2, .max_pipelines = 2, .max_buffers = 4, .max_textures = 16, .max_meshes = 1, .max_vertex_inputs = 1, .max_render_targets = 8));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 3, .max_pipelines = 2, .max_buffers = 4, .max_textures = 16, .max_meshes = 1, .max_vertex_inputs = 1, .max_render_targets = 8));
     nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_reset();
     nt_gfx_fake_set_samplers((const char *const[]){"u_source"}, 1);
@@ -36,21 +36,21 @@ void tearDown(void) {
     nt_gfx_shutdown();
 }
 
-/* Presents source with one call in a pass on a fresh target and returns the program it drew with. */
-static nt_program_t program_of(void (*present)(nt_texture_t), nt_texture_t source) {
+/* Presents source with one call in a pass on a fresh target and returns the pipeline it drew with. */
+static nt_pipeline_t pipeline_of(void (*present)(nt_texture_t), nt_texture_t source) {
     const uint32_t draws_before = nt_gfx_fake_draw_trace_count();
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = make_target(64, 32)});
     present(source);
     nt_gfx_end_pass();
     next_frame();
     TEST_ASSERT_EQUAL_UINT32(draws_before + 1U, nt_gfx_fake_draw_trace_count());
-    return nt_gfx_fake_draw_trace_at(draws_before).program;
+    return nt_gfx_fake_draw_trace_at(draws_before).pipeline;
 }
 
 /* One fullscreen triangle each into the caller's pass, with no pass, target or texture of the module's own.
  * FXAA samples through a LINEAR clamp sampler whatever the source's filter (its taps fall between texels),
  * the copy through the source's own sampler. */
-static void test_fxaa_and_copy_draw_one_triangle_each_with_their_own_program(void) {
+static void test_fxaa_and_copy_draw_one_triangle_each_with_their_own_pipeline(void) {
     nt_texture_t source = make_source(NT_TEXTURE_FORMAT_RGBA8);
     nt_render_target_t dest = make_target(64, 32);
     const uint32_t targets_before = nt_gfx_fake_render_target_create_count();
@@ -65,7 +65,7 @@ static void test_fxaa_and_copy_draw_one_triangle_each_with_their_own_program(voi
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pass_target_count());
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_render_target_backend_id(dest), nt_gfx_fake_pass_target_at(0));
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_NOT_EQUAL_UINT32(nt_gfx_fake_draw_trace_at(0).program.id, nt_gfx_fake_draw_trace_at(1).program.id);
+    TEST_ASSERT_NOT_EQUAL_UINT32(nt_gfx_fake_draw_trace_at(0).pipeline.id, nt_gfx_fake_draw_trace_at(1).pipeline.id);
     for (uint32_t i = 0; i < 2; i++) {
         const nt_gfx_fake_draw_t draw = nt_gfx_fake_draw_trace_at(i);
         TEST_ASSERT_EQUAL_UINT32(0, draw.num_indices);
@@ -83,9 +83,9 @@ static void test_fxaa_and_copy_draw_one_triangle_each_with_their_own_program(voi
     const nt_sampler_t nearest =
         nt_gfx_make_sampler(&(nt_sampler_desc_t){.min_filter = NT_FILTER_NEAREST, .mag_filter = NT_FILTER_NEAREST, .wrap_u = NT_WRAP_CLAMP_TO_EDGE, .wrap_v = NT_WRAP_CLAMP_TO_EDGE});
     TEST_ASSERT_NOT_EQUAL_UINT32(nt_gfx_test_sampler_backend_id(linear), nt_gfx_test_sampler_backend_id(nearest));
-    (void)program_of(nt_postfx_present_fxaa, source);
+    (void)pipeline_of(nt_postfx_present_fxaa, source);
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_sampler_backend_id(linear), nt_gfx_fake_last_sampler(0));
-    (void)program_of(nt_postfx_present_copy, source);
+    (void)pipeline_of(nt_postfx_present_copy, source);
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_sampler_backend_id(nearest), nt_gfx_fake_last_sampler(0));
 }
 
@@ -95,11 +95,11 @@ static void test_fxaa_draws_the_copy_until_its_program_links(void) {
     nt_gfx_fake_hold_program_link("postfx/fxaa");
     nt_postfx_present_restore_gpu();
     next_frame();
-    TEST_ASSERT_EQUAL_UINT32(program_of(nt_postfx_present_copy, source).id, program_of(nt_postfx_present_fxaa, source).id);
+    TEST_ASSERT_EQUAL_UINT32(pipeline_of(nt_postfx_present_copy, source).id, pipeline_of(nt_postfx_present_fxaa, source).id);
 
     nt_gfx_fake_hold_program_link(NULL);
     next_frame();
-    TEST_ASSERT_NOT_EQUAL_UINT32(program_of(nt_postfx_present_copy, source).id, program_of(nt_postfx_present_fxaa, source).id);
+    TEST_ASSERT_NOT_EQUAL_UINT32(pipeline_of(nt_postfx_present_copy, source).id, pipeline_of(nt_postfx_present_fxaa, source).id);
 }
 
 static void test_nothing_is_recorded_while_both_programs_link(void) {
@@ -139,7 +139,7 @@ static void test_a_lost_context_draws_nothing_and_the_next_restore_rebuilds(void
     next_frame();
     TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_draw_trace_count());
 
-    TEST_ASSERT_NOT_EQUAL_UINT32(program_of(nt_postfx_present_copy, source).id, program_of(nt_postfx_present_fxaa, source).id);
+    TEST_ASSERT_NOT_EQUAL_UINT32(pipeline_of(nt_postfx_present_copy, source).id, pipeline_of(nt_postfx_present_fxaa, source).id);
 }
 
 /* Checked even while the programs link, before gfx would see the bind. */
@@ -171,7 +171,7 @@ static void test_lifecycle_misuse_asserts(void) {
 
 int main(void) {
     UNITY_BEGIN();
-    RUN_TEST(test_fxaa_and_copy_draw_one_triangle_each_with_their_own_program);
+    RUN_TEST(test_fxaa_and_copy_draw_one_triangle_each_with_their_own_pipeline);
     RUN_TEST(test_fxaa_draws_the_copy_until_its_program_links);
     RUN_TEST(test_nothing_is_recorded_while_both_programs_link);
     RUN_TEST(test_a_lost_context_draws_nothing_and_the_next_restore_rebuilds);

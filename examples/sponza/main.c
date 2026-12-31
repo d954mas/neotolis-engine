@@ -259,9 +259,7 @@ static void load_scene_from_manifest(void) {
             .fragment_shader = s_shaders[shader_type].fs,
             .params = params,
             .params_size = 4 * sizeof(float),
-            .depth_test = true,
-            .depth_write = true,
-            .cull_mode = NT_CULL_BACK,
+            .state = {.depth_test = true, .depth_write = true, .cull_mode = NT_CULL_BACK},
         };
 
         /* Textures depend on shader type */
@@ -277,8 +275,7 @@ static void load_scene_from_manifest(void) {
             mat_desc.texture_count = 1;
             params[4] = mn->alpha_cutoff;
             mat_desc.params_size = sizeof(params);
-            mat_desc.blend = nt_blend_opaque();
-            mat_desc.cull_mode = NT_CULL_NONE; /* double-sided for foliage */
+            mat_desc.state.cull_mode = NT_CULL_NONE; /* double-sided for foliage */
         } else {
             /* Diffuse: diffuse only, 3 streams */
             mat_desc.textures[0] = (nt_material_texture_desc_t){.name = "u_diffuse", .resource = declare_texture(mn->diffuse_rid, s_neutral_white_handle)};

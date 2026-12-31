@@ -63,11 +63,11 @@ NT_TEST_KEEPALIVE double nt_test_contents_value(int index) { return index >= 0 &
 
 static const char *const k_vs_fullscreen = "void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0.0,1.0);}";
 
-/* The stages stay alive with the program: the app never destroys them. */
-static nt_program_t make_program(const char *vs_source, const char *fs_source) {
+/* The stages stay alive with the pipeline: the app never destroys them. */
+static nt_pipeline_t make_probe_pipeline(const char *vs_source, const char *fs_source) {
     const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source});
     const nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_source});
-    return nt_gfx_make_program(vs, fs, "contents_probe");
+    return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .label = "contents_probe"});
 }
 
 /* A window pass that samples tex: binding it is the access the stream starts from. */
@@ -81,25 +81,25 @@ static void sample_in_window_pass(nt_pipeline_t pip, nt_vertex_input_t vi, nt_te
     nt_gfx_end_pass();
 }
 
-static nt_program_t s_array_program;
+static nt_pipeline_t s_array_pipeline;
 
-static bool array_program_ready(void) {
-    if (s_array_program.id == 0) {
+static bool array_pipeline_ready(void) {
+    if (s_array_pipeline.id == 0) {
         /* Window pixel (px, py) shows one texel of a two-layer 4x2 array: layer min(px / 4, 1), column px % 4; rows 0 and 1
          * show level 0, the rows above show row 0 of level 1 at half the column. */
-        s_array_program = make_program(k_vs_fullscreen, "precision mediump float; uniform mediump sampler2DArray tex; out vec4 color; void main(){ivec2 p=ivec2(gl_FragCoord.xy);"
-                                                        "int level=p.y>=2?1:0; color=texelFetch(tex,ivec3((p.x%4)>>level,level==1?0:p.y,min(p.x/4,1)),level);}");
+        s_array_pipeline = make_probe_pipeline(k_vs_fullscreen, "precision mediump float; uniform mediump sampler2DArray tex; out vec4 color; void main(){ivec2 p=ivec2(gl_FragCoord.xy);"
+                                                                "int level=p.y>=2?1:0; color=texelFetch(tex,ivec3((p.x%4)>>level,level==1?0:p.y,min(p.x/4,1)),level);}");
     }
-    return nt_gfx_program_ready(s_array_program);
+    return nt_gfx_pipeline_ready(s_array_pipeline);
 }
 
 #if NT_GFX_CAPTURE_ENABLED
 
 enum { STORAGE = 32U << 20 }; /* the window color at a pass end is the canvas size */
 static uint8_t *s_storage;    /* made on the first probe: the app's other pages need no 32 MB */
-static nt_program_t s_float_program;
-static nt_program_t s_uint_program;
-static nt_program_t s_vertex_program;
+static nt_pipeline_t s_float_pipeline;
+static nt_pipeline_t s_uint_pipeline;
+static nt_pipeline_t s_vertex_pipeline;
 static bool s_made;
 
 typedef struct {
@@ -184,9 +184,9 @@ static void scene_make(scene_t *s) {
     }
     s->depth = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 4, .height = 4, .format = NT_TEXTURE_FORMAT_DEPTH24});
     s->rt_depth = nt_gfx_make_render_target(&(nt_render_target_desc_t){.depth = s->depth});
-    s->float_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_float_program});
-    s->uint_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_uint_program});
-    s->vertex_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_vertex_program});
+    s->float_pip = s_float_pipeline;
+    s->uint_pip = s_uint_pipeline;
+    s->vertex_pip = s_vertex_pipeline;
     s->empty_vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     s->vbo = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_IMMUTABLE, .data = k_positions, .size = sizeof(k_positions)});
     s->ibo = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_INDEX, .usage = NT_USAGE_IMMUTABLE, .data = k_indices, .size = sizeof(k_indices), .index_type = NT_INDEX_UINT16});
@@ -300,17 +300,18 @@ static void judge(const scene_t *s, const nt_gfx_capture_view_t *v, const uint8_
 #endif
 
 #if NT_GFX_CAPTURE_ENABLED
-/* In an open frame: makes the storage and programs once; false while any program still links. */
-static bool programs_ready(void) {
+/* In an open frame: makes the storage and pipelines once; false while any of them still links. */
+static bool pipelines_ready(void) {
     if (!s_made) {
         s_storage = (uint8_t *)malloc(STORAGE);
-        s_float_program = make_program(k_vs_fullscreen, "precision mediump float; uniform sampler2D tex; out vec4 color; void main(){color=texture(tex,vec2(0.5));}");
-        s_uint_program =
-            make_program(k_vs_fullscreen, "precision mediump float; precision mediump usampler2D; uniform usampler2D tex; out vec4 color; void main(){color=vec4(texture(tex,vec2(0.5)))/65535.0;}");
-        s_vertex_program = make_program("layout(location=0) in vec2 pos; void main(){gl_Position=vec4(pos,0.0,1.0);}", "precision mediump float; out vec4 color; void main(){color=vec4(0.5);}");
+        s_float_pipeline = make_probe_pipeline(k_vs_fullscreen, "precision mediump float; uniform sampler2D tex; out vec4 color; void main(){color=texture(tex,vec2(0.5));}");
+        s_uint_pipeline = make_probe_pipeline(
+            k_vs_fullscreen, "precision mediump float; precision mediump usampler2D; uniform usampler2D tex; out vec4 color; void main(){color=vec4(texture(tex,vec2(0.5)))/65535.0;}");
+        s_vertex_pipeline =
+            make_probe_pipeline("layout(location=0) in vec2 pos; void main(){gl_Position=vec4(pos,0.0,1.0);}", "precision mediump float; out vec4 color; void main(){color=vec4(0.5);}");
         s_made = true;
     }
-    return nt_gfx_program_ready(s_float_program) && nt_gfx_program_ready(s_uint_program) && nt_gfx_program_ready(s_vertex_program);
+    return nt_gfx_pipeline_ready(s_float_pipeline) && nt_gfx_pipeline_ready(s_uint_pipeline) && nt_gfx_pipeline_ready(s_vertex_pipeline);
 }
 
 #ifdef __EMSCRIPTEN__
@@ -333,13 +334,13 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_lost_probe(void) {
     return CONTENTS_NO_CAPTURE;
 #else
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    if (!programs_ready()) {
+    if (!pipelines_ready()) {
         nt_gfx_end_frame();
         return CONTENTS_NOT_READY;
     }
     static const uint8_t k_texels[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
     const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = k_texels});
-    const nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_float_program});
+    const nt_pipeline_t pip = s_float_pipeline;
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     nt_gfx_capture_replay_begin(s_storage, STORAGE, NT_GFX_POINTS_EVERY_PASS);
     nt_gfx_end_frame();
@@ -384,7 +385,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_budget_probe(void) {
     return CONTENTS_NO_CAPTURE;
 #else
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    if (!programs_ready()) {
+    if (!pipelines_ready()) {
         nt_gfx_end_frame();
         return CONTENTS_NOT_READY;
     }
@@ -392,7 +393,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_budget_probe(void) {
     static uint8_t s_texels[STORED];
     fill(s_texels, STORED, 3);
     const nt_texture_t tex = nt_gfx_make_texture(&(nt_texture_desc_t){.width = WIDTH, .height = 1, .format = NT_TEXTURE_FORMAT_RGB8, .data = s_texels, .level_count = LEVELS});
-    const nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_float_program});
+    const nt_pipeline_t pip = s_float_pipeline;
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     /* A run that reads nothing: its payload is the live programs' sources, which every run stores first. */
     nt_gfx_capture_replay_begin(s_storage, STORAGE, NT_GFX_POINTS_STREAM_START);
@@ -416,7 +417,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_budget_probe(void) {
  * mipmaps generated per layer. Returns the pixels that differ from both (0xFF: no read). */
 NT_TEST_KEEPALIVE uint32_t nt_test_contents_array_probe(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    if (!array_program_ready()) {
+    if (!array_pipeline_ready()) {
         nt_gfx_end_frame();
         return CONTENTS_NOT_READY;
     }
@@ -433,7 +434,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_array_probe(void) {
         }
     }
     nt_gfx_update_texture(array, (nt_texture_rect_t){.layer = 1, .x = 2, .y = 1, .w = 2, .h = 1}, k_corner);
-    const nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_array_program});
+    const nt_pipeline_t pip = s_array_pipeline;
     const nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     sample_in_window_pass(pip, vi, array);
     nt_gfx_end_frame();
@@ -485,7 +486,7 @@ NT_TEST_KEEPALIVE uint32_t nt_test_contents_probe(void) {
     return CONTENTS_NO_CAPTURE;
 #else
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    if (!programs_ready()) {
+    if (!pipelines_ready()) {
         nt_gfx_end_frame();
         return CONTENTS_NOT_READY;
     }

@@ -3954,19 +3954,13 @@ int main(int argc, char *argv[]) {
     const nt_resource_t radial_image_fs = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_RADIAL_IMAGE_FRAG, NT_ASSET_SHADER_CODE);
 
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state = {.blend = nt_blend_alpha_premultiplied()},
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
         .label = "ui_showcase_sprite",
     });
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state = {.blend = nt_blend_alpha_premultiplied()},
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
         .label = "ui_showcase_text",
@@ -3976,10 +3970,7 @@ int main(int argc, char *argv[]) {
      * a_layout @ loc 7, walker-filled by name) + the flat SDF FS. No texture — the shape is
      * per-pixel. Declares the custom per-vertex attrs so the renderer builds the extended layout. */
     s_radial_material = nt_material_create(&(nt_material_create_desc_t){
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state = {.blend = nt_blend_alpha_premultiplied()},
         .attr_map[0] = {.stream_name = "a_radial", .location = 4},
         .attr_map[1] = {.stream_name = "a_layout", .location = 7},
         .attr_map_count = 2,
@@ -3991,10 +3982,7 @@ int main(int argc, char *argv[]) {
     /* The radial's attr layout plus the atlas texture. Plain emits bake the defaults: a_layout = 0
      * is the shader's "plain sprite" (a radial always carries its bbox size there). */
     s_base_material = nt_material_create(&(nt_material_create_desc_t){
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state = {.blend = nt_blend_alpha_premultiplied()},
         .attr_map[0] = {.stream_name = "a_radial", .location = 4, .default_value = {0.0F, 0.0F, 0.0F, 0.0F}},
         .attr_map[1] = {.stream_name = "a_layout", .location = 7, .default_value = {0.0F, 0.0F, 0.0F, 0.0F}},
         .attr_map_count = 2,
@@ -4011,10 +3999,7 @@ int main(int argc, char *argv[]) {
     static const char *const k_radial_image_labels[4] = {"ui_showcase_radial_img_desat", "ui_showcase_radial_img_dim", "ui_showcase_radial_img_hide", "ui_showcase_radial_img_tint"};
     for (int m = 0; m < 4; ++m) {
         s_radial_image_material[m] = nt_material_create(&(nt_material_create_desc_t){
-            .blend = nt_blend_alpha_premultiplied(),
-            .depth_test = false,
-            .depth_write = false,
-            .cull_mode = NT_CULL_NONE,
+            .state = {.blend = nt_blend_alpha_premultiplied()},
             .attr_map[0] = {.stream_name = "a_radial", .location = 4},
             .attr_map[1] = {.stream_name = "a_tint", .location = 5},
             .attr_map[2] = {.stream_name = "a_uvrect", .location = 6},
@@ -4032,10 +4017,7 @@ int main(int argc, char *argv[]) {
      * texture (not the full-bleed radial_art). Reveals a real packed sub-region (the bunny
      * icon), exercising the region-local wedge remap (a_uvrect). DESATURATE mode. */
     s_radial_image_packed_material = nt_material_create(&(nt_material_create_desc_t){
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state = {.blend = nt_blend_alpha_premultiplied()},
         .attr_map[0] = {.stream_name = "a_radial", .location = 4},
         .attr_map[1] = {.stream_name = "a_tint", .location = 5},
         .attr_map[2] = {.stream_name = "a_uvrect", .location = 6},

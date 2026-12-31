@@ -119,8 +119,6 @@ static struct {
     nt_shader_t vs;
     nt_shader_t copy_fs;
     nt_shader_t fxaa_fs;
-    nt_program_t copy;
-    nt_program_t fxaa;
     nt_pipeline_t copy_pipeline;
     nt_pipeline_t fxaa_pipeline;
     nt_vertex_input_t vertex_input;
@@ -144,10 +142,8 @@ static void make_gpu_resources(void) {
     s_present.vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src, .label = "postfx_present_vs"});
     s_present.copy_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_copy_fs_src, .label = "postfx_copy_fs"});
     s_present.fxaa_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fxaa_fs_src, .label = "postfx_fxaa_fs"});
-    s_present.copy = nt_gfx_make_program(s_present.vs, s_present.copy_fs, "postfx/copy");
-    s_present.fxaa = nt_gfx_make_program(s_present.vs, s_present.fxaa_fs, "postfx/fxaa");
-    s_present.copy_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_present.copy});
-    s_present.fxaa_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_present.fxaa});
+    s_present.copy_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = s_present.vs, .fragment_shader = s_present.copy_fs, .label = "postfx/copy"});
+    s_present.fxaa_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = s_present.vs, .fragment_shader = s_present.fxaa_fs, .label = "postfx/fxaa"});
     s_present.vertex_input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){.label = "postfx_present_vi"});
 }
 
@@ -172,7 +168,7 @@ void nt_postfx_present_restore_gpu(void) {
     make_gpu_resources();
 }
 
-static void draw(nt_program_t program, nt_pipeline_t pipeline, nt_texture_t source, nt_sampler_t sampler) {
+static void draw(nt_pipeline_t pipeline, nt_texture_t source, nt_sampler_t sampler) {
     NT_ASSERT(s_present.initialized && "nt_postfx_present: module is not initialized");
     /* A lost context leaves this module's and the caller's GPU objects unusable; nothing would draw. */
     if (g_nt_gfx.context_lost) {
@@ -180,7 +176,7 @@ static void draw(nt_program_t program, nt_pipeline_t pipeline, nt_texture_t sour
     }
     NT_ASSERT(nt_gfx_texture_ready(source) && "nt_postfx_present: source texture is not ready");
     NT_ASSERT(nt_texture_format_is_sampled_color(nt_gfx_texture_format(source)) && "nt_postfx_present: source must use a sampler2D color format");
-    if (!nt_gfx_program_ready(program)) {
+    if (!nt_gfx_pipeline_ready(pipeline)) {
         return;
     }
     nt_gfx_bind_pipeline(pipeline);
@@ -190,11 +186,11 @@ static void draw(nt_program_t program, nt_pipeline_t pipeline, nt_texture_t sour
     nt_gfx_draw(0, 3);
 }
 
-void nt_postfx_present_copy(nt_texture_t source) { draw(s_present.copy, s_present.copy_pipeline, source, NT_SAMPLER_DEFAULT); }
+void nt_postfx_present_copy(nt_texture_t source) { draw(s_present.copy_pipeline, source, NT_SAMPLER_DEFAULT); }
 
 void nt_postfx_present_fxaa(nt_texture_t source) {
-    if (nt_gfx_program_ready(s_present.fxaa)) {
-        draw(s_present.fxaa, s_present.fxaa_pipeline, source, s_present.sampler);
+    if (nt_gfx_pipeline_ready(s_present.fxaa_pipeline)) {
+        draw(s_present.fxaa_pipeline, source, s_present.sampler);
     } else {
         nt_postfx_present_copy(source);
     }

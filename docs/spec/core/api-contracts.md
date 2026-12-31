@@ -146,8 +146,8 @@ invalidates, or releases backing state must say so explicitly.
 `nt_resource_bind` shows an object under a name without taking it over: the game
 still destroys it, after clearing or rebinding the name.
 
-Every gfx pool sized by `nt_gfx_desc_t` (`max_shaders`, `max_programs`,
-`max_pipelines`, `max_vertex_inputs`, `max_buffers`, `max_textures`,
+Every gfx pool sized by `nt_gfx_desc_t` (`max_shaders`, `max_pipelines`,
+`max_vertex_inputs`, `max_buffers`, `max_textures`,
 `max_render_targets`, `max_meshes`) asserts when a create finds it exhausted:
 the budget is configuration, not a runtime outcome.
 
@@ -163,36 +163,24 @@ carries the bank's generational `nt_texture_t` handle plus plain texel origins
 and `alpha` with no stamp, survives `begin_frame`, and stays valid until the
 next `nt_skeletal_bank_bake`, `nt_skeletal_bank_shutdown`, or context loss.
 
-### Program handles
+### Pipeline handles
 
-`nt_program_t` is the linked (vertex, fragment) pair. gfx owns programs, one per exact pair of shader handles, and
-there is no program destroy; lifetime, labels and `max_programs` are in
-[shader](../render/shader.md#runtime-objects-shadercode-program).
+`nt_pipeline_t` is two shaders with a fixed render state. `nt_gfx_make_pipeline` is get-or-create: a
+descriptor equal to a live pipeline's (the label aside) returns that handle and records a `CACHE` result.
+gfx owns pipelines; there is no pipeline destroy. A pipeline lives until one of its shaders is
+destroyed, a context loss, or `nt_gfx_shutdown`, so `max_pipelines` budgets every distinct pair and state
+made from live shaders. Animated values belong in uniforms, not in new pipelines.
 
-A program's linked executable and identity are immutable after
-`nt_gfx_make_program`, and so are its sampler units and block bindings.
+The first pipeline of a shader pair links it and the others share the link; the linked program has no public
+handle ([shader](../render/shader.md#runtime-objects-shadercode-program)). Its sampler units and block bindings
+are fixed at link.
 
-Handle validity and readiness are separate. `nt_gfx_program_valid` reports
-whether the handle still refers to a live slot; `nt_gfx_program_ready` reports
-whether the link finished on the current context. `nt_gfx_make_program` only
-starts the link, and `nt_gfx_begin_frame` finishes it, so a new program is
-ready no earlier than the next frame and never becomes ready inside a
-frame (see [shader](../render/shader.md#runtime-objects-shadercode-program)).
-Processing a context loss frees every program: the handles become invalid. `nt_gfx_make_pipeline` accepts a
-linking or ready program; while the loss is latched it returns invalid, and after
-the restore a handle from before the loss asserts. Binding a pipeline whose program is not
-ready asserts.
-
-`nt_gfx_make_pipeline` is get-or-create: a descriptor equal to a live
-pipeline's returns that
-handle and records a `CACHE` result. gfx owns pipelines; there is no pipeline
-destroy. A pipeline lives until its program dies, a context loss, or
-`nt_gfx_shutdown`, so `max_pipelines` budgets every distinct state made
-on live programs. Animated values belong in uniforms, not in new pipelines.
+`nt_gfx_pipeline_ready` reports a live pipeline whose pair is linked; binding any other asserts.
+`nt_gfx_begin_frame` finishes links, so the first pipeline of a pair is ready no earlier than the
+next frame. Processing a context loss frees every pipeline.
 
 A link failure is a developer error and asserts: on native in the `nt_gfx_begin_frame`
-that finishes the link, on the web in a later one; an invalid stage handle and an exhausted program pool
-assert at `nt_gfx_make_program`.
+that finishes the link, on the web in a later one.
 
 Every active uniform block binds at link to the slot of its name. The engine
 reserves three names by update frequency: `Globals` (`NT_GFX_SLOT_GLOBALS`, frame
@@ -239,18 +227,17 @@ ends `CONTEXT_LOST`.
 draw whose program uses the slot asserts; an unbound slot ends `CACHE`. Uniform
 data has no public buffer.
 
-`nt_gfx_make_program` returns `NT_PROGRAM_INVALID` for the two states a context
+`nt_gfx_make_pipeline` returns handle 0 for the two states a context
 loss leaves behind, and for nothing else. The first is the loss itself: a loss
 already latched (by `nt_gfx_begin_frame` or an earlier failed call, which also
-covers a stage the loss left 0), or a program creation the browser reports lost, which latches it. The second
-is a stage handle that is still live but whose GPU object that loss discarded —
-permanently unready (END result `UNREADY`), so whoever made the stage makes it again and
-asks again. Both are
-recoverable and neither asserts. On a live context a 0 or stale stage handle
-remains a developer error and traps.
+covers a shader the loss left 0), or a program creation the browser reports lost, which latches it. The second
+is a shader handle that is still live but whose GPU object that loss discarded —
+permanently unready (END result `UNREADY`), so whoever made the shader makes it again and
+asks again. Both are recoverable and neither asserts. On a live context a 0 or stale shader handle, an
+invalid render state and an exhausted pool are developer errors and assert; a NULL descriptor always does.
 
-A material takes its program from two shader names in `nt_material_step`
-([material, Shaders and program](../render/material.md#shaders-and-program)).
+A material takes its pipeline from two shader names and its render state in `nt_material_step`
+([material, Shaders and pipeline](../render/material.md#shaders-and-pipeline)).
 
 Sprite and text have no staged work: `nt_sprite_renderer_set_material` and
 `nt_text_renderer_set_material` resolve the material for the current gfx frame,
@@ -258,12 +245,12 @@ are called every frame before drawing (asserted), and each emit or draw applies
 its material at the call (`nt_material_apply`). Select after the frame's `nt_material_step`:
 selecting the same material again in one frame keeps what the first call resolved. Sprite `draw_list`
 resolves each run's material itself. Each apply binds the material's own params, so no draw depends on
-what another material wrote. A shader, and with it its programs, is destroyed only outside a drawn frame
+what another material wrote. A shader, and with it its pipelines, is destroyed only outside a drawn frame
 (the frame rule), so a pipeline resolved at `set_material` stays live for the frame's draws.
 
-The mesh, sprite and text renderers skip a material whose program is not ready silently, `set_material`
-included: a linking program is a normal state of every cold start. They do not wait for its
-textures; `nt_material_ready` does ([material](../render/material.md#shaders-and-program)).
+The mesh, sprite and text renderers skip a material whose pipeline is not ready silently, `set_material`
+included: a linking pipeline is a normal state of every cold start. They do not wait for its
+textures; `nt_material_ready` does ([material](../render/material.md#shaders-and-pipeline)).
 
 Every material declares a slot for every sampler its program uses that the
 material owns; a texture owned by the draw (the sprite atlas page, the font curve
@@ -307,10 +294,10 @@ variant includes `common/slug_coverage.glsl` and reads the coverage from
 vertex inputs and the varyings between the stages. A game consumes them from
 the engine's shader directory: a copy does not follow a layout change.
 
-`nt_pipeline_desc_t.depth_func` is the fragment depth comparison, independent of
+`nt_render_state_t.depth_func` is the fragment depth comparison, independent of
 the pass's clear value and of `nt_sampler_desc_t.compare_func`. It accepts all
-eight GL/WebGPU comparisons with their literal meaning: `NT_DEPTH_LESS`
-(zero/default), `LEQUAL`, `ALWAYS`, `GEQUAL`, `GREATER`, `EQUAL`, `NOTEQUAL` and
+eight GL/WebGPU comparisons with their literal meaning: `NT_DEPTH_LEQUAL`
+(zero/default), `LESS`, `ALWAYS`, `GEQUAL`, `GREATER`, `EQUAL`, `NOTEQUAL` and
 `NEVER`. The game supplies a matching projection and pass clear; gfx does not
 infer or enable reversed depth from the comparison alone.
 
@@ -609,11 +596,7 @@ no-op even then: the handle check runs first. A returned invalid target therefor
 context or, on the web, an incomplete framebuffer, which asserts in a later begin_frame unless a loss is
 reported; native asserts in the call (see
 [render architecture, Frame observation](../render/architecture.md#frame-observation)). `nt_gfx_make_pipeline`
-follows the same split: a
-NULL descriptor, an invalid program or one a context loss discarded, and an exhausted
-pipeline pool assert; a linking program is accepted. The backend create only fills a
-CPU record, so a returned invalid pipeline handle means a lost context, retried on a
-later frame.
+follows the same split ([Pipeline handles](#pipeline-handles)).
 `nt_gfx_make_vertex_input` applies the same contract to the layout checks: an
 attribute count over `NT_GFX_MAX_VERTEX_ATTRS`, a stride over the WebGL2 cap of
 255, misaligned or duplicated attributes, mismatched buffers, and an exhausted

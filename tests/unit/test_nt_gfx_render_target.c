@@ -39,7 +39,7 @@ static void restore_context(void) {
 }
 
 void setUp(void) {
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 4));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_pipelines = 4, .max_buffers = 8, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 8, .max_render_targets = 4));
     nt_gfx_begin_frame(0, 0);
     nt_gfx_fake_reset();
     TEST_ASSERT_TRUE(g_nt_gfx.initialized);
@@ -526,9 +526,8 @@ static nt_sampler_t make_nearest_sampler(void) { return nt_gfx_make_sampler(&(nt
 
 /* Sampler compatibility is checked where a texture reaches a unit: the semantic set. */
 static void begin_single_sampler_pass(uint8_t sampler_class) {
-    const nt_program_t program = nt_gfx_fake_make_program_typed((const char *const[]){"u_tex"}, &sampler_class, NULL, 1);
-    nt_test_gfx_link_wait(program, 0, 0);
-    const nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    const nt_pipeline_t pipeline = nt_gfx_fake_make_pipeline_typed((const char *const[]){"u_tex"}, &sampler_class, NULL, 1);
+    nt_test_gfx_link_wait(pipeline, 0, 0);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pipeline);
 }
@@ -542,9 +541,8 @@ static void test_active_attachments_cannot_be_sampled(void) {
     nt_texture_t color = make_color();
     nt_texture_t depth = make_depth();
     const nt_render_target_t rt = make_target(color, depth);
-    const nt_program_t program = nt_gfx_fake_make_program((const char *const[]){"u_tex"}, 1);
-    nt_test_gfx_link_wait(program, 0, 0);
-    const nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    const nt_pipeline_t pipeline = nt_gfx_fake_make_pipeline((const char *const[]){"u_tex"}, 1);
+    nt_test_gfx_link_wait(pipeline, 0, 0);
     nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_tex"), .texture = color, .sampler = make_nearest_sampler()};
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = rt, .clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pipeline);
@@ -956,9 +954,8 @@ static void test_resolved_textures_are_sampled_only_after_their_pass(void) {
     const nt_texture_t textures[] = {make_color(), make_depth(), make_color(), make_depth()};
     const nt_render_target_t source = make_target(textures[0], textures[1]);
     const nt_render_target_t resolved = make_target(textures[2], textures[3]);
-    const nt_program_t program = nt_gfx_fake_make_program((const char *const[]){"u_tex"}, 1);
-    nt_test_gfx_link_wait(program, 0, 0);
-    const nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    const nt_pipeline_t pipeline = nt_gfx_fake_make_pipeline((const char *const[]){"u_tex"}, 1);
+    nt_test_gfx_link_wait(pipeline, 0, 0);
     const nt_sampler_t sampler = make_nearest_sampler();
     for (uint32_t i = 0; i < 4; i++) {
         const nt_gfx_texture_binding_t binding = {.name = nt_hash32_str("u_tex"), .texture = textures[i], .sampler = sampler};

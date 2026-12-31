@@ -264,16 +264,11 @@ static uint8_t ramp_at(const uint8_t *row, int column) { return row[(size_t)(uns
 static nt_pipeline_t make_test_pipeline(const char *vs_src, const char *fs_src, bool depth_write) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_src});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_pipeline_t pip =
+        nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = depth_write, .depth_write = depth_write, .depth_func = NT_DEPTH_ALWAYS}});
+    nt_test_gfx_link_wait(pip, g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, vs.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, fs.id);
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .program = prog,
-        .depth_test = depth_write,
-        .depth_write = depth_write,
-        .depth_func = NT_DEPTH_ALWAYS,
-    });
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
     return pip;
 }
@@ -297,11 +292,10 @@ static void test_all_public_depth_functions_reach_gl(void) {
     };
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_depth_vs});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_depth_fs});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_test_gfx_link_wait(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs}), g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 0.0F});
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program, .depth_test = true, .depth_func = cases[i].function});
+        nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = true, .depth_func = cases[i].function}});
         TEST_ASSERT_NOT_EQUAL_UINT32(0, pipeline.id);
         nt_gfx_bind_pipeline(pipeline);
         nt_gfx_frame_execute();
@@ -360,9 +354,8 @@ static void test_gequal_depth_accepts_equal_and_nearer_fragments(void) {
     };
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program, .depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_GEQUAL});
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_GEQUAL}});
+    nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_vertex_input_t input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     test_target_t target = make_test_target(4, 4, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_DEPTH32F);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pipeline.id);
@@ -408,12 +401,8 @@ static void test_custom_blend_state_reaches_gl_unchanged(void) {
 
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_depth_vs});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_depth_fs});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .program = prog,
-        .blend = blend,
-    });
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.blend = blend}});
+    nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pipeline.id);
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0, 0, 0, 0}});
@@ -447,10 +436,11 @@ static void test_custom_blend_state_reaches_gl_unchanged(void) {
 }
 
 /* Binds a pipeline with this blend in its own frame and reads one GL blend state mid-pass. */
-static GLint blend_value_in_pass(nt_program_t prog, nt_blend_state_t blend, GLenum query) {
+static GLint blend_value_in_pass(nt_shader_t vs, nt_shader_t fs, nt_blend_state_t blend, GLenum query) {
     nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .program = prog,
-        .blend = blend,
+        .vertex_shader = vs,
+        .fragment_shader = fs,
+        .state = {.blend = blend},
     });
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pipeline.id);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0, 0, 0, 0}});
@@ -493,19 +483,18 @@ static void test_all_public_blend_enums_reach_gl(void) {
     };
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_depth_vs});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_depth_fs});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_test_gfx_link_wait(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs}), g_nt_window.fb_width, g_nt_window.fb_height);
 
     for (size_t i = 0; i < sizeof(factor_cases) / sizeof(factor_cases[0]); i++) {
         nt_blend_state_t blend = nt_blend_alpha();
         blend.src_rgb = factor_cases[i].factor;
         blend.dst_rgb = NT_BLEND_ZERO;
-        TEST_ASSERT_EQUAL_INT((GLint)factor_cases[i].expected, blend_value_in_pass(prog, blend, GL_BLEND_SRC_RGB));
+        TEST_ASSERT_EQUAL_INT((GLint)factor_cases[i].expected, blend_value_in_pass(vs, fs, blend, GL_BLEND_SRC_RGB));
     }
     for (size_t i = 0; i < sizeof(op_cases) / sizeof(op_cases[0]); i++) {
         nt_blend_state_t blend = nt_blend_alpha();
         blend.op_rgb = op_cases[i].op;
-        TEST_ASSERT_EQUAL_INT((GLint)op_cases[i].expected, blend_value_in_pass(prog, blend, GL_BLEND_EQUATION_RGB));
+        TEST_ASSERT_EQUAL_INT((GLint)op_cases[i].expected, blend_value_in_pass(vs, fs, blend, GL_BLEND_EQUATION_RGB));
     }
 
     nt_gfx_destroy_shader(fs);
@@ -524,12 +513,8 @@ static void test_multiply_blend_multiplies_rgb_and_preserves_destination_alpha(v
     };
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_fullscreen_vs});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .program = prog,
-        .blend = nt_blend_multiply(),
-    });
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.blend = nt_blend_multiply()}});
+    nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_buffer_t vertices = nt_gfx_make_buffer(&(nt_buffer_desc_t){
         .type = NT_BUFFER_VERTEX,
         .usage = NT_USAGE_IMMUTABLE,
@@ -849,12 +834,11 @@ static void test_r8_target_keeps_red_and_samples_nearest_and_linear(void) {
     const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_big_triangle_vs});
     const nt_shader_t fs =
         nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "precision mediump float;\nout vec4 frag_color;\nvoid main() { frag_color = vec4(0.8, 0.9, 0.9, 0.5); }\n"});
-    const nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_blend_state_t blend = nt_blend_multiply();
     blend.src_rgb = NT_BLEND_DST_ALPHA;
     blend.dst_rgb = NT_BLEND_SRC_ALPHA;
-    const nt_pipeline_t mask_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program, .blend = blend});
+    const nt_pipeline_t mask_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.blend = blend}});
+    nt_test_gfx_link_wait(mask_pip, g_nt_window.fb_width, g_nt_window.fb_height);
     const nt_sampler_t linear = nt_gfx_make_sampler(&(nt_sampler_desc_t){.min_filter = NT_FILTER_LINEAR, .mag_filter = NT_FILTER_LINEAR});
     const test_target_t mask = make_test_target(2, 1, NT_TEXTURE_FORMAT_R8, NT_TEXTURE_FORMAT_DEPTH24);
     const test_target_t view = make_test_target(2, 1, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_INVALID);
@@ -931,12 +915,8 @@ static void test_begin_pass_clears_depth_after_depth_writes_were_disabled(void) 
 
     nt_shader_t vertex_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fragment_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_program_t prog = nt_gfx_make_program(vertex_shader, fragment_shader, NULL);
-    nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t no_depth_write_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .program = prog,
-        .depth_write = false,
-    });
+    nt_pipeline_t no_depth_write_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vertex_shader, .fragment_shader = fragment_shader, .state = {.depth_write = false}});
+    nt_test_gfx_link_wait(no_depth_write_pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, no_depth_write_pipeline.id);
 
     test_target_t target = make_test_target(4, 4, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_DEPTH24);
@@ -976,12 +956,11 @@ static void test_global_block_from_the_desc_binds_in_the_program(void) {
 
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(pip, g_nt_window.fb_width, g_nt_window.fb_height);
 
     /* Bind a pipeline so the program becomes current, then read the binding
      * GL actually recorded for the block. */
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pip);
     nt_gfx_frame_execute();
@@ -1021,14 +1000,12 @@ static void test_block_bound_under_one_pipeline_feeds_the_next(void) {
 
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height);
-
     /* Two pipelines differing only in fixed-function state. */
-    nt_pipeline_t pip_a = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog, .depth_test = false});
-    nt_pipeline_t pip_b = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog, .depth_test = true, .depth_func = NT_DEPTH_ALWAYS});
+    nt_pipeline_t pip_a = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = false}});
+    nt_pipeline_t pip_b = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = true, .depth_func = NT_DEPTH_ALWAYS}});
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip_a.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip_b.id);
+    nt_test_gfx_link_wait(pip_a, g_nt_window.fb_width, g_nt_window.fb_height);
 
     test_target_t target = make_test_target(4, 4, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_DEPTH24);
 
@@ -1082,12 +1059,10 @@ static void test_each_pipeline_binds_its_own_program(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t red_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = red_source});
     nt_shader_t blue_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = blue_source});
-    nt_program_t red = nt_gfx_make_program(vs, red_fs, NULL);
-    nt_test_gfx_link_wait(red, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_program_t blue = nt_gfx_make_program(vs, blue_fs, NULL);
-    nt_test_gfx_link_wait(blue, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t pip_red = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = red});
-    nt_pipeline_t pip_blue = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = blue});
+    nt_pipeline_t pip_red = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = red_fs});
+    nt_test_gfx_link_wait(pip_red, g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_pipeline_t pip_blue = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = blue_fs});
+    nt_test_gfx_link_wait(pip_blue, g_nt_window.fb_width, g_nt_window.fb_height);
 
     test_target_t target = make_test_target(4, 4, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_DEPTH24);
 
@@ -1129,19 +1104,17 @@ static void test_destroying_a_stage_leaves_another_programs_pipeline_drawing(voi
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
     nt_shader_t doomed_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_program_t doomed = nt_gfx_make_program(vs, doomed_fs, NULL);
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t pip_a = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = doomed, .depth_test = true});
-    nt_pipeline_t pip_b = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog, .depth_test = true});
+    nt_pipeline_t pip_a = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = doomed_fs, .state = {.depth_test = true}});
+    nt_pipeline_t pip_b = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = true}});
+    nt_test_gfx_link_wait(pip_b, g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip_a.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip_b.id);
 
     test_target_t target = make_test_target(4, 4, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_DEPTH24);
 
     nt_gfx_destroy_shader(doomed_fs);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_valid(pip_a));
-    TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(pip_b));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip_a));
+    TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(pip_b));
 
     uint8_t pixels[4 * 4 * 4] = {0};
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_color = {0.0F, 0.0F, 0.0F, 1.0F}, .clear_depth = 1.0F});
@@ -1160,9 +1133,8 @@ static GLuint bind_uniform_test_program(const char *fragment_source) {
     static const char *vertex_source = "void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }\n";
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pipeline);
     nt_gfx_frame_execute();
@@ -1225,12 +1197,12 @@ static void test_long_block_name_asserts_at_link(void) {
 }
 
 // #region program-owned sampler units
-static nt_program_t make_sampler_program(const char *vertex_source, const char *fragment_source) {
+static nt_pipeline_t make_sampler_pipeline(const char *vertex_source, const char *fragment_source) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height);
-    return prog;
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(pip, g_nt_window.fb_width, g_nt_window.fb_height);
+    return pip;
 }
 
 /* Reflection order is the driver's business, so only the unit set is pinned. */
@@ -1258,12 +1230,12 @@ static void test_supported_sampler_types_retain_their_classes(void) {
                                          "    float s = texture(u_shadow, vec3(0.5));\n"
                                          "    frag_color = (c + vec4(i) + vec4(s)) * u_scale.x;\n"
                                          "}\n";
-    nt_program_t prog = make_sampler_program(vertex_source, fragment_source);
+    nt_pipeline_t pip = make_sampler_pipeline(vertex_source, fragment_source);
 
     nt_gfx_sampler_info_t infos[3] = {0};
-    TEST_ASSERT_TRUE(nt_gfx_test_program_sampler_info(prog, nt_hash32_str("u_color"), &infos[0]));
-    TEST_ASSERT_TRUE(nt_gfx_test_program_sampler_info(prog, nt_hash32_str("u_ids"), &infos[1]));
-    TEST_ASSERT_TRUE(nt_gfx_test_program_sampler_info(prog, nt_hash32_str("u_shadow"), &infos[2]));
+    TEST_ASSERT_TRUE(nt_gfx_test_pipeline_sampler_info(pip, nt_hash32_str("u_color"), &infos[0]));
+    TEST_ASSERT_TRUE(nt_gfx_test_pipeline_sampler_info(pip, nt_hash32_str("u_ids"), &infos[1]));
+    TEST_ASSERT_TRUE(nt_gfx_test_pipeline_sampler_info(pip, nt_hash32_str("u_shadow"), &infos[2]));
     TEST_ASSERT_EQUAL_UINT8(NT_GFX_SAMPLER_CLASS_FLOAT, infos[0].sampler_class);
     TEST_ASSERT_EQUAL_UINT8(NT_GFX_SAMPLER_CLASS_UINT, infos[1].sampler_class);
     TEST_ASSERT_EQUAL_UINT8(NT_GFX_SAMPLER_CLASS_SHADOW, infos[2].sampler_class);
@@ -1274,9 +1246,9 @@ static void test_supported_sampler_types_retain_their_classes(void) {
         infos[2].unit,
     };
     assert_distinct_units_in_range(units, 3);
-    TEST_ASSERT_EQUAL_UINT32(0x7U, nt_gfx_test_program_sampler_mask(prog));
-    TEST_ASSERT_FALSE(nt_gfx_test_program_sampler_info(prog, nt_hash32_str("u_scale"), &infos[0]));
-    TEST_ASSERT_FALSE(nt_gfx_test_program_sampler_info(prog, nt_hash32_str("u_missing"), &infos[0]));
+    TEST_ASSERT_EQUAL_UINT32(0x7U, nt_gfx_test_pipeline_sampler_mask(pip));
+    TEST_ASSERT_FALSE(nt_gfx_test_pipeline_sampler_info(pip, nt_hash32_str("u_scale"), &infos[0]));
+    TEST_ASSERT_FALSE(nt_gfx_test_pipeline_sampler_info(pip, nt_hash32_str("u_missing"), &infos[0]));
 }
 
 static void test_signed_sampler_type_asserts_at_link(void) {
@@ -1287,8 +1259,8 @@ static void test_signed_sampler_type_asserts_at_link(void) {
                                          "void main() { frag_color = vec4(texture(u_signed_ids, vec2(0.5))); }\n";
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height));
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(pip, g_nt_window.fb_width, g_nt_window.fb_height));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "signed integer sampler"));
 }
 
@@ -1299,15 +1271,15 @@ static void test_vertex_stage_and_array_samplers_get_distinct_units(void) {
                                          "uniform sampler2D u_arr[2];\n"
                                          "out vec4 frag_color;\n"
                                          "void main() { frag_color = texture(u_arr[0], vec2(0.5)) + texture(u_arr[1], vec2(0.5)); }\n";
-    nt_program_t prog = make_sampler_program(vertex_source, fragment_source);
+    nt_pipeline_t pip = make_sampler_pipeline(vertex_source, fragment_source);
 
     const int units[3] = {
-        nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("u_heights")),
-        nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("u_arr[0]")),
-        nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("u_arr[1]")),
+        nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("u_heights")),
+        nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("u_arr[0]")),
+        nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("u_arr[1]")),
     };
     assert_distinct_units_in_range(units, 3);
-    TEST_ASSERT_EQUAL_UINT32(0x7U, nt_gfx_test_program_sampler_mask(prog));
+    TEST_ASSERT_EQUAL_UINT32(0x7U, nt_gfx_test_pipeline_sampler_mask(pip));
 }
 
 static void test_reflection_reports_active_uniforms_with_glsl_declarations(void) {
@@ -1323,19 +1295,19 @@ static void test_reflection_reports_active_uniforms_with_glsl_declarations(void)
                                          "void main() { frag_color = read_tex(u_arr[0], vec2(0.5)) + read_tex(u_arr[1], vec2(0.5))\n"
                                          "    + read_tex(u_b, vec2(0.5))\n"
                                          "    + read_tex(a_very_long_sampler_name_that_goes_well_past_eighty_characters_to_check_the_buffer_limit_x, vec2(0.5)); }\n";
-    nt_program_t prog = make_sampler_program(vertex_source, fragment_source);
+    nt_pipeline_t pip = make_sampler_pipeline(vertex_source, fragment_source);
     const int units[] = {
-        nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("u_arr[0]")),
-        nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("u_arr[1]")),
-        nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("u_b")),
-        nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("a_very_long_sampler_name_that_goes_well_past_eighty_characters_to_check_the_buffer_limit_x")),
+        nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("u_arr[0]")),
+        nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("u_arr[1]")),
+        nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("u_b")),
+        nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("a_very_long_sampler_name_that_goes_well_past_eighty_characters_to_check_the_buffer_limit_x")),
     };
     assert_distinct_units_in_range(units, 4);
-    TEST_ASSERT_EQUAL_UINT32(0xFU, nt_gfx_test_program_sampler_mask(prog));
-    TEST_ASSERT_EQUAL_INT(-1, nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("u_comment")));
-    TEST_ASSERT_EQUAL_INT(-1, nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("u_unused")));
-    TEST_ASSERT_EQUAL_INT(-1, nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("tex")));
-    TEST_ASSERT_EQUAL_INT(-1, nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("u_arr")));
+    TEST_ASSERT_EQUAL_UINT32(0xFU, nt_gfx_test_pipeline_sampler_mask(pip));
+    TEST_ASSERT_EQUAL_INT(-1, nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("u_comment")));
+    TEST_ASSERT_EQUAL_INT(-1, nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("u_unused")));
+    TEST_ASSERT_EQUAL_INT(-1, nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("tex")));
+    TEST_ASSERT_EQUAL_INT(-1, nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("u_arr")));
 }
 
 /* An unsupported sampler type has no texture-unit story, so it is rejected at link
@@ -1348,8 +1320,8 @@ static void test_program_with_an_unsupported_sampler_type_asserts(void) {
                                          "void main() { frag_color = texture(u_env, vec3(0.0, 0.0, 1.0)); }\n";
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height));
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(pip, g_nt_window.fb_width, g_nt_window.fb_height));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "unsupported sampler type"));
 }
 
@@ -1362,8 +1334,8 @@ static void test_program_with_a_desktop_only_sampler_type_asserts(void) {
                                          "void main() { frag_color = texture(u_rect, vec2(0.0)); }\n";
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height));
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(pip, g_nt_window.fb_width, g_nt_window.fb_height));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "unsupported sampler type"));
 }
 
@@ -1393,8 +1365,8 @@ static void test_cube_array_sampler_types_assert_at_link(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     for (size_t i = 0; i < sizeof(fragment_sources) / sizeof(fragment_sources[0]); i++) {
         nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_sources[i]});
-        nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-        NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height));
+        nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+        NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(pip, g_nt_window.fb_width, g_nt_window.fb_height));
         TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "unsupported sampler type"));
         nt_gfx_destroy_shader(fs); /* takes the program: else the next begin_frame finishes it again */
     }
@@ -1418,8 +1390,8 @@ static void test_shadow_and_integer_array_samplers_assert_at_link(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     for (size_t i = 0; i < sizeof(fragment_sources) / sizeof(fragment_sources[0]); i++) {
         nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_sources[i]});
-        nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-        NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height));
+        nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+        NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(pip, g_nt_window.fb_width, g_nt_window.fb_height));
         TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "unsupported sampler type"));
         nt_gfx_destroy_shader(fs); /* takes the program: else the next begin_frame finishes it again */
     }
@@ -1440,8 +1412,8 @@ static void test_program_with_more_samplers_than_units_asserts(void) {
                                          "}\n";
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height));
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(pip, g_nt_window.fb_width, g_nt_window.fb_height));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "NT_GFX_MAX_TEXTURE_SLOTS"));
 }
 
@@ -1475,8 +1447,7 @@ static void test_samplers_read_their_link_time_units_without_uniform_writes(void
                                          "in vec2 v_uv;\n"
                                          "out vec4 frag_color;\n"
                                          "void main() { frag_color = vec4(texture(u_a, v_uv).r, texture(u_b, v_uv).g, 0.0, 1.0); }\n";
-    nt_program_t prog = make_sampler_program(vertex_source, fragment_source);
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog});
+    nt_pipeline_t pip = make_sampler_pipeline(vertex_source, fragment_source);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
 
     static const uint8_t red[4] = {255, 0, 0, 255};
@@ -1484,8 +1455,8 @@ static void test_samplers_read_their_link_time_units_without_uniform_writes(void
     nt_texture_t tex_red = make_unit_test_texture(red);
     nt_texture_t tex_green = make_unit_test_texture(green);
 
-    const int unit_a = nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("u_a"));
-    const int unit_b = nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("u_b"));
+    const int unit_a = nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("u_a"));
+    const int unit_b = nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("u_b"));
     TEST_ASSERT_GREATER_OR_EQUAL_INT(0, unit_a);
     TEST_ASSERT_GREATER_OR_EQUAL_INT(0, unit_b);
     TEST_ASSERT_NOT_EQUAL_INT(unit_a, unit_b);
@@ -1522,8 +1493,7 @@ static void test_two_draws_on_one_program_bind_at_their_queried_units(void) {
                                          "in vec2 v_uv;\n"
                                          "out vec4 frag_color;\n"
                                          "void main() { frag_color = vec4(texture(u_a, v_uv).r, texture(u_b, v_uv).g, 0.0, 1.0); }\n";
-    nt_program_t prog = make_sampler_program(vertex_source, fragment_source);
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = prog});
+    nt_pipeline_t pip = make_sampler_pipeline(vertex_source, fragment_source);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
 
     static const uint8_t red[4] = {255, 0, 0, 255};
@@ -1531,8 +1501,8 @@ static void test_two_draws_on_one_program_bind_at_their_queried_units(void) {
     nt_texture_t tex_red = make_unit_test_texture(red);
     nt_texture_t tex_green = make_unit_test_texture(green);
 
-    const int unit_a = nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("u_a"));
-    const int unit_b = nt_gfx_test_program_sampler_unit(prog, nt_hash32_str("u_b"));
+    const int unit_a = nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("u_a"));
+    const int unit_b = nt_gfx_test_pipeline_sampler_unit(pip, nt_hash32_str("u_b"));
     TEST_ASSERT_GREATER_OR_EQUAL_INT(0, unit_a);
     TEST_ASSERT_GREATER_OR_EQUAL_INT(0, unit_b);
 
@@ -1585,7 +1555,7 @@ static void read_array_texels(nt_texture_t array, uint32_t w, uint32_t h, uint32
                    "    frag_color = texelFetch(u_layers, ivec3(x, level == 1 ? 0 : p.y, p.x / %u), level);\n"
                    "}\n",
                    (int)g_nt_window.fb_height - (int)rows, h, w, w); /* the viewport's GL bottom: it sits at the window top */
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = make_sampler_program(k_array_vs, fragment_source)});
+    nt_pipeline_t pip = make_sampler_pipeline(k_array_vs, fragment_source);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
@@ -1698,9 +1668,8 @@ static void test_one_unit_alternates_between_2d_and_array(void) {
                                       "void main() { frag_color = texelFetch(u_tex, ivec3(0, 0, 1), 0); }\n";
     static const uint8_t red[4] = {255, 0, 0, 255};
     static const uint8_t blue_then_green[2][4] = {{0, 0, 255, 255}, {0, 255, 0, 255}};
-    const nt_program_t programs[2] = {make_sampler_program(k_array_vs, flat_source), make_sampler_program(k_array_vs, array_source)};
-    TEST_ASSERT_EQUAL_INT(nt_gfx_test_program_sampler_unit(programs[0], nt_hash32_str("u_tex")), nt_gfx_test_program_sampler_unit(programs[1], nt_hash32_str("u_tex")));
-    const nt_pipeline_t pipelines[2] = {nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = programs[0]}), nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = programs[1]})};
+    const nt_pipeline_t pipelines[2] = {make_sampler_pipeline(k_array_vs, flat_source), make_sampler_pipeline(k_array_vs, array_source)};
+    TEST_ASSERT_EQUAL_INT(nt_gfx_test_pipeline_sampler_unit(pipelines[0], nt_hash32_str("u_tex")), nt_gfx_test_pipeline_sampler_unit(pipelines[1], nt_hash32_str("u_tex")));
     const nt_texture_t textures[2] = {
         make_unit_test_texture(red),
         nt_gfx_make_texture(&(nt_texture_desc_t){.width = 1, .height = 1, .data = blue_then_green, .format = NT_TEXTURE_FORMAT_RGBA8, .type = NT_TEXTURE_2D_ARRAY, .layers = 2}),
@@ -1742,7 +1711,7 @@ static void test_linking_a_program_keeps_the_bound_pipelines_program_current(voi
                                     "uniform sampler2D u_a;\n"
                                     "out vec4 frag_color;\n"
                                     "void main() { frag_color = texture(u_a, vec2(0.5)); }\n";
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = make_sampler_program(vertex_source, color_fs)});
+    nt_pipeline_t pip = make_sampler_pipeline(vertex_source, color_fs);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
 
     uint8_t pixel[4] = {0};
@@ -1755,10 +1724,12 @@ static void test_linking_a_program_keeps_the_bound_pipelines_program_current(voi
     glGetIntegerv(GL_CURRENT_PROGRAM, &bound_program);
     TEST_ASSERT_NOT_EQUAL_INT(0, bound_program);
 
-    nt_program_t linked_under_the_bind = nt_gfx_make_program(nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source}),
-                                                             nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = sampler_fs}), NULL);
+    nt_pipeline_t linked_under_the_bind = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
+        .vertex_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source}),
+        .fragment_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = sampler_fs}),
+    });
     nt_test_gfx_link_wait(linked_under_the_bind, g_nt_window.fb_width, g_nt_window.fb_height);
-    TEST_ASSERT_EQUAL_INT(0, nt_gfx_test_program_sampler_unit(linked_under_the_bind, nt_hash32_str("u_a")));
+    TEST_ASSERT_EQUAL_INT(0, nt_gfx_test_pipeline_sampler_unit(linked_under_the_bind, nt_hash32_str("u_a")));
     GLint current_program = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &current_program);
     TEST_ASSERT_EQUAL_INT(bound_program, current_program);
@@ -1822,7 +1793,7 @@ static nt_gfx_result_t finish_backend_program(uint32_t program) {
 static void assert_reflection_query_failure_asserts(GLenum skipped_query) {
     nt_gfx_shutdown();
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
-    desc.max_programs = 2;
+    desc.max_pipelines = 2;
     nt_gfx_init(&desc);
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
 
@@ -1956,7 +1927,8 @@ static void test_a_name_failure_on_a_live_context_asserts_without_latching(void)
 
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main() { gl_Position = vec4(0.0); }"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "out vec4 color; void main() { color = vec4(1.0); }"});
-    EXPECT_NAME_FAILURE(PFNGLCREATEPROGRAMPROC, glad_glCreateProgram, create_no_program, nt_gfx_make_program(vs, fs, "failure/program"), "glCreateProgram", "failure/program");
+    EXPECT_NAME_FAILURE(PFNGLCREATEPROGRAMPROC, glad_glCreateProgram, create_no_program,
+                        nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .label = "failure/program"}), "glCreateProgram", "failure/program");
 
     nt_texture_t color = make_attachment(NT_TEXTURE_FORMAT_RGBA8, 4, 7);
     EXPECT_NAME_FAILURE(PFNGLGENFRAMEBUFFERSPROC, glad_glGenFramebuffers, gen_no_names, nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color, .label = "failure/framebuffer"}),
@@ -2054,8 +2026,8 @@ static void GLAD_API_PTR count_link_status_query(GLuint program, GLenum query, G
     s_get_program_iv(program, query, value);
 }
 
-/* make_program only starts the link: reading its status or reflection there would block on the driver. */
-static void test_make_program_does_not_query_link_status(void) {
+/* make_pipeline only starts the link: reading its status or reflection there would block on the driver. */
+static void test_make_pipeline_does_not_query_link_status(void) {
     static const nt_gfx_gl_call_t blocking[] = {NT_GFX_GL_glGetProgramiv, NT_GFX_GL_glGetActiveUniform, NT_GFX_GL_glGetUniformLocation, NT_GFX_GL_glGetActiveUniformBlockName,
                                                 NT_GFX_GL_glGetActiveUniformBlockiv};
     enum { BLOCKING_COUNT = sizeof(blocking) / sizeof(blocking[0]) };
@@ -2068,16 +2040,16 @@ static void test_make_program_does_not_query_link_status(void) {
     s_get_program_iv = glad_glGetProgramiv;
     s_link_status_queries = 0;
     glad_glGetProgramiv = count_link_status_query;
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
     glad_glGetProgramiv = s_get_program_iv;
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, prog.id);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
     TEST_ASSERT_EQUAL_UINT32(0, s_link_status_queries);
     for (uint32_t i = 0; i < BLOCKING_COUNT; i++) {
         TEST_ASSERT_EQUAL_UINT32(before[i], g_nt_gfx.counters.gl[blocking[i]]);
     }
-    TEST_ASSERT_FALSE(nt_gfx_program_ready(prog));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(pip));
     const uint32_t shader_queries = g_nt_gfx.counters.gl[NT_GFX_GL_glGetShaderiv];
-    nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_test_gfx_link_wait(pip, g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_EQUAL_UINT32(shader_queries, g_nt_gfx.counters.gl[NT_GFX_GL_glGetShaderiv]);
 }
 
@@ -2096,13 +2068,13 @@ static void test_failed_link_logs_its_stage_and_asserts_at_begin_frame(void) {
     glDisable(GL_DEBUG_OUTPUT);
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }\n"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "out vec4 frag_color;\nvoid main() { frag_color = undeclared_value; }\n"});
-    nt_program_t prog = nt_gfx_make_program(vs, fs, NULL);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, prog.id);
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
     s_fragment_stage_logs = 0;
     s_program_failure_log[0] = '\0';
     nt_log_add_sink(count_fragment_stage_logs, NULL);
     nt_log_add_sink(capture_program_failure, NULL);
-    NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(prog, g_nt_window.fb_width, g_nt_window.fb_height));
+    NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(pip, g_nt_window.fb_width, g_nt_window.fb_height));
     nt_log_remove_sink(capture_program_failure, NULL);
     nt_log_remove_sink(count_fragment_stage_logs, NULL);
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "program link failed"));
@@ -2151,7 +2123,7 @@ static void test_failed_link_records_both_compile_statuses_without_driver_logs(v
     for (uint32_t i = 0; i < sizeof(statuses) / sizeof(statuses[0]); i++) {
         nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main() { gl_Position = vec4(0.0); }"});
         nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "out vec4 color; void main() { color = vec4(1.0); }"});
-        nt_program_t program = nt_gfx_make_program(vs, fs, "failure/stages");
+        nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .label = "failure/stages"});
         s_get_program_iv = glad_glGetProgramiv;
         s_stage_parameter = glad_glGetShaderiv;
         glad_glGetProgramiv = fail_link_without_driver_log;
@@ -2161,7 +2133,7 @@ static void test_failed_link_records_both_compile_statuses_without_driver_logs(v
         s_compile_queries = 0;
         s_program_failure_log[0] = '\0';
         nt_log_add_sink(capture_program_failure, NULL);
-        NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height));
+        NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height));
         nt_log_remove_sink(capture_program_failure, NULL);
         glad_glGetProgramiv = s_get_program_iv;
         glad_glGetShaderiv = s_stage_parameter;
@@ -2174,7 +2146,7 @@ static void test_failed_link_records_both_compile_statuses_without_driver_logs(v
             char fields[64];
             (void)snprintf(fields, sizeof(fields), "program link stages: vs_compile=%d fs_compile=%d", s_vertex_compiled, s_fragment_compiled);
             char identity[64];
-            (void)snprintf(identity, sizeof(identity), "program %u/GL %u link: link failed: ", nt_pool_slot_index(program.id), s_failed_link_program);
+            (void)snprintf(identity, sizeof(identity), "/GL %u link: link failed: ", s_failed_link_program);
             TEST_ASSERT_EQUAL_STRING(fields, s_previous_failure_log);
             TEST_ASSERT_NOT_NULL(strstr(s_program_failure_log, identity));
             TEST_ASSERT_NOT_NULL(strstr(s_program_failure_log, "\"failure/stages\""));
@@ -2193,11 +2165,9 @@ static void test_destroying_a_stage_drops_its_pending_links_only(void) {
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "out vec4 color; void main() { color = vec4(0.0, 1.0, 0.0, 1.0); }"});
     nt_shader_t doomed_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main() { gl_Position = vec4(0.0); }"});
     nt_shader_t doomed_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "out vec4 color; void main() { color = vec4(1.0, 0.0, 0.0, 1.0); }"});
-    nt_program_t by_fs = nt_gfx_make_program(vs, doomed_fs, "cascade/by-fs");
-    nt_program_t by_vs = nt_gfx_make_program(doomed_vs, fs, "cascade/by-vs");
-    nt_program_t kept = nt_gfx_make_program(vs, fs, "cascade/kept");
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = kept});
-    nt_pipeline_t doomed_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = by_fs});
+    (void)nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = doomed_fs, .label = "cascade/by-fs"});
+    (void)nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = doomed_vs, .fragment_shader = fs, .label = "cascade/by-vs"});
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .label = "cascade/kept"});
 
     /* No begin_frame ran since the links started, so all three are pending. */
     const uint32_t programs = g_nt_gfx.counters.gl[NT_GFX_GL_glDeleteProgram];
@@ -2208,11 +2178,9 @@ static void test_destroying_a_stage_drops_its_pending_links_only(void) {
     nt_gfx_destroy_shader(doomed_vs);
     TEST_ASSERT_EQUAL_UINT32(programs + 2U, g_nt_gfx.counters.gl[NT_GFX_GL_glDeleteProgram]);
     TEST_ASSERT_EQUAL_UINT32(shaders + 2U, g_nt_gfx.counters.gl[NT_GFX_GL_glDeleteShader]);
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(by_fs) || nt_gfx_program_valid(by_vs) || nt_gfx_pipeline_valid(doomed_pipeline));
-    TEST_ASSERT_TRUE(nt_gfx_program_valid(kept) && nt_gfx_pipeline_valid(pipeline));
     TEST_ASSERT_EQUAL_HEX32(GL_NO_ERROR, glGetError());
 
-    nt_test_gfx_link_wait(kept, g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     test_target_t target = make_test_target(4, 4, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_INVALID);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_color = {0.0F, 0.0F, 0.0F, 1.0F}});
     nt_gfx_bind_pipeline(pipeline);
@@ -2232,10 +2200,10 @@ static void test_destroying_a_stage_drops_its_pending_links_only(void) {
 static void expect_program_failure_record(const char *fragment_source, const char *label, const char *phase, const char *reason, const char *driver_value) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main() { gl_Position = vec4(0.0); }\n"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_program_t program = nt_gfx_make_program(vs, fs, label);
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .label = label});
     s_program_failure_log[0] = '\0';
     nt_log_add_sink(capture_program_failure, NULL);
-    NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height));
+    NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height));
     nt_log_remove_sink(capture_program_failure, NULL);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
@@ -2259,10 +2227,10 @@ static void test_long_label_keeps_the_failure_cause(void) {
     memset(label, 'x', sizeof(label) - 1);
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main() { gl_Position = vec4(0.0); }\n"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "uniform float u_value;\nout vec4 color;\nvoid main() { color = vec4(u_value); }\n"});
-    nt_program_t program = nt_gfx_make_program(vs, fs, label);
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .label = label});
     s_program_failure_log[0] = '\0';
     nt_log_add_sink(capture_program_failure, NULL);
-    NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height));
+    NT_TEST_EXPECT_ASSERT(nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height));
     nt_log_remove_sink(capture_program_failure, NULL);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
@@ -2486,9 +2454,8 @@ static void test_explicit_clear_preserves_unselected_pixels_and_draw_state(void)
     nt_shader_t vs = nt_gfx_make_shader(
         &(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "out vec4 color; void main() { color = vec4(0.0, 1.0, 0.0, 1.0); }"});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program, .depth_test = true, .depth_func = NT_DEPTH_ALWAYS});
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = true, .depth_func = NT_DEPTH_ALWAYS}});
+    nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_vertex_input_t input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_color = {0, 0, 1, 1}, .clear_depth = 0.25F});
     nt_gfx_bind_pipeline(pipeline);
@@ -2957,7 +2924,7 @@ int main(void) {
     RUN_TEST(test_a_name_failure_on_a_live_context_asserts_without_latching);
     RUN_TEST(test_an_incomplete_framebuffer_on_a_live_context_asserts);
     RUN_TEST(test_shader_name_and_readback_failures_on_a_live_context_assert);
-    RUN_TEST(test_make_program_does_not_query_link_status);
+    RUN_TEST(test_make_pipeline_does_not_query_link_status);
     RUN_TEST(test_failed_link_logs_its_stage_and_asserts_at_begin_frame);
     RUN_TEST(test_failed_link_records_both_compile_statuses_without_driver_logs);
     RUN_TEST(test_destroying_a_stage_drops_its_pending_links_only);

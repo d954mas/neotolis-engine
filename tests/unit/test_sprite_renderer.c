@@ -227,10 +227,10 @@ static nt_material_t create_test_material_with_blend(nt_blend_state_t blend) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_texture"}, 1);
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    desc.depth_test = false;
-    desc.depth_write = false;
-    desc.blend = blend;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.depth_test = false;
+    desc.state.depth_write = false;
+    desc.state.blend = blend;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.label = "test_sprite_material";
 
     nt_material_t mat = nt_material_create(&desc);
@@ -249,9 +249,9 @@ static nt_material_t create_test_material_textureless(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders(NULL, 0);
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    desc.depth_test = false;
-    desc.depth_write = false;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.depth_test = false;
+    desc.state.depth_write = false;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.label = "test_sprite_material_textureless";
 
     nt_material_t mat = nt_material_create(&desc);
@@ -267,12 +267,12 @@ static nt_material_t create_test_material_textureless(void) {
  *
  * loc==0 → no attr_map (plain 20B base). loc>0 → one custom FLOAT4 attr
  * "a_radial" bound to that GL location. */
-/* One program shared by every radial material — reset in setUp each test
+/* One shader pair shared by every radial material — reset in setUp each test
  * (subsystems are re-init'd per test, so cached handles cannot persist). */
 static nt_test_shaders_t s_radial_shared_shaders;
 
 static nt_material_t create_radial_test_material(const char *stream_name, uint8_t loc) {
-    if (s_radial_shared_shaders.program.id == 0) {
+    if (s_radial_shared_shaders.vs.id == 0) {
         s_radial_shared_shaders = nt_test_fake_shaders(NULL, 0);
     }
 
@@ -280,9 +280,9 @@ static nt_material_t create_radial_test_material(const char *stream_name, uint8_
     memset(&desc, 0, sizeof(desc));
     desc.vertex_shader = s_radial_shared_shaders.vs;
     desc.fragment_shader = s_radial_shared_shaders.fs;
-    desc.depth_test = false;
-    desc.depth_write = false;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.depth_test = false;
+    desc.state.depth_write = false;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.label = "radial_test_material";
     if (loc != 0) {
         desc.attr_map[0].stream_name = stream_name;
@@ -334,8 +334,8 @@ static nt_material_t create_param_material(nt_test_shaders_t shaders, float tint
 /* ---- setUp / tearDown ---- */
 
 static nt_gfx_desc_t test_gfx_desc(void) {
-    return NT_GFX_TEST_DESC(.capture_capacity = 4096U, .capture_string_capacity = 16384U, .max_shaders = 32, .max_programs = 16, .max_pipelines = 16, .max_buffers = 64, .max_textures = 32,
-                            .max_meshes = 16, .max_vertex_inputs = 16, .max_render_targets = 16);
+    return NT_GFX_TEST_DESC(.capture_capacity = 4096U, .capture_string_capacity = 16384U, .max_shaders = 32, .max_pipelines = 16, .max_buffers = 64, .max_textures = 32, .max_meshes = 16,
+                            .max_vertex_inputs = 16, .max_render_targets = 16);
 }
 
 static void setup_with_gfx_desc(const nt_gfx_desc_t *gfx_desc) {
@@ -438,75 +438,6 @@ void test_sprite_renderer_draw_list_asserts_on_unresolved_sprite_item(void) {
     NT_TEST_EXPECT_ASSERT(nt_sprite_renderer_draw_list(&item, 1));
 }
 
-/* ---- Test: pipeline cache reuse + miss-creates-new ---- */
-
-void test_sprite_renderer_pipeline_cache(void) {
-    s_atlas_res = register_test_atlas(0xA1ULL);
-    nt_material_t mat_a = create_test_material();
-    nt_material_t mat_b = create_test_material();
-    nt_entity_t e0 = create_sprite_entity(s_atlas_res, FIXTURE_R0_HASH, mat_a);
-    nt_entity_t e1 = create_sprite_entity(s_atlas_res, FIXTURE_R0_HASH, mat_b);
-
-    nt_render_item_t items[2];
-    items[0].sort_key = 0;
-    items[0].entity = e0.id;
-    nt_test_frame_finish_links();
-    items[0].batch_key = sprite_batch_key(e0, mat_a);
-    items[1].sort_key = 1;
-    items[1].entity = e1.id;
-    items[1].batch_key = sprite_batch_key(e1, mat_b);
-
-    nt_sprite_renderer_draw_list(items, 2);
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_pipeline_create_count());
-
-    /* Re-issuing the same materials must NOT inflate the cache */
-    nt_sprite_renderer_draw_list(items, 2);
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_pipeline_create_count());
-}
-
-/* Programs come out of the pool in creation order, so two shader pairs get
- * neighbouring ids; one depth_write step on the neighbour must not land on the same key. */
-void test_neighbouring_programs_one_depth_write_step_apart_get_their_own_pipelines(void) {
-    s_atlas_res = register_test_atlas(0xA2ULL);
-
-    const nt_test_shaders_t p0 = nt_test_fake_shaders(NULL, 0);
-    const nt_test_shaders_t p1 = nt_test_fake_shaders(NULL, 0);
-    TEST_ASSERT_EQUAL_UINT32(p0.program.id + 1, p1.program.id);
-
-    nt_material_create_desc_t desc;
-    memset(&desc, 0, sizeof(desc));
-
-    desc.label = "test_material";
-    desc.depth_test = false;
-    desc.blend = nt_blend_opaque();
-    desc.cull_mode = NT_CULL_NONE;
-    desc.vertex_shader = p0.vs;
-    desc.fragment_shader = p0.fs;
-    desc.depth_write = true;
-    nt_material_t mat_a = nt_material_create(&desc);
-    desc.vertex_shader = p1.vs;
-    desc.fragment_shader = p1.fs;
-    desc.depth_write = false;
-    nt_material_t mat_b = nt_material_create(&desc);
-
-    nt_entity_t e0 = create_sprite_entity(s_atlas_res, FIXTURE_R0_HASH, mat_a);
-    nt_entity_t e1 = create_sprite_entity(s_atlas_res, FIXTURE_R0_HASH, mat_b);
-    nt_test_frame_finish_links();
-    nt_render_item_t items[2] = {
-        {.sort_key = 0, .entity = e0.id, .batch_key = sprite_batch_key(e0, mat_a)},
-        {.sort_key = 1, .entity = e1.id, .batch_key = sprite_batch_key(e1, mat_b)},
-    };
-
-    nt_gfx_fake_draw_trace_reset(true);
-    nt_sprite_renderer_draw_list(items, 2);
-    nt_test_frame_next();
-
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_pipeline_create_count());
-    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(p0.program.id, nt_gfx_fake_draw_trace_at(0).program.id);
-    TEST_ASSERT_EQUAL_UINT32(p1.program.id, nt_gfx_fake_draw_trace_at(1).program.id);
-}
-
 /* The restore window with the context already back: the material still holds the
  * program the game destroyed. Selecting it must leave it not drawable, not trap. */
 void test_sprite_renderer_set_material_survives_a_destroyed_program(void) {
@@ -515,7 +446,7 @@ void test_sprite_renderer_set_material_survives_a_destroyed_program(void) {
     nt_gfx_fake_set_samplers((const char *const[]){"u_texture"}, 1);
     const nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
     const nt_test_shaders_t shaders = nt_test_shaders(vs, fs);
-    nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .blend = nt_blend_opaque(), .cull_mode = NT_CULL_NONE, .label = "test_sprite_material"});
+    nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .state = {.blend = nt_blend_opaque(), .cull_mode = NT_CULL_NONE}, .label = "test_sprite_material"});
 
     nt_test_frame_finish_links();
     nt_resource_clear(shaders.fs); /* no step: the material keeps naming the dead program */
@@ -526,7 +457,6 @@ void test_sprite_renderer_set_material_survives_a_destroyed_program(void) {
     const uint32_t draws_before = recorded_draws();
     nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
 
-    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_pipeline_create_count());
     TEST_ASSERT_EQUAL_UINT32(draws_before, recorded_draws());
 }
 
@@ -539,7 +469,6 @@ void test_sprite_renderer_skips_a_linking_program_until_its_link_finishes(void) 
     nt_sprite_renderer_set_material(mat);
     const uint32_t draws_before = recorded_draws();
     nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
-    TEST_ASSERT_EQUAL_UINT32(0, nt_gfx_fake_pipeline_create_count());
     TEST_ASSERT_EQUAL_UINT32(draws_before, recorded_draws());
 
     nt_gfx_fake_hold_program_links(false);
@@ -547,30 +476,7 @@ void test_sprite_renderer_skips_a_linking_program_until_its_link_finishes(void) 
     nt_sprite_renderer_set_material(mat);
     const uint32_t linked_before = recorded_draws();
     nt_sprite_renderer_emit_region((nt_atlas_sprite_t){obj(s_atlas_res), 0}, NT_MATH_MAT4_IDENTITY, 0, 0, 0xFFFFFFFFU, 0, NULL, 0U);
-    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
     TEST_ASSERT_EQUAL_UINT32(linked_before + 1, recorded_draws());
-}
-
-void test_sprite_renderer_forwards_material_blend_state(void) {
-    nt_blend_state_t blend = nt_blend_alpha();
-    blend.constant_color[1] = 0.5F;
-    blend.src_rgb = NT_BLEND_CONSTANT_COLOR;
-    blend.dst_rgb = NT_BLEND_ONE_MINUS_DST_COLOR;
-    blend.src_alpha = NT_BLEND_SRC_ALPHA_SATURATE;
-    blend.dst_alpha = NT_BLEND_ONE_MINUS_DST_ALPHA;
-    blend.op_rgb = NT_BLEND_OP_SUBTRACT;
-    blend.op_alpha = NT_BLEND_OP_MAX;
-    s_atlas_res = register_test_atlas(0xB1ULL);
-    nt_material_t mat = create_test_material_with_blend(blend);
-    nt_entity_t entity = create_sprite_entity(s_atlas_res, FIXTURE_R0_HASH, mat);
-    nt_test_frame_finish_links();
-    nt_render_item_t item = {.entity = entity.id, .batch_key = sprite_batch_key(entity, mat)};
-
-    nt_sprite_renderer_draw_list(&item, 1);
-    nt_test_frame_next();
-
-    nt_blend_state_t actual = nt_gfx_fake_last_pipeline_blend();
-    TEST_ASSERT_EQUAL_MEMORY(&blend, &actual, sizeof(blend));
 }
 
 /* ---- Test: batch grouping by batch_key ----
@@ -660,7 +566,7 @@ void test_sprite_renderer_page_lands_on_its_program_unit(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_other", "u_texture"}, 2);
     mdesc.vertex_shader = shaders.vs;
     mdesc.fragment_shader = shaders.fs;
-    mdesc.cull_mode = NT_CULL_NONE;
+    mdesc.state.cull_mode = NT_CULL_NONE;
     /* A distinct page makes swapped or duplicated bindings observable. */
     mdesc.textures[0].name = "u_other";
     mdesc.textures[0].resource = extra_resource();
@@ -693,7 +599,7 @@ void test_sprite_renderer_non_page_slot_resolves_per_frame(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_other", "u_texture"}, 2);
     mdesc.vertex_shader = shaders.vs;
     mdesc.fragment_shader = shaders.fs;
-    mdesc.cull_mode = NT_CULL_NONE;
+    mdesc.state.cull_mode = NT_CULL_NONE;
     mdesc.textures[0].name = "u_other";
     mdesc.textures[0].resource = extra_resource();
     mdesc.texture_count = 1;
@@ -752,8 +658,9 @@ void test_sprite_renderer_program_replace_between_immediate_and_draw_list(void) 
     s_atlas_res = register_test_atlas(0xE5ULL);
     const nt_test_shaders_t shaders_a = make_param_program();
     nt_material_t mat = create_param_material(shaders_a, 1.0F);
-    const nt_program_t program_a = nt_material_get_info(mat)->program;
+    const nt_pipeline_t pipeline_a = nt_material_get_info(mat)->pipeline;
     const nt_test_shaders_t shaders_b = nt_test_fake_shaders((const char *const[]){"u_texture"}, 1);
+    (void)create_param_material(shaders_b, 1.0F); /* links the pair before the frame */
 
     nt_entity_t e = create_sprite_entity(s_atlas_res, FIXTURE_R0_HASH, mat);
     nt_test_frame_finish_links();
@@ -772,8 +679,8 @@ void test_sprite_renderer_program_replace_between_immediate_and_draw_list(void) 
     nt_test_frame_next();
 
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(program_a.id, nt_gfx_fake_draw_trace_at(0).program.id);
-    TEST_ASSERT_EQUAL_UINT32(shaders_b.program.id, nt_gfx_fake_draw_trace_at(1).program.id);
+    TEST_ASSERT_EQUAL_UINT32(pipeline_a.id, nt_gfx_fake_draw_trace_at(0).pipeline.id);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat)->pipeline.id, nt_gfx_fake_draw_trace_at(1).pipeline.id);
     TEST_ASSERT_EQUAL_UINT32(1, g_nt_gfx.last_frame.accepted[NT_GFX_OP_TEXTURE_SET] - sets_before);
     /* Each draw applies its set and params; the second, equal ones end CACHE. */
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_bound_texture_count());
@@ -798,7 +705,7 @@ void test_sprite_renderer_emit_asserts_on_unresolved_slot_with_override(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_texture", "u_second"}, 2);
     mdesc.vertex_shader = shaders.vs;
     mdesc.fragment_shader = shaders.fs;
-    mdesc.cull_mode = NT_CULL_NONE;
+    mdesc.state.cull_mode = NT_CULL_NONE;
     mdesc.textures[0].name = "u_second";
     mdesc.textures[0].resource = nt_resource_declare(nt_hash64_str("never_loaded"), NT_ASSET_TEXTURE);
     mdesc.textures[0].sampler = override;
@@ -822,7 +729,7 @@ void test_sprite_renderer_material_missing_a_program_sampler_asserts(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_texture", "u_second"}, 2);
     mdesc.vertex_shader = shaders.vs;
     mdesc.fragment_shader = shaders.fs;
-    mdesc.cull_mode = NT_CULL_NONE;
+    mdesc.state.cull_mode = NT_CULL_NONE;
     mdesc.label = "test_sprite_material_missing_sampler";
     nt_material_t mat = nt_material_create(&mdesc);
 
@@ -842,7 +749,7 @@ void test_sprite_renderer_unknown_sampler_name_is_ignored(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders(NULL, 0);
     mdesc.vertex_shader = shaders.vs;
     mdesc.fragment_shader = shaders.fs;
-    mdesc.cull_mode = NT_CULL_NONE;
+    mdesc.state.cull_mode = NT_CULL_NONE;
     mdesc.textures[0].name = "u_unsampled";
     mdesc.textures[0].resource = nt_resource_declare(nt_hash64_str("never_loaded"), NT_ASSET_TEXTURE);
     mdesc.texture_count = 1;
@@ -1006,7 +913,7 @@ static nt_material_t create_defaults_test_material(float d0) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders(NULL, 0);
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.attr_map[0] = (nt_material_attr_desc_t){.stream_name = "a_radial", .location = 4, .default_value = {d0, 2.0F, 3.0F, 4.0F}};
     desc.attr_map_count = 1;
     desc.has_attr_defaults = true;
@@ -1564,7 +1471,7 @@ static nt_material_t create_param_material(nt_test_shaders_t shaders, float tint
     memset(&desc, 0, sizeof(desc));
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.params = params;
     desc.params_size = sizeof(params);
     desc.label = "test_sprite_param_material";
@@ -1767,7 +1674,7 @@ void test_sprite_renderer_draws_after_context_restore_without_a_restore_call(voi
     const nt_test_shaders_t shaders = nt_test_fake_shaders(NULL, 0);
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.params = s_tint_one;
     desc.params_size = sizeof(s_tint_one);
     const nt_material_t mat = nt_material_create(&desc);
@@ -1811,7 +1718,7 @@ void test_sprite_renderer_draws_after_context_restore_without_a_restore_call(voi
     TEST_ASSERT_EQUAL_UINT32(params_before, recorded_params());
     nt_test_frame_next();
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(relinked.program.id, nt_gfx_fake_draw_trace_at(0).program.id);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat)->pipeline.id, nt_gfx_fake_draw_trace_at(0).pipeline.id);
     TEST_ASSERT_EQUAL_UINT32(12, nt_gfx_fake_draw_trace_at(0).num_indices);
     nt_gfx_fake_draw_trace_reset(false);
 }
@@ -1852,7 +1759,7 @@ void test_sprite_renderer_undeclared_sampler_after_textured_material_asserts(voi
     desc.label = "test_material";
     desc.vertex_shader = program.vs;
     desc.fragment_shader = program.fs;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.cull_mode = NT_CULL_NONE;
     const nt_material_t bare = nt_material_create(&desc);
     desc.textures[0] = (nt_material_texture_desc_t){.name = "u_extra", .resource = extra_resource()};
     desc.texture_count = 1;
@@ -1888,10 +1795,8 @@ void test_sprite_renderer_draws_after_gfx_reinit(void) {
     nt_test_frame_next();
 
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat)->program.id, nt_gfx_fake_draw_trace_at(0).program.id);
-    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat)->pipeline.id, nt_gfx_fake_draw_trace_at(0).pipeline.id);
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_vertex_input_create_count());
-    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
     TEST_ASSERT_EQUAL_UINT32(1, nt_sprite_renderer_test_vertex_input_cache_count());
     nt_gfx_fake_draw_trace_reset(false);
 }
@@ -1964,7 +1869,7 @@ void test_sprite_renderer_linking_program_notes_its_skip(void) {
 
     const uint32_t note = nt_test_note(0, "sprite");
     TEST_ASSERT_EQUAL_STRING(nt_material_get_info(mat)->label, nt_test_note_str(note, "material"));
-    TEST_ASSERT_EQUAL_STRING("program not ready", nt_test_note_str(note, "drop"));
+    TEST_ASSERT_EQUAL_STRING("pipeline not ready", nt_test_note_str(note, "drop"));
     TEST_ASSERT_EQUAL_UINT32(nt_test_capture_open().count, nt_test_note(note + 1U, "sprite"));
     TEST_ASSERT_EQUAL(NT_GFX_RESULT_NONE, nt_test_next_draw_result(note)); /* the last note: scans to the end */
 }
@@ -1977,11 +1882,8 @@ int main(void) {
     RUN_TEST(test_sprite_renderer_batch_key_distinguishes_neighbouring_materials_and_textures);
     RUN_TEST(test_sprite_renderer_draw_list_null_items_asserts_when_nonempty);
     RUN_TEST(test_sprite_renderer_draw_list_asserts_on_unresolved_sprite_item);
-    RUN_TEST(test_sprite_renderer_pipeline_cache);
-    RUN_TEST(test_neighbouring_programs_one_depth_write_step_apart_get_their_own_pipelines);
     RUN_TEST(test_sprite_renderer_set_material_survives_a_destroyed_program);
     RUN_TEST(test_sprite_renderer_skips_a_linking_program_until_its_link_finishes);
-    RUN_TEST(test_sprite_renderer_forwards_material_blend_state);
     RUN_TEST(test_sprite_renderer_batch_grouping);
     RUN_TEST(test_sprite_renderer_same_material_two_pages_state);
     RUN_TEST(test_sprite_renderer_textureless_material_binds_no_page);

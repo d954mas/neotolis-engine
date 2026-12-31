@@ -69,7 +69,7 @@ void nt_sprite_renderer_draw_list(const nt_render_item_t *items, uint32_t count)
 /* ---- Non-ECS public emit surface ---- */
 
 /* Selects the material the emits below draw with, for the current gfx frame, after nt_material_step.
- * Requires a valid material; while its program is not ready the emits draw nothing. Another
+ * Requires a valid material; while its pipeline is not ready the emits draw nothing. Another
  * set_material (the UI walker, a CUSTOM handler) replaces the selection, so a caller selects
  * its own before emitting. Numeric params are compared when each emit is recorded. */
 void nt_sprite_renderer_set_material(nt_material_t mat);

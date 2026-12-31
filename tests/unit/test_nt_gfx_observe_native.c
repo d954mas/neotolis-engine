@@ -252,7 +252,7 @@ static void test_new_program_defines_sampler_names(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){gl_Position=vec4(0.0);}"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){
         .type = NT_SHADER_FRAGMENT, .source = "precision mediump float; uniform sampler2D a; uniform sampler2D b; out vec4 color; void main(){color=texture(a,vec2(0.0))+texture(b,vec2(0.0));}"});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
     /* Record the frame whose begin_frame finishes the link; a parallel-compile driver may take several. */
     const struct timespec link_start = nt_test_link_wait_start();
     do {
@@ -260,8 +260,7 @@ static void test_new_program_defines_sampler_names(void) {
         nt_gfx_capture_request();
         nt_gfx_end_frame();
         nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    } while (!nt_gfx_program_ready(program));
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    } while (!nt_gfx_pipeline_ready(pipeline));
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pipeline);
     nt_gfx_end_pass();
@@ -350,12 +349,11 @@ static void test_issued_calls_record_floats_names_and_payloads(void) {
 static void test_frame_storage_upload_is_issued_before_the_replayed_draw(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){gl_Position=vec4(0.0);}"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "precision mediump float; out vec4 color; void main(){color=vec4(1.0);}"});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_capture_request();
     nt_gfx_end_frame();
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
     nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     uint32_t offset = 0;
     memset(nt_gfx_frame_alloc(NT_GFX_FRAME_VERTEX, 16, 4, &offset), 0, 16);
@@ -480,7 +478,7 @@ static void test_complete_capture_matches_gl_counters(void) {
     nt_shader_t fs = nt_gfx_make_shader(
         &(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT,
                             .source = "precision mediump float; uniform sampler2D tex; layout(std140) uniform Draw { vec4 tint; }; out vec4 color; void main(){color=texture(tex,vec2(0.5))*tint;}"});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
     /* Record the frame whose begin_frame finishes the link; a parallel-compile driver may take several. */
     const struct timespec link_start = nt_test_link_wait_start();
     do {
@@ -488,8 +486,7 @@ static void test_complete_capture_matches_gl_counters(void) {
         nt_gfx_capture_request();
         nt_gfx_end_frame();
         nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    } while (!nt_gfx_program_ready(program));
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    } while (!nt_gfx_pipeline_ready(pipeline));
     nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     nt_texture_t texture = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 2, .format = NT_TEXTURE_FORMAT_RGBA8, .data = pixels});
     nt_buffer_t buffer = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_DYNAMIC, .size = sizeof(pixels), .data = pixels});
@@ -550,9 +547,8 @@ static void test_merged_draws_link_to_the_first_draw(void) {
     static const uint16_t indices[9] = {0, 1, 2, 2, 1, 0, 0, 1, 2};
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){gl_Position=vec4(0.0);}"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "precision mediump float; out vec4 color; void main(){color=vec4(1.0);}"});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_vertex_input_t plain = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     nt_vertex_input_t other = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     nt_buffer_t ibo = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_INDEX, .usage = NT_USAGE_IMMUTABLE, .data = indices, .size = sizeof(indices), .index_type = NT_INDEX_UINT16});
@@ -972,9 +968,8 @@ static void test_repeated_frames_separate_requests_from_issued_calls(void) {
     const char *fs_source = "precision mediump float; layout(std140) uniform Draw { vec4 u_color; }; out vec4 color; void main() { color = u_color; }";
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_source});
-    nt_program_t program = nt_gfx_make_program(vs, fs, NULL);
-    nt_test_gfx_link_wait(program, g_nt_window.fb_width, g_nt_window.fb_height);
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs});
+    nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     const float block[16] = {0};
     const float color[4] = {1.0F, 0.5F, 0.0F, 1.0F};

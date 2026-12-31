@@ -551,7 +551,6 @@ static struct {
     nt_material_t depth_material;
     nt_shader_t quad_vs;
     nt_shader_t quad_fs;
-    nt_program_t quad_program;
     nt_pipeline_t quad_pipeline;
     nt_buffer_t quad_vbo;
     nt_vertex_input_t quad_vi;
@@ -2208,7 +2207,6 @@ static void destroy_order_depth_gpu(void) {
     s_order_depth.quad_vi = NT_VERTEX_INPUT_INVALID;
     s_order_depth.quad_vbo = (nt_buffer_t){0};
     s_order_depth.quad_pipeline = (nt_pipeline_t){0};
-    s_order_depth.quad_program = NT_PROGRAM_INVALID;
     s_order_depth.quad_fs = (nt_shader_t){0};
     s_order_depth.quad_vs = (nt_shader_t){0};
 }
@@ -2234,18 +2232,11 @@ static void create_order_depth_gpu(void) {
     nt_resource_bind(s_order_depth.depth_fs_name, s_order_depth.depth_fs.id);
     s_order_depth.quad_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_depth_quad_vs_src, .label = "ordering_quad_vs"});
     s_order_depth.quad_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_depth_quad_fs_src, .label = "ordering_quad_fs"});
-    if (s_order_depth.quad_vs.id != 0U && s_order_depth.quad_fs.id != 0U) {
-        s_order_depth.quad_program = nt_gfx_make_program(s_order_depth.quad_vs, s_order_depth.quad_fs, "skeletal_showcase/depth_quad");
-        if (s_order_depth.quad_program.id != 0U) {
-            s_order_depth.quad_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-                .program = s_order_depth.quad_program,
-                .depth_test = false,
-                .depth_write = false,
-                .depth_func = NT_DEPTH_ALWAYS,
-                .cull_mode = 0,
-            });
-        }
-    }
+    s_order_depth.quad_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
+        .vertex_shader = s_order_depth.quad_vs,
+        .fragment_shader = s_order_depth.quad_fs,
+        .label = "skeletal_showcase/depth_quad",
+    });
     static const float quad_verts[6 * 4] = {
         -1.0F, -1.0F, 0.0F, 0.0F, 1.0F, -1.0F, 1.0F, 0.0F, 1.0F, 1.0F, 1.0F, 1.0F, -1.0F, -1.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F, 1.0F, -1.0F, 1.0F, 0.0F, 1.0F,
     };
@@ -2280,10 +2271,7 @@ static nt_material_t make_mesh_material(nt_hash64_t vertex_shader, nt_resource_t
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE),
         .textures = {{.name = "u_texture", .resource = texture}},
         .texture_count = 1,
-        .blend = nt_blend_opaque(),
-        .cull_mode = NT_CULL_NONE,
-        .depth_test = true,
-        .depth_write = true,
+        .state = {.depth_test = true, .depth_write = true},
         .label = label,
     };
     return nt_material_create(&desc);
@@ -2348,10 +2336,7 @@ static void init_mesh_scene(void) {
     s_order_depth.depth_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SKINNED_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = s_order_depth.depth_fs_name,
-        .blend = nt_blend_opaque(),
-        .cull_mode = NT_CULL_NONE,
-        .depth_test = true,
-        .depth_write = true,
+        .state = {.depth_test = true, .depth_write = true},
         .label = "skeletal_depth",
     });
     s_order_depth.tex_name = nt_hash32_str("u_texture");
@@ -3879,8 +3864,7 @@ static void ordering_draw(void) {
     s_order_stats.instances[color_slot] = (uint32_t)(g_nt_gfx.counters.instances - instances_before);
     s_order_stats.expected[color_slot] = s_order_mode == 0 ? 1U : count;
 
-    if (passes > 1U && ordering_depth_pass_ready() && nt_gfx_texture_ready(s_order_depth.depth_tex) && nt_gfx_program_ready(s_order_depth.quad_program) && s_order_depth.quad_pipeline.id != 0U &&
-        s_order_depth.quad_vi.id != 0U) {
+    if (passes > 1U && ordering_depth_pass_ready() && nt_gfx_texture_ready(s_order_depth.depth_tex) && nt_gfx_pipeline_ready(s_order_depth.quad_pipeline)) {
         stage_viewport(1, 2);
         nt_gfx_bind_pipeline(s_order_depth.quad_pipeline);
         nt_gfx_bind_vertex_input(s_order_depth.quad_vi);
@@ -5020,8 +5004,6 @@ int main(int argc, char *argv[]) {
     gfx_desc.max_meshes = 32;
     gfx_desc.max_vertex_inputs = 160;
     gfx_desc.max_shaders = 40;
-    gfx_desc.max_programs = 24;
-    gfx_desc.max_pipelines = 40;
     gfx_desc.max_buffers = 128;
     gfx_desc.max_textures = 48;
     gfx_desc.max_render_targets = 4;
@@ -5067,15 +5049,13 @@ int main(int argc, char *argv[]) {
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
-        .blend = nt_blend_alpha_premultiplied(),
-        .cull_mode = NT_CULL_NONE,
+        .state = {.blend = nt_blend_alpha_premultiplied()},
         .label = "skeletal_showcase_sprite",
     });
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
-        .blend = nt_blend_alpha_premultiplied(),
-        .cull_mode = NT_CULL_NONE,
+        .state = {.blend = nt_blend_alpha_premultiplied()},
         .label = "skeletal_showcase_text",
     });
     s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 256, .measure_cache_size = 256});

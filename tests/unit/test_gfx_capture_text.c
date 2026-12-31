@@ -9,7 +9,7 @@
 #include "test_helpers/nt_gfx_fake.h"
 #include "unity.h"
 
-static nt_program_t s_program;
+static nt_pipeline_t s_pipeline;
 
 void setUp(void) {
     nt_gfx_desc_t desc = nt_gfx_desc_defaults();
@@ -18,7 +18,7 @@ void setUp(void) {
     desc.frame_capacity[NT_GFX_FRAME_VERTEX] = 4096;
     desc.frame_capacity[NT_GFX_FRAME_UNIFORM] = 4096;
     nt_gfx_init(&desc);
-    s_program = nt_gfx_fake_make_program(NULL, 0);
+    s_pipeline = nt_gfx_fake_make_pipeline(NULL, 0);
     nt_gfx_begin_frame(0, 0);
 }
 
@@ -278,9 +278,8 @@ static void test_a_recorded_frame_prints_one_line_per_record(void) {
     nt_gfx_capture_request();
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_program});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    nt_gfx_bind_pipeline(pipeline);
+    nt_gfx_bind_pipeline(s_pipeline);
     nt_gfx_end_pass();
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
@@ -374,10 +373,9 @@ static void test_a_recorded_frame_round_trips(void) {
     nt_gfx_begin_frame(0, 0);
     NT_GFX_MARKER_PUSH("scene");
     NT_GFX_NOTE("mesh", NT_NOTE_U32("material", 3), NT_NOTE_STR("drop", "none"));
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_program});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 1.0F});
-    nt_gfx_bind_pipeline(pipeline);
-    nt_gfx_bind_pipeline(pipeline);
+    nt_gfx_bind_pipeline(s_pipeline);
+    nt_gfx_bind_pipeline(s_pipeline);
     nt_gfx_end_pass();
     NT_GFX_MARKER_POP();
     nt_gfx_end_frame();
@@ -811,7 +809,9 @@ static uint8_t s_payload[4096];
 
 static nt_shader_t shader(nt_shader_type_t type, const char *source) { return nt_gfx_make_shader(&(nt_shader_desc_t){.type = type, .source = source}); }
 
-static nt_program_t program(const char *vs, const char *fs) { return nt_gfx_make_program(shader(NT_SHADER_VERTEX, vs), shader(NT_SHADER_FRAGMENT, fs), NULL); }
+static nt_pipeline_t pipeline_of(const char *vs, const char *fs) {
+    return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = shader(NT_SHADER_VERTEX, vs), .fragment_shader = shader(NT_SHADER_FRAGMENT, fs)});
+}
 
 static void next_frame(void) {
     nt_gfx_end_frame();
@@ -827,15 +827,22 @@ static nt_gfx_capture_view_t one_frame_run(void *storage, uint32_t capacity) {
     return nt_gfx_capture_read();
 }
 
-/* The program DEFINITION records of a frame, in record order; returns how many. */
-static uint32_t program_definitions(const nt_gfx_capture_view_t *view, nt_program_t prog, const nt_gfx_event_t **out, uint32_t cap) {
+/* The DEFINITION records of the program a pipeline of the frame links, in record order; returns how many. */
+static uint32_t program_definitions(const nt_gfx_capture_view_t *view, nt_pipeline_t pipeline, const nt_gfx_event_t **out, uint32_t cap) {
     for (uint32_t i = 0; i < cap; i++) {
         out[i] = view->events; /* the analyzer does not see a failed count check end the test */
+    }
+    uint32_t program = 0;
+    for (uint32_t i = 0; i < view->count; i++) {
+        const nt_gfx_event_t *e = &view->events[i];
+        if (e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE && e->object_kind == NT_GFX_OBJECT_PIPELINE && e->object == pipeline.id) {
+            program = e->data.pipeline.program;
+        }
     }
     uint32_t n = 0;
     for (uint32_t i = 0; i < view->count; i++) {
         const nt_gfx_event_t *e = &view->events[i];
-        if (e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE && e->object_kind == NT_GFX_OBJECT_PROGRAM && e->object == prog.id) {
+        if (e->kind == NT_GFX_EVENT_DEFINITION && e->operation == NT_GFX_OP_CREATE && e->object_kind == NT_GFX_OBJECT_PROGRAM && e->object == program) {
             if (n < cap) {
                 out[n] = e;
             }
@@ -866,14 +873,14 @@ static void test_a_run_writes_each_source_once(void) {
     const nt_shader_t vs = shader(NT_SHADER_VERTEX, "shared vertex");
     const nt_shader_t fs1 = shader(NT_SHADER_FRAGMENT, "fragment one");
     const nt_shader_t fs2 = shader(NT_SHADER_FRAGMENT, "fragment two");
-    const nt_program_t p1 = nt_gfx_make_program(vs, fs1, NULL);
-    const nt_program_t p2 = nt_gfx_make_program(vs, fs2, NULL);
+    const nt_pipeline_t p1 = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs1});
+    const nt_pipeline_t p2 = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs2});
     nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
     next_frame(); /* opens the run's first frame; the links of p1 and p2 finish in it */
     next_frame();
     const nt_gfx_capture_view_t first = nt_gfx_capture_read();
     TEST_ASSERT_EQUAL_UINT64(first.counters.frame_sequence, first.series);
-    TEST_ASSERT_EQUAL_UINT32(13U + 13U + 12U + 12U, first.payload_bytes); /* s_program's one text for both stages, then each source above */
+    TEST_ASSERT_EQUAL_UINT32(13U + 13U + 12U + 12U, first.payload_bytes); /* s_pipeline's one text for both stages, then each source above */
     static uint8_t first_bytes[64];
     memcpy(first_bytes, s_payload, first.payload_bytes);
     const nt_gfx_event_t *d[2];
@@ -889,7 +896,7 @@ static void test_a_run_writes_each_source_once(void) {
     assert_source(&first, s_payload, d[0]->data.program.fragment_glsl, "fragment two");
     assert_records_round_trip(&first);
 
-    const nt_program_t p3 = program("made in frame two", "fragment one");
+    const nt_pipeline_t p3 = pipeline_of("made in frame two", "fragment one");
     next_frame();
     const nt_gfx_capture_view_t second = nt_gfx_capture_read();
     TEST_ASSERT_EQUAL_UINT64(first.series, second.series);
@@ -918,15 +925,15 @@ static void test_a_run_writes_each_source_once(void) {
     assert_no_sources(d[0]);
     /* The shaders own their sources: one released now, the others at shutdown (AddressSanitizer checks both releases). */
     nt_gfx_destroy_shader(fs2);
-    TEST_ASSERT_FALSE(nt_gfx_program_valid(p2));
+    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(p2));
 }
 
 /* A stage that does not fit leaves its program UNKNOWN; the other stage and later smaller sources still land. The
  * index shares the gap: 128 bytes hold 32 payload bytes and six 16-byte entries. */
 static void test_a_full_payload_leaves_a_program_without_sources(void) {
-    const nt_program_t fits = program("va", "fa");
-    const nt_program_t big = program("v23456789012345678901234567890123456789012345678901234567890", "fb");
-    const nt_program_t last = program("vlast12", "flast1");
+    const nt_pipeline_t fits = pipeline_of("va", "fa");
+    const nt_pipeline_t big = pipeline_of("v23456789012345678901234567890123456789012345678901234567890", "fb");
+    const nt_pipeline_t last = pipeline_of("vlast12", "flast1");
     const nt_gfx_capture_view_t view = one_frame_run(s_payload, 128);
     TEST_ASSERT_EQUAL_UINT32(13U + 4U + 2U + 13U, view.payload_bytes);
     const nt_gfx_event_t *d[2];
@@ -946,7 +953,7 @@ static void test_a_full_payload_leaves_a_program_without_sources(void) {
 
 /* Storage of any alignment holds sources; storage without room for one index entry holds none. */
 static void test_storage_alignment_and_size(void) {
-    const nt_program_t prog = program("va", "fa");
+    const nt_pipeline_t prog = pipeline_of("va", "fa");
     const nt_gfx_capture_view_t odd = one_frame_run(s_payload + 1, 200);
     const nt_gfx_event_t *d[2];
     TEST_ASSERT_EQUAL_UINT32(2, program_definitions(&odd, prog, d, 2));
@@ -1105,7 +1112,7 @@ static void test_sources_follow_the_recording_frame(void) {
     next_frame();
     nt_gfx_capture_set_continuous(false);
     nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
-    const nt_program_t early = program("ve", "fe");
+    const nt_pipeline_t early = pipeline_of("ve", "fe");
     next_frame();
     const nt_gfx_capture_view_t trace = nt_gfx_capture_read();
     TEST_ASSERT_EQUAL_UINT64(0, trace.series);
@@ -1114,7 +1121,7 @@ static void test_sources_follow_the_recording_frame(void) {
     assert_no_sources(d[0]);
     free(format_all(&trace));
     nt_gfx_capture_replay_end();
-    const nt_program_t late = program("vl", "fl");
+    const nt_pipeline_t late = pipeline_of("vl", "fl");
     next_frame();
     const nt_gfx_capture_view_t last = nt_gfx_capture_read();
     TEST_ASSERT_TRUE(last.series != 0);
@@ -1166,7 +1173,7 @@ static void test_a_run_begins_and_ends_once(void) {
  * run drops its open frame and a new gfx runs again. */
 static void test_runs_restart_in_the_same_storage(void) {
     static uint8_t kept[sizeof(s_payload)];
-    const nt_program_t prog = program("va", "fa");
+    const nt_pipeline_t prog = pipeline_of("va", "fa");
     const nt_gfx_capture_view_t first = one_frame_run(s_payload, sizeof(s_payload));
     TEST_ASSERT_EQUAL_UINT32(13U + 4U, first.payload_bytes);
     memcpy(kept, s_payload, sizeof(s_payload));
@@ -1191,7 +1198,7 @@ static void test_runs_restart_in_the_same_storage(void) {
     setUp();
     TEST_ASSERT_EQUAL_UINT64(0, nt_gfx_capture_read().counters.frame_sequence);
     memset(s_payload, 0, sizeof(s_payload));
-    const nt_program_t remade = program("va", "fa");
+    const nt_pipeline_t remade = pipeline_of("va", "fa");
     const nt_gfx_capture_view_t fresh = one_frame_run(s_payload, sizeof(s_payload));
     TEST_ASSERT_TRUE(fresh.series != 0);
     TEST_ASSERT_EQUAL_UINT32(13U + 4U, fresh.payload_bytes);
@@ -1201,7 +1208,7 @@ static void test_runs_restart_in_the_same_storage(void) {
 
 /* Programs remade after a context loss inside a run reference the bytes their texts already have in the run. */
 static void test_programs_remade_after_a_loss_reuse_their_bytes(void) {
-    const nt_program_t before = program("kept vertex", "kept fragment");
+    const nt_pipeline_t before = pipeline_of("kept vertex", "kept fragment");
     nt_gfx_capture_replay_begin(s_payload, sizeof(s_payload), NT_GFX_POINTS_STREAM_START);
     next_frame();
     next_frame();
@@ -1214,7 +1221,7 @@ static void test_programs_remade_after_a_loss_reuse_their_bytes(void) {
     next_frame();
     nt_gfx_fake_set_context_lost(false);
     next_frame(); /* restores the context */
-    const nt_program_t after = program("kept vertex", "kept fragment");
+    const nt_pipeline_t after = pipeline_of("kept vertex", "kept fragment");
     next_frame();
     const nt_gfx_capture_view_t restored = nt_gfx_capture_read();
     TEST_ASSERT_EQUAL_UINT64(first.series, restored.series);
@@ -1228,13 +1235,14 @@ static void test_programs_remade_after_a_loss_reuse_their_bytes(void) {
 /* A loss frees the program, so the run's snapshot defines none; its stages are husks whose sources are released at
  * shutdown all the same (LeakSanitizer checks it). */
 static void test_a_program_freed_by_a_loss_is_not_defined(void) {
-    const nt_program_t prog = program("lost vertex", "lost fragment");
+    (void)pipeline_of("lost vertex", "lost fragment");
     nt_gfx_fake_set_context_lost(true);
     const nt_gfx_capture_view_t view = one_frame_run(s_payload, sizeof(s_payload));
     TEST_ASSERT_TRUE(view.series != 0);
     TEST_ASSERT_EQUAL_UINT32(0, view.payload_bytes);
-    const nt_gfx_event_t *d[2];
-    TEST_ASSERT_EQUAL_UINT32(0, program_definitions(&view, prog, d, 2));
+    for (uint32_t i = 0; i < view.count; i++) {
+        TEST_ASSERT_FALSE(view.events[i].kind == NT_GFX_EVENT_DEFINITION && view.events[i].object_kind == NT_GFX_OBJECT_PROGRAM);
+    }
 }
 // #endregion
 

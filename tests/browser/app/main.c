@@ -135,7 +135,6 @@ static nt_ui_input_style_t s_input_style; /* filled at init (defaults + visible 
 /* Browser probe: two quads use a baked VBO/IBO and instance re-pointing at a
  * nonzero offset, matching the mesh renderer's WebGL2 VAO path. */
 static nt_shader_t s_mesh_vs, s_mesh_fs;
-static nt_program_t s_mesh_program;
 static nt_pipeline_t s_mesh_pipeline;
 static nt_vertex_input_t s_mesh_vi;
 static nt_vertex_input_t s_mesh_vi_high; /* the same mesh over vertex stream 1 */
@@ -153,7 +152,7 @@ static const char *s_mesh_fs_src = "precision mediump float;\n"
                                    "layout(std140) uniform Draw { vec4 u_probe_color; };\n"
                                    "void main() { frag_color = u_probe_color; }\n";
 
-/* The GL probes draw with programs linked at startup and after a restore: a link finishes
+/* The GL probes draw with pipelines linked at startup and after a restore: a link finishes
  * in a later frame, so a probe cannot link and draw inside one call. */
 enum { PROBE_FLOAT, PROBE_BASIS, PROBE_DEPTH, PROBE_OBSERVE, PROBE_EDGE, PROBE_DEPTH_VIEW, PROBE_COUNT };
 typedef struct {
@@ -161,9 +160,9 @@ typedef struct {
     const char *fs_source;
     nt_shader_t vs;
     nt_shader_t fs;
-    nt_program_t program;
-} probe_program_t;
-static probe_program_t s_probe_programs[PROBE_COUNT] = {
+    nt_pipeline_t pipeline; /* default state; a probe that needs another state takes the shaders */
+} probe_pipeline_t;
+static probe_pipeline_t s_probe_pipelines[PROBE_COUNT] = {
     [PROBE_FLOAT] = {.vs_source = "void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }",
                      .fs_source = "precision highp float; uniform sampler2D u_probe; out vec4 color; void main() { color = texture(u_probe, vec2(0.5)); }"},
     /* Explicit LOD, not screen-space derivatives: the level under test must not depend on how the
@@ -186,25 +185,25 @@ static probe_program_t s_probe_programs[PROBE_COUNT] = {
 };
 
 /* False when a loss interrupted creation: the restore step runs again. */
-static bool probe_programs_create(void) {
-    static const char *const program_labels[] = {"browser/float", "browser/basis", "browser/depth", "browser/observe", "browser/edge", "browser/depth_view"};
+static bool probe_pipelines_create(void) {
+    static const char *const labels[] = {"browser/float", "browser/basis", "browser/depth", "browser/observe", "browser/edge", "browser/depth_view"};
     bool ok = true;
     for (int i = 0; i < PROBE_COUNT; i++) {
-        probe_program_t *p = &s_probe_programs[i];
+        probe_pipeline_t *p = &s_probe_pipelines[i];
         p->vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = p->vs_source});
         p->fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = p->fs_source});
-        p->program = nt_gfx_make_program(p->vs, p->fs, program_labels[i]);
-        ok = ok && p->program.id != 0;
+        p->pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = p->vs, .fragment_shader = p->fs, .label = labels[i]});
+        ok = ok && p->pipeline.id != 0;
     }
     return ok;
 }
 
-static void probe_programs_destroy(void) {
+static void probe_pipelines_destroy(void) {
     for (int i = 0; i < PROBE_COUNT; i++) {
-        probe_program_t *p = &s_probe_programs[i];
+        probe_pipeline_t *p = &s_probe_pipelines[i];
         nt_gfx_destroy_shader(p->fs);
         nt_gfx_destroy_shader(p->vs);
-        p->program = NT_PROGRAM_INVALID;
+        p->pipeline = (nt_pipeline_t){0};
         p->fs = (nt_shader_t){0};
         p->vs = (nt_shader_t){0};
     }
@@ -244,8 +243,7 @@ static bool mesh_probe_create(void) {
 
     s_mesh_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_mesh_vs_src, .label = "mesh_probe_vs"});
     s_mesh_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_mesh_fs_src, .label = "mesh_probe_fs"});
-    s_mesh_program = nt_gfx_make_program(s_mesh_vs, s_mesh_fs, "browser/mesh");
-    s_mesh_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_mesh_program});
+    s_mesh_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = s_mesh_vs, .fragment_shader = s_mesh_fs, .label = "browser/mesh"});
     const nt_vertex_input_desc_t vi_desc = {
         .layout = {.attr_count = 1, .stride = 12, .attrs = {{.location = 0, .type = NT_VERTEX_FLOAT, .count = 3}}},
         .vertex_buffer = info->vbo,
@@ -270,7 +268,6 @@ static void mesh_probe_destroy(void) {
         s_mesh_handle = 0;
     }
     s_mesh_pipeline = (nt_pipeline_t){0};
-    s_mesh_program = NT_PROGRAM_INVALID;
     nt_gfx_destroy_shader(s_mesh_fs);
     nt_gfx_destroy_shader(s_mesh_vs);
     s_mesh_fs = (nt_shader_t){0};
@@ -278,7 +275,7 @@ static void mesh_probe_destroy(void) {
 }
 
 static void mesh_probe_draw(void) {
-    if (s_mesh_vi.id == 0 || s_mesh_vi_high.id == 0 || !nt_gfx_program_ready(s_mesh_program)) {
+    if (s_mesh_vi.id == 0 || s_mesh_vi_high.id == 0 || !nt_gfx_pipeline_ready(s_mesh_pipeline)) {
         return;
     }
     /* Instance data 8 bytes into a frame storage allocation, two instances per draw, one draw
@@ -355,19 +352,19 @@ EMSCRIPTEN_KEEPALIVE int nt_test_ready(void) { return s_nt_ready; }
 /* A fresh draw is required in addition to the test's pixel comparison. */
 EMSCRIPTEN_KEEPALIVE unsigned int nt_test_drawn_frames(void) { return s_nt_drawn_frames; }
 EMSCRIPTEN_KEEPALIVE unsigned int nt_test_restore_frames(void) { return s_nt_restore_frames; }
-static bool probe_programs_ready(void) {
+static bool probe_pipelines_ready(void) {
     for (int i = 0; i < PROBE_COUNT; i++) {
-        if (!nt_gfx_program_ready(s_probe_programs[i].program)) {
+        if (!nt_gfx_pipeline_ready(s_probe_pipelines[i].pipeline)) {
             return false;
         }
     }
     return true;
 }
 
-/* The game programs and the probe programs linked -- false from the loss until a begin_frame
+/* The programs of the game and of the probes linked -- false from the loss until a begin_frame
  * finishes every new link. */
 EMSCRIPTEN_KEEPALIVE int nt_test_programs_ready(void) {
-    return (nt_material_ready(s_sprite_material) && nt_material_ready(s_text_material) && nt_gfx_program_ready(s_mesh_program) && probe_programs_ready()) ? 1 : 0;
+    return (nt_material_ready(s_sprite_material) && nt_material_ready(s_text_material) && nt_gfx_pipeline_ready(s_mesh_pipeline) && probe_pipelines_ready()) ? 1 : 0;
 }
 EMSCRIPTEN_KEEPALIVE int nt_test_float_texture_linear(void) { return nt_gfx_gpu_caps()->has_float_texture_linear ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int nt_test_diagnostics_config(int field) {
@@ -406,7 +403,7 @@ EMSCRIPTEN_KEEPALIVE int nt_test_float_probe(int use_texture) {
         }
     }
     NT_ASSERT(texture.id != 0);
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_probe_programs[PROBE_FLOAT].program});
+    nt_pipeline_t pipeline = s_probe_pipelines[PROBE_FLOAT].pipeline;
     nt_vertex_input_t input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     if (target.id != 0) {
         nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {0.25F, 0.5F, 0.75F, 1.0F}});
@@ -439,7 +436,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_loss_window(int step) {
         s_nt_window_stages[1] = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_source});
         return (s_nt_window_stages[0].id != 0 && s_nt_window_stages[1].id != 0) ? 1U : 0U;
     case 1:
-        return nt_gfx_make_program(s_nt_window_stages[0], s_nt_window_stages[1], "browser/loss-window").id;
+        return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = s_nt_window_stages[0], .fragment_shader = s_nt_window_stages[1], .label = "browser/loss-window"}).id;
     case 2:
         return nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source}).id;
     case 4:
@@ -504,7 +501,7 @@ static unsigned int probe_texel(nt_texture_t tex, int level, float size, float s
     }
     nt_sampler_t sampler =
         nt_gfx_make_sampler(&(nt_sampler_desc_t){.min_filter = (level == 0) ? NT_FILTER_NEAREST : NT_FILTER_NEAREST_MIPMAP_NEAREST, .mag_filter = NT_FILTER_NEAREST, .label = "basis_probe_sampler"});
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_probe_programs[PROBE_BASIS].program});
+    nt_pipeline_t pipeline = s_probe_pipelines[PROBE_BASIS].pipeline;
     nt_vertex_input_t input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     /* Centre of texel (0,0) at the requested level (the single texel at the last level). */
     const float texel = 0.5F / (size / (float)(1 << level));
@@ -559,9 +556,10 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
     nt_texture_t depth = nt_gfx_make_texture(&(nt_texture_desc_t){.width = 2, .height = 1, .format = NT_TEXTURE_FORMAT_DEPTH24});
     nt_render_target_t prepass = nt_gfx_make_render_target(&(nt_render_target_desc_t){.depth = depth});
     nt_render_target_t target = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color, .depth = depth});
-    nt_program_t program = s_probe_programs[PROBE_DEPTH].program;
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program, .depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_LESS});
-    nt_pipeline_t overwrite = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program, .depth_test = true, .depth_func = NT_DEPTH_ALWAYS});
+    const probe_pipeline_t *probe = &s_probe_pipelines[PROBE_DEPTH];
+    nt_pipeline_t pipeline =
+        nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = probe->vs, .fragment_shader = probe->fs, .state = {.depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_LESS}});
+    nt_pipeline_t overwrite = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = probe->vs, .fragment_shader = probe->fs, .state = {.depth_test = true, .depth_func = NT_DEPTH_ALWAYS}});
     nt_vertex_input_t input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     float z[4] = {-0.5F, 0.0F, 0.0F, 0.0F};
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = prepass, .clear_depth = 1.0F});
@@ -711,10 +709,11 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(uint32_t samples) {
     const nt_render_target_t resolve_depth = nt_gfx_make_render_target(&(nt_render_target_desc_t){.depth = depth});
     const nt_render_target_t resolve_second = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = second});
     const nt_render_target_t view_rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = view});
-    const nt_program_t edge = s_probe_programs[PROBE_EDGE].program;
-    const nt_pipeline_t write = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = edge, .depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_LESS});
-    const nt_pipeline_t equal = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = edge, .depth_test = true, .depth_func = NT_DEPTH_EQUAL});
-    const nt_pipeline_t copy = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_probe_programs[PROBE_DEPTH_VIEW].program});
+    const probe_pipeline_t *edge = &s_probe_pipelines[PROBE_EDGE];
+    const nt_pipeline_t write =
+        nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = edge->vs, .fragment_shader = edge->fs, .state = {.depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_LESS}});
+    const nt_pipeline_t equal = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = edge->vs, .fragment_shader = edge->fs, .state = {.depth_test = true, .depth_func = NT_DEPTH_EQUAL}});
+    const nt_pipeline_t copy = s_probe_pipelines[PROBE_DEPTH_VIEW].pipeline;
     const nt_vertex_input_t input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {1, 0, 0, 1}, .discard_color = true, .discard_depth = true, .resolve_target = resolve_first});
     nt_gfx_end_pass();
@@ -836,7 +835,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_observe_probe(int mode) {
         return 0;
     }
     nt_render_target_t target = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color});
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = s_probe_programs[PROBE_OBSERVE].program});
+    nt_pipeline_t pipeline = s_probe_pipelines[PROBE_OBSERVE].pipeline;
     nt_vertex_input_t vi = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_depth = 1.0F});
     nt_gfx_bind_pipeline(pipeline);
@@ -1400,8 +1399,8 @@ static bool gpu_restore_step(void) {
     /* The probe's mesh and vertex input died with the context. */
     mesh_probe_destroy();
     ok = mesh_probe_create() && ok;
-    probe_programs_destroy();
-    ok = probe_programs_create() && ok;
+    probe_pipelines_destroy();
+    ok = probe_pipelines_create() && ok;
 #if defined(__EMSCRIPTEN__)
     nt_test_skeletal_probe_on_restore();
 #endif
@@ -1624,8 +1623,6 @@ int main(int argc, char *argv[]) {
 
     nt_gfx_desc_t gfx_desc = nt_gfx_desc_defaults();
     gfx_desc.max_shaders = 64;
-    gfx_desc.max_programs = 24;
-    gfx_desc.max_pipelines = 24;
     gfx_desc.capture_capacity = 16384;
     gfx_desc.capture_string_capacity = 512U * 1024U;
     gfx_desc.frame_capacity[NT_GFX_FRAME_VERTEX] = 512U * 1024U; /* the mesh probe's instances, the sprites, the text and the shape probe */
@@ -1647,7 +1644,7 @@ int main(int argc, char *argv[]) {
 
     nt_shape_renderer_init();
     nt_postfx_present_init();
-    bool probe_ok = probe_programs_create();
+    bool probe_ok = probe_pipelines_create();
     probe_ok = mesh_probe_create() && probe_ok;
     NT_ASSERT(probe_ok && "probe creation failed at startup"); /* cold start: the context is alive */
     (void)probe_ok;
@@ -1689,19 +1686,13 @@ int main(int argc, char *argv[]) {
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state = {.blend = nt_blend_alpha_premultiplied()},
         .label = "browser_smoke_sprite",
     });
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state = {.blend = nt_blend_alpha_premultiplied()},
         .label = "browser_smoke_text",
     });
 

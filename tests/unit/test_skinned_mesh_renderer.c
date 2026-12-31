@@ -112,7 +112,9 @@ static nt_resource_t make_surface_resource(void) {
 /* u_skin_matrices is a draw texture: materials declare only their own textures. */
 static nt_material_t make_material_ex(nt_test_shaders_t program, nt_resource_t surface) {
     nt_material_create_desc_t desc = {
-        NT_TEST_SHADERS(program), .depth_test = true, .depth_write = true, .cull_mode = NT_CULL_BACK, .label = "skin_test_material",
+        NT_TEST_SHADERS(program),
+        .state = {.depth_test = true, .depth_write = true, .cull_mode = NT_CULL_BACK},
+        .label = "skin_test_material",
     };
     if (surface.id != 0) {
         desc.textures[0] = (nt_material_texture_desc_t){.name = "u_surface", .resource = surface};
@@ -165,8 +167,7 @@ static void core_draw_frame(nt_mesh_t mesh, nt_material_t material, nt_texture_t
 
 void setUp(void) {
     nt_gfx_fake_reset();
-    nt_gfx_init(&NT_GFX_TEST_DESC(.capture_capacity = 4096U, .capture_string_capacity = 16384U, .max_shaders = 8, .max_programs = 8, .max_pipelines = 16, .max_buffers = 32, .max_textures = 16,
-                                  .max_meshes = 8,
+    nt_gfx_init(&NT_GFX_TEST_DESC(.capture_capacity = 4096U, .capture_string_capacity = 16384U, .max_shaders = 8, .max_pipelines = 16, .max_buffers = 32, .max_textures = 16, .max_meshes = 8,
                                   /* 48 non-mesh inputs + the per-(mesh, stream) vertex inputs of 8 meshes. */
                                   .max_vertex_inputs = 96, .max_render_targets = 4));
     nt_gfx_begin_frame(0, 0);

@@ -296,17 +296,17 @@ static void test_debug_labels_draw_after_all_fills(void) {
     nt_ui_debug_draw_hit_zones(s_fx.ctx, NT_UI_DEBUG_HIT_ALL, font, 12.0F);
     ui_walker_fixture_end_frame(&s_fx);
 
-    const uint32_t text_prog = nt_material_get_info(s_fx.text_material)->program.id;
-    const uint32_t sprite_prog = nt_material_get_info(s_fx.sprite_material)->program.id;
+    const uint32_t text_pip = nt_material_get_info(s_fx.text_material)->pipeline.id;
+    const uint32_t sprite_pip = nt_material_get_info(s_fx.sprite_material)->pipeline.id;
     uint32_t last_sprite = 0;
     uint32_t first_text = UINT32_MAX;
     uint32_t sprites = 0;
     for (uint32_t i = 0; i < nt_gfx_fake_draw_trace_count(); i++) {
-        const uint32_t prog = nt_gfx_fake_draw_trace_at(i).program.id;
-        if (prog == sprite_prog) {
+        const uint32_t pip = nt_gfx_fake_draw_trace_at(i).pipeline.id;
+        if (pip == sprite_pip) {
             last_sprite = i;
             sprites++;
-        } else if (prog == text_prog && first_text == UINT32_MAX) {
+        } else if (pip == text_pip && first_text == UINT32_MAX) {
             first_text = i;
         }
     }

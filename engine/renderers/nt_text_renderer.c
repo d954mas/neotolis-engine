@@ -6,7 +6,6 @@
 #include "graphics/nt_gfx.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
-#include "renderers/nt_renderer_shared.h"
 
 #include "utf8/nt_utf8.h"
 
@@ -46,7 +45,7 @@ static struct {
     struct {
         nt_material_t material;
         const nt_material_info_t *info;
-        nt_pipeline_t pipeline;
+        bool drawable;
         uint64_t frame; /* gfx frame of the selection */
     } current;
 
@@ -62,23 +61,7 @@ static struct {
 } s_text;
 // #endregion
 
-// #region Pipeline cache
-static nt_pipeline_t find_or_create_pipeline(const nt_material_info_t *info) {
-    /* One query covers every state: no program yet, one still linking, one that died with the context or a shader. */
-    if (!nt_gfx_program_ready(info->program)) {
-        return (nt_pipeline_t){0};
-    }
-    const nt_pipeline_desc_t desc = {
-        .program = info->program,
-        .depth_test = info->depth_test,
-        .depth_write = info->depth_write,
-        .depth_func = NT_DEPTH_LEQUAL,
-        .blend = info->blend,
-        .cull_mode = (uint8_t)info->cull_mode,
-    };
-    return nt_gfx_make_pipeline(&desc);
-}
-
+// #region Vertex input
 static nt_vertex_input_t find_or_create_vertex_input(void) {
     if (nt_gfx_vertex_input_valid(s_text.vertex_input)) {
         return s_text.vertex_input;
@@ -120,18 +103,15 @@ void nt_text_renderer_shutdown(void) {
 // #endregion
 
 // #region State setters
-/* A failed pipeline or vertex input leaves the selection not drawable (pipeline 0) until the next
- * resolve retries. */
+/* A pipeline not ready or a failed vertex input leaves the selection not drawable
+ * until the next resolve retries. */
 static void resolve_material(nt_material_t mat, const nt_material_info_t *info) {
     /* A zero budget would make all text silently vanish. */
     NT_ASSERT(g_nt_gfx_frame_storage[NT_GFX_FRAME_VERTEX].capacity > 0 && g_nt_gfx_frame_storage[NT_GFX_FRAME_INDEX].capacity > 0 &&
               "text renderer: set nt_gfx_desc_t.frame_capacity[NT_GFX_FRAME_VERTEX] and [NT_GFX_FRAME_INDEX]");
     s_text.current.material = mat;
     s_text.current.info = info;
-    s_text.current.pipeline = find_or_create_pipeline(info);
-    if (s_text.current.pipeline.id != 0 && find_or_create_vertex_input().id == 0) {
-        s_text.current.pipeline = (nt_pipeline_t){0};
-    }
+    s_text.current.drawable = nt_gfx_pipeline_ready(info->pipeline) && find_or_create_vertex_input().id != 0;
     if (s_text.curve_name.value == 0) {
         s_text.curve_name = nt_hash32_str("u_curve_texture");
     }
@@ -139,8 +119,7 @@ static void resolve_material(nt_material_t mat, const nt_material_info_t *info) 
 
 void nt_text_renderer_set_material(nt_material_t mat) {
     const nt_material_info_t *info = nt_material_get_info(mat);
-    NT_ASSERT(info != NULL && "nt_text_renderer_set_material: invalid material");
-    /* Selection follows nt_material_step, and programs do not change after it: one resolve holds for the frame. */
+    /* Selection follows nt_material_step, and pipelines do not change after it: one resolve holds for the frame. */
     const uint64_t frame = g_nt_gfx.counters.frame_sequence;
     if (mat.id == s_text.current.material.id && frame == s_text.current.frame) {
         return;
@@ -223,10 +202,8 @@ static void emit_decoration_quad(const float model[16], float x0, float y0, floa
 // #endregion
 
 // #region Record
-/* Pipeline first: the material's block and texture set land on its program; the font's curve
- * texture is a draw texture. */
+/* The font's curve texture is a draw texture. */
 static void record_state(nt_font_t font) {
-    nt_gfx_bind_pipeline(s_text.current.pipeline);
     const nt_gfx_texture_binding_t curve = {.name = s_text.curve_name, .texture = nt_font_get_curve_texture(font), .sampler = NT_SAMPLER_DEFAULT};
     nt_material_apply(s_text.current.material, &curve, 1);
     nt_gfx_bind_vertex_input(s_text.vertex_input);
@@ -399,8 +376,8 @@ void nt_text_renderer_draw_n(const nt_text_style_t *style, const float model[16]
     if (len == 0U || utf8 == NULL) {
         return;
     }
-    if (s_text.current.pipeline.id == 0) {
-        NT_GFX_NOTE("text", NT_NOTE_STR("material", s_text.current.info->label), NT_NOTE_U32("font", style->font.id), NT_NOTE_STR("drop", "program not ready"));
+    if (!s_text.current.drawable) {
+        NT_GFX_NOTE("text", NT_NOTE_STR("material", s_text.current.info->label), NT_NOTE_U32("font", style->font.id), NT_NOTE_STR("drop", "pipeline not ready"));
         return;
     }
 

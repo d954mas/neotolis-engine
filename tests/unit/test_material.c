@@ -32,7 +32,7 @@ static void init_material_defaults(void) {
 void setUp(void) {
     nt_resource_init();
     nt_gfx_fake_reset();
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_programs = 4, .max_pipelines = 4, .max_buffers = 32, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = 32, .max_textures = 8, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
     nt_gfx_begin_frame(0, 0);
     init_material_defaults();
 }
@@ -79,9 +79,9 @@ static nt_material_create_desc_t make_test_desc(void) {
     d.attr_map[0].stream_name = "position";
     d.attr_map[0].location = 0;
     d.attr_map_count = 1;
-    d.depth_test = true;
-    d.depth_write = true;
-    d.cull_mode = NT_CULL_BACK;
+    d.state.depth_test = true;
+    d.state.depth_write = true;
+    d.state.cull_mode = NT_CULL_BACK;
     return d;
 }
 
@@ -217,67 +217,67 @@ void test_set_params_asserts_size_or_handle(void) {
     NT_TEST_EXPECT_ASSERT(nt_material_set_params(no_params, s_params, sizeof(s_params)));
 }
 
-/* ---- Test 6: render state stored correctly ---- */
+/* ---- Test 6: the pipeline has the material's shaders and state ---- */
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_create_stores_render_state(void) {
-    nt_material_create_desc_t d = make_test_desc();
-    d.blend = nt_blend_multiply();
-    d.blend.constant_color[0] = 0.25F;
-    d.blend.constant_color[1] = 0.5F;
-    d.blend.constant_color[2] = 0.75F;
-    d.blend.constant_color[3] = 1.0F;
-    nt_material_t mat = nt_material_create(&d);
-    const nt_material_info_t *info = nt_material_get_info(mat);
-    TEST_ASSERT_NOT_NULL(info);
-    TEST_ASSERT_TRUE(info->depth_test);
-    TEST_ASSERT_TRUE(info->depth_write);
-    TEST_ASSERT_EQUAL(NT_CULL_BACK, info->cull_mode);
-    TEST_ASSERT_EQUAL_MEMORY(&d.blend, &info->blend, sizeof(d.blend));
+/* make_test_desc over two live shaders, so the material makes its pipeline in create. */
+static nt_material_create_desc_t make_live_desc(void) {
+    const nt_material_create_desc_t d = make_test_desc();
+    nt_resource_bind(d.vertex_shader, make_test_shader(NT_SHADER_VERTEX).id);
+    nt_resource_bind(d.fragment_shader, make_test_shader(NT_SHADER_FRAGMENT).id);
+    step();
+    return d;
 }
 
-void test_blend_reserved_byte_is_canonicalized(void) {
-    nt_material_create_desc_t clean_desc = make_test_desc();
-    nt_material_create_desc_t dirty_desc = make_test_desc();
-    clean_desc.blend = nt_blend_alpha();
-    dirty_desc.blend = nt_blend_alpha();
-    dirty_desc.blend._reserved = UINT8_MAX;
-
-    nt_material_t clean = nt_material_create(&clean_desc);
-    nt_material_t dirty = nt_material_create(&dirty_desc);
-    const nt_material_info_t *clean_info = nt_material_get_info(clean);
-    const nt_material_info_t *dirty_info = nt_material_get_info(dirty);
-
-    TEST_ASSERT_EQUAL_UINT8(0, dirty_info->blend._reserved);
-    TEST_ASSERT_EQUAL_MEMORY(&clean_info->blend, &dirty_info->blend, sizeof(clean_info->blend));
+void test_the_pipeline_has_the_shaders_and_the_state(void) {
+    nt_material_create_desc_t d = make_live_desc();
+    d.state.depth_func = NT_DEPTH_GREATER;
+    d.state.polygon_offset_units = 2.0F;
+    d.state.blend = nt_blend_multiply();
+    d.state.blend.constant_color[0] = 0.25F;
+    d.state.blend.constant_color[1] = 0.5F;
+    d.state.blend.constant_color[2] = 0.75F;
+    d.state.blend.constant_color[3] = 1.0F;
+    const nt_pipeline_t pipeline = nt_material_get_info(nt_material_create(&d))->pipeline;
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, pipeline.id);
+    TEST_ASSERT_EQUAL_STRING("test_material", nt_gfx_fake_last_program_label());
+    const nt_pipeline_desc_t same = {.vertex_shader = {nt_resource_get(d.vertex_shader)}, .fragment_shader = {nt_resource_get(d.fragment_shader)}, .state = d.state};
+    TEST_ASSERT_EQUAL_UINT32(pipeline.id, nt_gfx_make_pipeline(&same).id);
 }
 
-/* Lane inputs of the pipeline / vertex-input keys are rejected at the API boundary,
- * not on the first draw. */
-void test_create_asserts_out_of_range_key_lanes(void) {
+/* A material that names no depth function draws over a surface at the same depth. */
+void test_the_default_depth_function_is_lequal(void) {
+    const nt_material_create_desc_t d = make_live_desc();
+    nt_material_create_desc_t named = d;
+    named.state.depth_func = NT_DEPTH_LEQUAL;
+    const nt_material_t mat = nt_material_create(&d);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat)->pipeline.id, nt_material_get_info(nt_material_create(&named))->pipeline.id);
+}
+
+/* Different states over one shader pair link once; the label is no part of the state. */
+void test_materials_with_one_pair_link_once(void) {
+    nt_material_create_desc_t d = make_live_desc();
+    const nt_material_t opaque = nt_material_create(&d);
+    d.label = "same state";
+    const nt_material_t same = nt_material_create(&d);
+    d.state.blend = nt_blend_alpha();
+    d.label = "blended";
+    const nt_material_t blended = nt_material_create(&d);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(opaque)->pipeline.id, nt_material_get_info(same)->pipeline.id);
+    TEST_ASSERT_NOT_EQUAL_UINT32(nt_material_get_info(opaque)->pipeline.id, nt_material_get_info(blended)->pipeline.id);
+    TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_program_create_count());
+    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_pipeline_create_count());
+
+    d.vertex_shader = nt_test_fake_shaders(NULL, 0).vs;
+    step();
+    const nt_material_t other_pair = nt_material_create(&d);
+    TEST_ASSERT_NOT_EQUAL_UINT32(nt_material_get_info(blended)->pipeline.id, nt_material_get_info(other_pair)->pipeline.id);
+    TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_program_create_count());
+}
+
+/* The location packs into the vertex-input key, so a bad one is rejected here and not on the first draw. */
+void test_create_asserts_an_attr_location_out_of_range(void) {
     nt_material_create_desc_t d = make_test_desc();
-    const int bad_cull = NT_CULL_FRONT + 1; /* memcpy: an enum cast of a literal trips the analyzer */
-    memcpy(&d.cull_mode, &bad_cull, sizeof(d.cull_mode));
-    NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
-
-    d = make_test_desc();
-    d.blend = nt_blend_alpha();
-    d.blend.src_rgb = 16;
-    NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
-
-    d = make_test_desc();
-    d.blend = nt_blend_alpha();
-    d.blend.op_alpha = 8;
-    NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
-
-    d = make_test_desc();
     d.attr_map[0].location = 16;
-    NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
-
-    /* Ranges hold for a disabled blend too: garbage is a bug, not "don't care". */
-    d = make_test_desc();
-    d.blend = nt_blend_opaque();
-    d.blend.src_rgb = 16;
     NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
 }
 
@@ -352,10 +352,10 @@ void test_destroy_stale_noop(void) {
     TEST_ASSERT_FALSE(nt_material_valid(mat));
 }
 
-/* ---- Test 14: pool full returns invalid ---- */
+/* ---- Test 14: a full pool asserts ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_pool_full_returns_invalid(void) {
+void test_create_asserts_a_full_pool(void) {
     /* Re-init with a small pool to test pool exhaustion */
     nt_material_shutdown();
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
@@ -366,13 +366,11 @@ void test_pool_full_returns_invalid(void) {
         handles[i] = nt_material_create(&d);
         TEST_ASSERT_TRUE(handles[i].id != 0);
     }
-    /* One more should fail */
-    nt_material_t overflow = nt_material_create(&d);
-    TEST_ASSERT_EQUAL_UINT32(0, overflow.id);
+    NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
     nt_resource_bind(d.vertex_shader, make_test_shader(NT_SHADER_VERTEX).id);
     nt_resource_bind(d.fragment_shader, make_test_shader(NT_SHADER_FRAGMENT).id);
     step();
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_material_get_info(handles[3])->program.id);
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_material_get_info(handles[3])->pipeline.id);
 
     /* Cleanup */
     for (int i = 0; i < 4; i++) {
@@ -380,57 +378,48 @@ void test_pool_full_returns_invalid(void) {
     }
 }
 
-/* ---- The program of the two shaders ---- */
+/* ---- The pipeline of the two shaders and the state ---- */
 
 static nt_material_t make_shader_material(nt_test_shaders_t shaders) { return nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .label = "test_material"}); }
 
-void test_materials_with_one_pair_share_its_program(void) {
-    const nt_test_shaders_t first = nt_test_fake_shaders(NULL, 0);
-    const nt_test_shaders_t second = nt_test_fake_shaders(NULL, 0);
-    step();
-    const nt_material_t a = make_shader_material(first);
-    const nt_material_t b = make_shader_material(first);
-    const nt_material_t other = make_shader_material(second);
-    TEST_ASSERT_EQUAL_UINT32(first.program.id, nt_material_get_info(a)->program.id);
-    TEST_ASSERT_EQUAL_UINT32(first.program.id, nt_material_get_info(b)->program.id);
-    TEST_ASSERT_EQUAL_UINT32(second.program.id, nt_material_get_info(other)->program.id);
-}
-
-void test_the_program_waits_for_both_shaders(void) {
+void test_the_pipeline_waits_for_both_shaders(void) {
     const nt_material_create_desc_t d = make_test_desc();
     const nt_material_t mat = nt_material_create(&d);
     const nt_material_info_t *info = nt_material_get_info(mat);
-    TEST_ASSERT_EQUAL_UINT32(0, info->program.id);
+    TEST_ASSERT_EQUAL_UINT32(0, info->pipeline.id);
     nt_resource_bind(d.vertex_shader, make_test_shader(NT_SHADER_VERTEX).id);
     step();
-    TEST_ASSERT_EQUAL_UINT32(0, info->program.id);
+    TEST_ASSERT_EQUAL_UINT32(0, info->pipeline.id);
     nt_resource_bind(d.fragment_shader, make_test_shader(NT_SHADER_FRAGMENT).id);
     step();
-    TEST_ASSERT_TRUE(nt_gfx_program_valid(info->program));
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, info->pipeline.id);
     TEST_ASSERT_EQUAL_STRING("test_material", nt_gfx_fake_last_program_label());
     nt_resource_clear(d.vertex_shader);
     nt_material_step(); /* nothing published yet */
-    TEST_ASSERT_TRUE(nt_gfx_program_valid(info->program));
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, info->pipeline.id);
     step();
-    TEST_ASSERT_EQUAL_UINT32(0, info->program.id);
+    TEST_ASSERT_EQUAL_UINT32(0, info->pipeline.id);
 }
 
-void test_new_shaders_after_a_loss_bring_the_program_back(void) {
+void test_new_shaders_after_a_loss_bring_the_pipeline_back(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders(NULL, 0);
     step();
     const nt_material_t mat = make_shader_material(shaders);
-    nt_test_gfx_link_wait(shaders.program, 0, 0);
+    nt_test_gfx_link_wait(nt_material_get_info(mat)->pipeline, 0, 0);
     TEST_ASSERT_TRUE(nt_material_ready(mat));
     nt_gfx_fake_lose_and_restore_context();
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
     TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
+    nt_resource_step();
+    NT_TEST_EXPECT_ASSERT(nt_material_step()); /* nt_resource_restore_gpu was not called */
+    nt_resource_restore_gpu();
     step();
     TEST_ASSERT_FALSE(nt_material_ready(mat));
     nt_resource_bind(shaders.vs, make_test_shader(NT_SHADER_VERTEX).id);
     nt_resource_bind(shaders.fs, make_test_shader(NT_SHADER_FRAGMENT).id);
     step();
-    nt_test_gfx_link_wait(nt_material_get_info(mat)->program, 0, 0);
+    nt_test_gfx_link_wait(nt_material_get_info(mat)->pipeline, 0, 0);
     TEST_ASSERT_TRUE(nt_material_ready(mat));
 }
 
@@ -443,10 +432,12 @@ void test_create_asserts_names_that_are_not_shaders(void) {
     NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
 }
 
-void test_get_info_asserts_a_forgotten_step(void) {
+void test_get_info_and_apply_assert_a_forgotten_step(void) {
     const nt_material_t mat = make_shader_material(nt_test_fake_shaders(NULL, 0));
     nt_resource_step();
     NT_TEST_EXPECT_ASSERT(nt_material_get_info(mat));
+    NT_TEST_EXPECT_ASSERT(nt_material_apply(mat, NULL, 0));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "nt_material_step"));
     nt_material_step();
     TEST_ASSERT_NOT_NULL(nt_material_get_info(mat));
 }
@@ -492,7 +483,7 @@ static nt_pack_t open_shader_pack(const char *name) {
 }
 
 /* Whichever shader of a pair arrives first, the material never links a mixed pair. The replaced shader dies a
- * step later with the old program: the material draws nothing until its pair is complete. */
+ * step later with the old pipeline: the material draws nothing until its pair is complete. */
 void test_a_replaced_pack_pair_draws_nothing_until_it_is_complete(void) {
     nt_resource_register_type(NT_ASSET_SHADER_CODE, slow_activate_shader, nt_gfx_deactivate_shader);
     nt_resource_set_activate_time_budget(0.5F);
@@ -508,22 +499,22 @@ void test_a_replaced_pack_pair_draws_nothing_until_it_is_complete(void) {
     for (uint32_t i = 0; i < 4; i++) {
         step();
     }
-    const nt_program_t old[2] = {nt_material_get_info(mats[0])->program, nt_material_get_info(mats[1])->program};
+    const nt_pipeline_t old[2] = {nt_material_get_info(mats[0])->pipeline, nt_material_get_info(mats[1])->pipeline};
     nt_test_gfx_link_wait(old[1], 0, 0);
 
     nt_resource_assign_all(open_shader_pack("new"));
     for (uint32_t at = 0; at < 4; at++) {
         step();
         for (uint32_t m = 0; m < 2; m++) { /* the shaders of pair m change at steps m and m + 2 */
-            TEST_ASSERT_EQUAL(at < m + 2, nt_material_get_info(mats[m])->program.id == old[m].id);
+            TEST_ASSERT_EQUAL(at < m + 2, nt_material_get_info(mats[m])->pipeline.id == old[m].id);
             TEST_ASSERT_EQUAL(at < m + 1, nt_material_ready(mats[m]));
         }
         if (at == 0) { /* a material created now sees a new and an old shader */
             const nt_material_t late = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = names[0], .fragment_shader = names[2]});
-            TEST_ASSERT_EQUAL_UINT32(0, nt_material_get_info(late)->program.id);
+            TEST_ASSERT_EQUAL_UINT32(0, nt_material_get_info(late)->pipeline.id);
         }
     }
-    nt_test_gfx_link_wait(nt_material_get_info(mats[1])->program, 0, 0);
+    nt_test_gfx_link_wait(nt_material_get_info(mats[1])->pipeline, 0, 0);
     TEST_ASSERT_TRUE(nt_material_ready(mats[0]) && nt_material_ready(mats[1]));
 }
 // #endregion
@@ -536,7 +527,7 @@ static nt_texture_t make_test_texture(uint8_t marker) {
 }
 
 /* A texture that has not loaded counts as ready while the placeholder stands in for it. */
-void test_ready_wants_the_program_and_every_texture_or_the_placeholder(void) {
+void test_ready_wants_the_pipeline_and_every_texture_or_the_placeholder(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_albedo"}, 1);
     const nt_resource_t albedo = nt_resource_declare(nt_hash64_str("albedo"), NT_ASSET_TEXTURE);
     const nt_resource_t white = register_test_resource("white", NT_ASSET_TEXTURE, make_test_texture(3).id);
@@ -546,7 +537,7 @@ void test_ready_wants_the_program_and_every_texture_or_the_placeholder(void) {
         nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .textures = {{.name = "u_white", .resource = white}, {.name = "u_albedo", .resource = albedo}}, .texture_count = 2});
     TEST_ASSERT_FALSE(nt_material_ready(NT_MATERIAL_INVALID));
     TEST_ASSERT_FALSE(nt_material_ready(plain)); /* still linking */
-    nt_test_gfx_link_wait(shaders.program, 0, 0);
+    nt_test_gfx_link_wait(nt_material_get_info(plain)->pipeline, 0, 0);
     TEST_ASSERT_TRUE(nt_material_ready(plain));
     TEST_ASSERT_FALSE(nt_material_ready(textured));
 
@@ -563,14 +554,19 @@ void test_ready_wants_the_program_and_every_texture_or_the_placeholder(void) {
     TEST_ASSERT_FALSE(nt_material_ready(textured));
 }
 
-/* A program sampling u_albedo (the material's) and u_page (a draw texture). */
-static nt_pipeline_t begin_apply_pass(void) {
-    nt_program_t program = nt_gfx_fake_make_program((const char *const[]){"u_albedo", "u_page"}, 2);
-    nt_test_gfx_link_wait(program, 0, 0);
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program});
+/* The test desc on a program with exactly the samplers `names`. */
+static nt_material_create_desc_t make_apply_desc(const char *const *names, uint8_t count) {
+    const nt_test_shaders_t shaders = nt_test_fake_shaders(names, count);
+    step();
+    nt_material_create_desc_t d = make_test_desc();
+    d.vertex_shader = shaders.vs;
+    d.fragment_shader = shaders.fs;
+    return d;
+}
+
+static void begin_apply_pass(nt_material_t mat) {
+    nt_test_gfx_link_wait(nt_material_get_info(mat)->pipeline, 0, 0);
     nt_test_frame_begin_pass();
-    nt_gfx_bind_pipeline(pipeline);
-    return pipeline;
 }
 
 /* The params bind at the Material slot; the set is the material's resolved textures followed by
@@ -579,11 +575,10 @@ void test_apply_binds_the_params_and_the_complete_texture_set(void) {
     const nt_texture_t albedo = make_test_texture(1);
     const nt_texture_t page = make_test_texture(2);
     nt_resource_t albedo_res = register_test_resource("albedo", NT_ASSET_TEXTURE, albedo.id);
-    step();
-    nt_material_create_desc_t d = make_test_desc();
+    nt_material_create_desc_t d = make_apply_desc((const char *const[]){"u_albedo", "u_page"}, 2);
     d.textures[0].resource = albedo_res;
     nt_material_t mat = nt_material_create(&d);
-    begin_apply_pass();
+    begin_apply_pass(mat);
     const nt_gfx_texture_binding_t draw = {.name = nt_hash32_str("u_page"), .texture = page, .sampler = NT_SAMPLER_DEFAULT};
     nt_gfx_fake_reset();
     nt_material_apply(mat, &draw, 1);
@@ -604,18 +599,15 @@ void test_apply_binds_the_params_and_the_complete_texture_set(void) {
  * instead of reading the previous material's values. */
 void test_apply_without_params_unbinds_the_material_slot(void) {
     const nt_texture_t page = make_test_texture(2);
-    nt_material_create_desc_t d = make_test_desc();
+    nt_gfx_fake_set_block(NT_GFX_SLOT_MATERIAL, 16);
+    nt_material_create_desc_t d = make_apply_desc((const char *const[]){"u_page"}, 1);
     d.texture_count = 0;
     nt_material_t with_params = nt_material_create(&d);
+    nt_gfx_fake_set_block(NT_GFX_SLOT_MATERIAL, 0);
     d.params = NULL;
     d.params_size = 0;
     nt_material_t without_params = nt_material_create(&d);
-    nt_gfx_fake_set_block(NT_GFX_SLOT_MATERIAL, 16);
-    nt_program_t program = nt_gfx_fake_make_program((const char *const[]){"u_page"}, 1);
-    nt_gfx_fake_set_block(NT_GFX_SLOT_MATERIAL, 0);
-    nt_test_gfx_link_wait(program, 0, 0);
-    nt_test_frame_begin_pass();
-    nt_gfx_bind_pipeline(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program}));
+    begin_apply_pass(with_params);
     nt_gfx_bind_vertex_input(nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0}));
     const nt_gfx_texture_binding_t draw = {.name = nt_hash32_str("u_page"), .texture = page, .sampler = NT_SAMPLER_DEFAULT};
     nt_material_apply(with_params, &draw, 1);
@@ -630,30 +622,24 @@ void test_apply_without_params_unbinds_the_material_slot(void) {
 void test_apply_asserts_too_many_draw_textures(void) {
     nt_material_create_desc_t d = make_test_desc();
     nt_material_t mat = nt_material_create(&d);
-    begin_apply_pass();
+    nt_test_frame_begin_pass();
     const nt_gfx_texture_binding_t draws[NT_GFX_MAX_TEXTURE_SLOTS] = {{0}};
     NT_TEST_EXPECT_ASSERT(nt_material_apply(mat, draws, NT_GFX_MAX_TEXTURE_SLOTS));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "draw textures"));
     NT_TEST_EXPECT_ASSERT(nt_material_apply(mat, NULL, 1));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "draw textures"));
     nt_test_frame_close();
     nt_gfx_begin_frame(0, 0);
-}
-
-/* A pass whose program samples nothing, for materials without textures. */
-static void begin_params_pass(void) {
-    nt_program_t program = nt_gfx_fake_make_program(NULL, 0);
-    nt_test_gfx_link_wait(program, 0, 0);
-    nt_test_frame_begin_pass();
-    nt_gfx_bind_pipeline(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.program = program}));
 }
 
 /* Each apply copies the params of the call: a write reaches later applies only, and A, B, A copies
  * three blocks. */
 void test_apply_snapshots_the_params(void) {
-    nt_material_create_desc_t d = make_test_desc();
+    nt_material_create_desc_t d = make_apply_desc(NULL, 0);
     d.texture_count = 0;
     nt_material_t mat = nt_material_create(&d);
     const float changed[4] = {0.25F, 0.0F, 0.0F, 0.0F};
-    begin_params_pass();
+    begin_apply_pass(mat);
     nt_gfx_fake_reset();
     nt_material_apply(mat, NULL, 0);
     nt_material_set_params(mat, changed, sizeof(changed));
@@ -676,10 +662,7 @@ void test_placeholder_must_be_a_texture_name(void) {
     nt_material_set_placeholder_texture(NT_RESOURCE_INVALID);
 }
 
-void test_get_info_returns_null_for_invalid(void) {
-    const nt_material_info_t *info = nt_material_get_info(NT_MATERIAL_INVALID);
-    TEST_ASSERT_NULL(info);
-}
+void test_get_info_asserts_an_invalid_handle(void) { NT_TEST_EXPECT_ASSERT(nt_material_get_info(NT_MATERIAL_INVALID)); }
 
 /* ---- main ---- */
 
@@ -701,9 +684,10 @@ int main(void) {
     RUN_TEST(test_blend_additive_presets_preserve_destination_alpha);
     RUN_TEST(test_blend_subtractive_presets_preserve_destination_alpha);
     RUN_TEST(test_blend_multiply_multiplies_rgb_and_preserves_destination_alpha);
-    RUN_TEST(test_create_stores_render_state);
-    RUN_TEST(test_create_asserts_out_of_range_key_lanes);
-    RUN_TEST(test_blend_reserved_byte_is_canonicalized);
+    RUN_TEST(test_the_pipeline_has_the_shaders_and_the_state);
+    RUN_TEST(test_the_default_depth_function_is_lequal);
+    RUN_TEST(test_materials_with_one_pair_link_once);
+    RUN_TEST(test_create_asserts_an_attr_location_out_of_range);
     RUN_TEST(test_create_stores_attr_map);
     RUN_TEST(test_create_asserts_null_texture_name);
     RUN_TEST(test_create_asserts_a_texture_slot_without_a_texture_name);
@@ -716,16 +700,15 @@ int main(void) {
     RUN_TEST(test_destroy_stale_noop);
 
     /* Pool exhaustion */
-    RUN_TEST(test_pool_full_returns_invalid);
+    RUN_TEST(test_create_asserts_a_full_pool);
 
     /* The program of the two shaders */
-    RUN_TEST(test_materials_with_one_pair_share_its_program);
-    RUN_TEST(test_the_program_waits_for_both_shaders);
-    RUN_TEST(test_new_shaders_after_a_loss_bring_the_program_back);
+    RUN_TEST(test_the_pipeline_waits_for_both_shaders);
+    RUN_TEST(test_new_shaders_after_a_loss_bring_the_pipeline_back);
     RUN_TEST(test_create_asserts_names_that_are_not_shaders);
-    RUN_TEST(test_get_info_asserts_a_forgotten_step);
+    RUN_TEST(test_get_info_and_apply_assert_a_forgotten_step);
     RUN_TEST(test_a_replaced_pack_pair_draws_nothing_until_it_is_complete);
-    RUN_TEST(test_ready_wants_the_program_and_every_texture_or_the_placeholder);
+    RUN_TEST(test_ready_wants_the_pipeline_and_every_texture_or_the_placeholder);
 
     /* Apply, lifetime and restore */
     RUN_TEST(test_apply_binds_the_params_and_the_complete_texture_set);
@@ -734,7 +717,7 @@ int main(void) {
     RUN_TEST(test_apply_snapshots_the_params);
 
     /* Query edge cases */
-    RUN_TEST(test_get_info_returns_null_for_invalid);
+    RUN_TEST(test_get_info_asserts_an_invalid_handle);
     RUN_TEST(test_placeholder_must_be_a_texture_name);
 
     return UNITY_END();

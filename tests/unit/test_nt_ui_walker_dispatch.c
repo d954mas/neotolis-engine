@@ -530,13 +530,13 @@ static void test_dispatch_image_origin_override_shifts_anchor(void) {
     TEST_ASSERT_EQUAL_INT(484, (int)v3[1]);
 }
 
-static nt_program_t text_program(void) { return nt_material_get_info(s_fx.text_material)->program; }
+static nt_pipeline_t text_pipeline(void) { return nt_material_get_info(s_fx.text_material)->pipeline; }
 
 /* The model the walker hands the text renderer, recovered from the first glyph quad of the only text
  * draw: with the pen at the origin a corner's renderer-local position is its em texcoord * size / 1000. */
 static void first_glyph_model(float size, float m[16]) {
-    TEST_ASSERT_EQUAL_UINT32(1U, ui_walker_fx_draw_count(text_program()));
-    const nt_gfx_fake_draw_t d = ui_walker_fx_draw_at(text_program(), 0);
+    TEST_ASSERT_EQUAL_UINT32(1U, ui_walker_fx_draw_count(text_pipeline()));
+    const nt_gfx_fake_draw_t d = ui_walker_fx_draw_at(text_pipeline(), 0);
     const uint8_t *bl = ui_walker_fx_text_vertex(d, 0, 0);
     const uint8_t *br = ui_walker_fx_text_vertex(d, 0, 1);
     const uint8_t *tl = ui_walker_fx_text_vertex(d, 0, 3);
@@ -588,7 +588,7 @@ static void test_dispatch_text_model_matrix_preserves_y_up(void) {
 
 /* Length of the edge from corner 0 (BL) to `corner` of the draw's first quad, in world units. */
 static float first_quad_edge(uint32_t corner) {
-    const nt_gfx_fake_draw_t d = ui_walker_fx_draw_at(text_program(), 0);
+    const nt_gfx_fake_draw_t d = ui_walker_fx_draw_at(text_pipeline(), 0);
     const uint8_t *from = ui_walker_fx_text_vertex(d, 0, 0);
     const uint8_t *to = ui_walker_fx_text_vertex(d, 0, corner);
     float sum = 0.0F;
@@ -727,7 +727,7 @@ static void test_3d_debug_inspector_walk_draws_real_tree_text(void) {
     nt_ui_debug_inspector_walk(s_fx.ctx);
     ui_walker_fixture_end_frame(&s_fx);
 
-    TEST_ASSERT_GREATER_THAN_UINT32(0U, ui_walker_fx_draw_count(text_program()));
+    TEST_ASSERT_GREATER_THAN_UINT32(0U, ui_walker_fx_draw_count(text_pipeline()));
 }
 
 /* The inspector over a 3D scene clips, hits and is probed flat, as it draws: a row's probe bounds are its layout
@@ -785,18 +785,18 @@ static void walk_label_frame(bool inspector_walk) {
 
 /* The inspector walk draws its text with the inspector material, and the next game walk is back on the game's. */
 static void test_inspector_walk_swaps_text_material_and_restores_it(void) {
-    const nt_program_t inspector_program = nt_material_get_info(s_fx.text_material_b)->program;
+    const nt_pipeline_t inspector_pipeline = nt_material_get_info(s_fx.text_material_b)->pipeline;
     nt_ui_set_font(s_fx.ctx, 0U, ui_walker_fixture_make_real_font(&s_fx));
     nt_ui_inspector_set_active(s_fx.ctx, true);
     nt_ui_inspector_set_materials(s_fx.ctx, (nt_material_t){0}, s_fx.text_material_b);
 
     walk_label_frame(true);
-    TEST_ASSERT_GREATER_THAN_UINT32(0U, ui_walker_fx_draw_count(inspector_program));
-    TEST_ASSERT_EQUAL_UINT32(0U, ui_walker_fx_draw_count(text_program()));
+    TEST_ASSERT_GREATER_THAN_UINT32(0U, ui_walker_fx_draw_count(inspector_pipeline));
+    TEST_ASSERT_EQUAL_UINT32(0U, ui_walker_fx_draw_count(text_pipeline()));
 
     walk_label_frame(false);
-    TEST_ASSERT_GREATER_THAN_UINT32(0U, ui_walker_fx_draw_count(text_program()));
-    TEST_ASSERT_EQUAL_UINT32(0U, ui_walker_fx_draw_count(inspector_program));
+    TEST_ASSERT_GREATER_THAN_UINT32(0U, ui_walker_fx_draw_count(text_pipeline()));
+    TEST_ASSERT_EQUAL_UINT32(0U, ui_walker_fx_draw_count(inspector_pipeline));
 }
 
 #endif

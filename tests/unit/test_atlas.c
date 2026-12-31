@@ -57,7 +57,7 @@ static void capture_warnings(nt_log_level_t level, const char *domain, const cha
 void setUp(void) {
     nt_test_assert_install();
     nt_gfx_fake_reset();
-    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_programs = 4, .max_pipelines = 4, .max_buffers = 16, .max_textures = 16, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
+    nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 4, .max_pipelines = 4, .max_buffers = 16, .max_textures = 16, .max_meshes = 4, .max_vertex_inputs = 4, .max_render_targets = 4));
     nt_resource_init();
     nt_atlas_init(MAX_TEST_PACKS);
     s_pack_count = 0;

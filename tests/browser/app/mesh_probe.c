@@ -56,15 +56,15 @@ static const char *s_fs_src = "precision mediump float;\n"
                               "out vec4 frag_color;\n"
                               "void main() { frag_color = v_color; }\n";
 
-enum { PROBE_MESH, PROBE_COLORLESS, PROBE_SKINNED, PROBE_PROGRAM_COUNT };
-static const char *const *const s_vs_src[PROBE_PROGRAM_COUNT] = {&s_mesh_vs_src, &s_colorless_vs_src, &s_skinned_vs_src};
+enum { PROBE_MESH, PROBE_COLORLESS, PROBE_SKINNED, PROBE_PIPELINE_COUNT };
+static const char *const *const s_vs_src[PROBE_PIPELINE_COUNT] = {&s_mesh_vs_src, &s_colorless_vs_src, &s_skinned_vs_src};
 
-/* Linking is asynchronous: programs persist across calls and the spec polls until they are ready. */
-static nt_shader_t s_vs[PROBE_PROGRAM_COUNT];
+/* Linking is asynchronous: pipelines persist across calls and the spec polls until they are ready. */
+static nt_shader_t s_vs[PROBE_PIPELINE_COUNT];
 static nt_shader_t s_fs;
-static nt_program_t s_program[PROBE_PROGRAM_COUNT];
+static nt_pipeline_t s_pipeline[PROBE_PIPELINE_COUNT]; /* the state of the materials below */
 /* The materials take the stages by name. */
-static nt_resource_t s_vs_name[PROBE_PROGRAM_COUNT];
+static nt_resource_t s_vs_name[PROBE_PIPELINE_COUNT];
 static nt_resource_t s_fs_name;
 
 static nt_resource_t show_shader(const char *name, nt_shader_t shader) {
@@ -73,21 +73,21 @@ static nt_resource_t show_shader(const char *name, nt_shader_t shader) {
     return res;
 }
 
-static bool programs_ready(void) {
-    static const char *const program_labels[] = {"browser/mesh-color", "browser/mesh-colorless", "browser/skinned-color"};
+static bool pipelines_ready(void) {
+    static const char *const labels[] = {"browser/mesh-color", "browser/mesh-colorless", "browser/skinned-color"};
     if (s_fs.id == 0) {
         s_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src, .label = "mesh_color_probe_fs"});
         /* Linking takes at least a frame, so the app's resource step shows the names before a material needs them. */
         s_fs_name = show_shader("mesh_color_probe.frag", s_fs);
-        for (uint32_t i = 0; i < PROBE_PROGRAM_COUNT; i++) {
+        for (uint32_t i = 0; i < PROBE_PIPELINE_COUNT; i++) {
             s_vs[i] = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = *s_vs_src[i], .label = "mesh_color_probe_vs"});
-            s_vs_name[i] = show_shader(program_labels[i], s_vs[i]);
-            s_program[i] = nt_gfx_make_program(s_vs[i], s_fs, program_labels[i]);
+            s_vs_name[i] = show_shader(labels[i], s_vs[i]);
+            s_pipeline[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = s_vs[i], .fragment_shader = s_fs, .label = labels[i]});
         }
     }
     bool ready = true;
-    for (uint32_t i = 0; i < PROBE_PROGRAM_COUNT; i++) {
-        ready = ready && nt_gfx_program_ready(s_program[i]);
+    for (uint32_t i = 0; i < PROBE_PIPELINE_COUNT; i++) {
+        ready = ready && nt_gfx_pipeline_ready(s_pipeline[i]);
     }
     return ready;
 }
@@ -116,11 +116,11 @@ static nt_mesh_t make_quad(void) {
     return (nt_mesh_t){.id = nt_gfx_activate_mesh(blob, (uint32_t)sizeof(blob))};
 }
 
-static nt_material_t make_material(uint32_t program) {
+static nt_material_t make_material(uint32_t probe) {
     nt_material_create_desc_t desc = {
-        .vertex_shader = s_vs_name[program],
+        .vertex_shader = s_vs_name[probe],
         .fragment_shader = s_fs_name,
-        .cull_mode = NT_CULL_NONE,
+
         .label = "mesh_color_probe",
     };
     return nt_material_create(&desc);
@@ -229,7 +229,7 @@ static uint32_t draw_and_check(nt_render_target_t target, nt_texture_t deformati
 
 NT_TEST_KEEPALIVE uint32_t nt_test_mesh_color_probe(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
-    if (!programs_ready()) {
+    if (!pipelines_ready()) {
         nt_gfx_end_frame();
         return MESH_PROBE_NOT_READY;
     }

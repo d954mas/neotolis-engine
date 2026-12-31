@@ -39,11 +39,6 @@ typedef struct {
     uint32_t id;
 } nt_shader_t;
 
-/* The program of one shader pair, owned by gfx: it lives until either shader is destroyed or the context is lost. */
-typedef struct {
-    uint32_t id;
-} nt_program_t;
-
 typedef struct {
     uint32_t id;
 } nt_pipeline_t;
@@ -79,7 +74,6 @@ typedef struct {
 
 #define NT_RENDER_TARGET_INVALID ((nt_render_target_t){0})
 #define NT_MESH_INVALID ((nt_mesh_t){0})
-#define NT_PROGRAM_INVALID ((nt_program_t){0})
 #define NT_VERTEX_INPUT_INVALID ((nt_vertex_input_t){0})
 #define NT_INSTANCE_LAYOUT_INVALID ((nt_instance_layout_t){0})
 
@@ -274,17 +268,38 @@ static inline nt_blend_state_t nt_blend_multiply(void) {
     };
 }
 
-/* Every GL/WebGPU comparison, with literal meaning; values are pipeline-key lane bits. */
-typedef enum {
-    NT_DEPTH_LESS = 0,
-    NT_DEPTH_LEQUAL,
+/* Every GL/WebGPU comparison, with literal meaning. */
+typedef uint8_t nt_depth_func_t;
+enum {
+    NT_DEPTH_LEQUAL = 0,
+    NT_DEPTH_LESS,
     NT_DEPTH_ALWAYS,
     NT_DEPTH_GEQUAL,
     NT_DEPTH_GREATER,
     NT_DEPTH_EQUAL,
     NT_DEPTH_NOTEQUAL,
     NT_DEPTH_NEVER,
-} nt_depth_func_t;
+};
+
+typedef uint8_t nt_cull_mode_t;
+enum {
+    NT_CULL_NONE = 0,
+    NT_CULL_BACK,
+    NT_CULL_FRONT,
+};
+
+/* Fixed render state of a pipeline and of a material; zero is opaque, no depth, no cull. gfx compares it as bytes. */
+typedef struct {
+    nt_blend_state_t blend;
+    float polygon_offset_factor; /* glPolygonOffset; both 0 = off */
+    float polygon_offset_units;
+    bool depth_test;
+    bool depth_write;
+    nt_depth_func_t depth_func;
+    nt_cull_mode_t cull_mode;
+} nt_render_state_t;
+
+_Static_assert(sizeof(nt_render_state_t) == 36, "nt_render_state_t must have no padding");
 
 typedef enum {
     NT_FILTER_NEAREST = 0,
@@ -358,8 +373,7 @@ typedef struct {
 
 typedef struct {
     uint16_t max_shaders;   /* default: 32 */
-    uint16_t max_programs;  /* default: 16; holds old and new programs until replaced shaders die */
-    uint16_t max_pipelines; /* default: 16 */
+    uint16_t max_pipelines; /* default: 32; one per shader pair and render state, old and new until replaced shaders die */
     uint16_t max_buffers;   /* default: 128; each enabled frame storage stream takes one */
     uint16_t max_textures;  /* default: 64 */
     uint16_t max_meshes;    /* default: 128 */
@@ -391,21 +405,13 @@ typedef struct {
     const char *label; /* debug name; static storage */
 } nt_shader_desc_t;
 
-/* Program + fixed render state only; vertex input is a separate owned object
- * (nt_vertex_input_desc_t) bound independently of the pipeline. A transient argument, never
- * stored densely, so its padding costs nothing. */
-// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
+/* Two shaders + fixed render state only; vertex input is a separate owned object
+ * (nt_vertex_input_desc_t) bound independently of the pipeline. */
 typedef struct {
-    /* Destroying either of its shaders also destroys this pipeline. */
-    nt_program_t program;
-    bool depth_test;
-    bool depth_write;
-    nt_depth_func_t depth_func;
-    uint8_t cull_mode; /* 0=none, 1=back, 2=front (matches nt_cull_mode_t) */
-    nt_blend_state_t blend;
-    bool polygon_offset;         /* enable GL_POLYGON_OFFSET_FILL */
-    float polygon_offset_factor; /* glPolygonOffset factor (typically 1.0) */
-    float polygon_offset_units;  /* glPolygonOffset units (typically 1.0) */
+    nt_shader_t vertex_shader;
+    nt_shader_t fragment_shader;
+    nt_render_state_t state;
+    const char *label; /* debug name; static storage; not part of the identity: the first equal desc's stays */
 } nt_pipeline_desc_t;
 
 typedef struct {
@@ -1091,8 +1097,7 @@ extern nt_gfx_t g_nt_gfx;
 static inline nt_gfx_desc_t nt_gfx_desc_defaults(void) {
     return (nt_gfx_desc_t){
         .max_shaders = 32,
-        .max_programs = 16,
-        .max_pipelines = 16,
+        .max_pipelines = 32,
         .max_buffers = 128,
         .max_textures = 64,
         .max_meshes = 128,
@@ -1152,13 +1157,9 @@ void nt_gfx_clear(const nt_clear_desc_t *desc);
 /* ---- Resource creation ---- */
 
 nt_shader_t nt_gfx_make_shader(const nt_shader_desc_t *desc);
-/* The program of this exact shader pair, one handle until either shader dies; ready next frame at the earliest. Invalid on a
- * lost context and for a shader a loss discarded; a 0 or stale shader and a full pool assert. label: optional, static storage,
- * the first call's stays. Link rules: docs/spec/render/shader.md, "Runtime objects: ShaderCode, Program". */
-nt_program_t nt_gfx_make_program(nt_shader_t vs, nt_shader_t fs, const char *label);
-/* Returns the live pipeline of an equal desc or
- * creates one; gfx owns it until its program is destroyed. Accepts a linking program; binding the
- * pipeline asserts until the program is ready. Creation preserves the currently bound pipeline. */
+/* The live pipeline of an equal desc, or a new one; gfx owns it until either shader is destroyed or the context is
+ * lost. 0 on a lost context and for a shader a loss discarded; other bad input asserts. Bind it only while
+ * nt_gfx_pipeline_ready. Contract: docs/spec/core/api-contracts.md, "Pipeline handles". */
 nt_pipeline_t nt_gfx_make_pipeline(const nt_pipeline_desc_t *desc);
 /* Caller owns the result; destroy it with nt_gfx_destroy_vertex_input. The VI
  * borrows its buffers; creation borrows desc and preserves the bound VI.
@@ -1186,7 +1187,7 @@ nt_render_target_t nt_gfx_make_render_target(const nt_render_target_desc_t *desc
  * Frame rule: destroying a live object asserts from the first nt_gfx_begin_pass until
  * nt_gfx_end_frame, also through nt_gfx_deactivate_*. */
 
-/* Destroys the programs made from this shader, linked or linking, and their pipelines. Clear or rebind a resource
+/* Destroys the pipelines made from this shader, ready or linking. Clear or rebind a resource
  * name that shows the shader first. */
 void nt_gfx_destroy_shader(nt_shader_t shd);
 /* Invalid and stale handles are no-ops because buffer destruction also
@@ -1214,22 +1215,14 @@ bool nt_gfx_render_target_valid(nt_render_target_t rt);
 /* Reports a backend object not discarded by engine loss synchronization;
  * does not verify GPU storage allocation or upload success. */
 bool nt_gfx_texture_ready(nt_texture_t tex);
-/* Linking or ready; false once either shader is destroyed or the context is lost. */
-bool nt_gfx_program_valid(nt_program_t prog);
-/* Reports a live pipeline slot; false once its program dies or after a
- * context loss (loss frees every pipeline slot -- pipelines are baked objects,
- * like vertex inputs). */
-bool nt_gfx_pipeline_valid(nt_pipeline_t pip);
+/* Live and linked, so it can be bound. A linking pipeline becomes ready only in nt_gfx_begin_frame;
+ * one that a loss or a shader destroy killed never does. */
+bool nt_gfx_pipeline_ready(nt_pipeline_t pip);
 /* Reports a live vertex-input slot; false after direct destruction, the
  * destroy_buffer cascade, or a context loss (loss frees every vertex-input
  * slot -- they are baked objects their users remake). Renderer caches
  * check this on lookup and self-heal. */
 bool nt_gfx_vertex_input_valid(nt_vertex_input_t vi);
-/* True once nt_gfx_begin_frame finished the link on the current context; never turns true inside a frame.
- * Required to bind a pipeline on the program. Readiness lost to context loss never returns for that handle. */
-bool nt_gfx_program_ready(nt_program_t prog);
-/* The pipeline's program; INVALID for an invalid or stale pipeline. */
-nt_program_t nt_gfx_pipeline_program(nt_pipeline_t pip);
 /* Writes logical dimensions. Outputs are required; invalid handles write zero and return false. */
 bool nt_gfx_texture_size(nt_texture_t tex, uint16_t *out_width, uint16_t *out_height);
 /* Returns INVALID for invalid or stale handles. */

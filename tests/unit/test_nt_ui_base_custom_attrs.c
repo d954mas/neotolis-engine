@@ -34,15 +34,16 @@ static nt_material_t make_one_attr_material(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_texture"}, 1);
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    nt_gfx_fake_set_samplers(NULL, 0);
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.attr_map[0].stream_name = "a_game";
     desc.attr_map[0].location = 4;
     memcpy(desc.attr_map[0].default_value, k_defaults, sizeof k_defaults);
     desc.attr_map_count = 1;
     desc.has_attr_defaults = true;
     desc.label = "base_custom_material";
-    return nt_material_create(&desc);
+    const nt_material_t mat = nt_material_create(&desc);
+    nt_gfx_fake_set_samplers(NULL, 0);
+    return mat;
 }
 
 void setUp(void) { ui_walker_fixture_init(&s_fx, s_arena, sizeof s_arena, UI_WALKER_FX_BIND_ALL); }
@@ -128,8 +129,7 @@ static nt_material_t make_radial_layout_material(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_texture"}, 1);
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    nt_gfx_fake_set_samplers(NULL, 0);
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.attr_map[0].stream_name = "a_radial";
     desc.attr_map[0].location = 4;
     memcpy(desc.attr_map[0].default_value, &k_radial_defaults[0], 4 * sizeof(float));
@@ -139,7 +139,9 @@ static nt_material_t make_radial_layout_material(void) {
     desc.attr_map_count = 2;
     desc.has_attr_defaults = true;
     desc.label = "radial_layout_base_material";
-    return nt_material_create(&desc);
+    const nt_material_t mat = nt_material_create(&desc);
+    nt_gfx_fake_set_samplers(NULL, 0);
+    return mat;
 }
 
 /* Base emits of 6 (polygon), 16 (slice9) and fan-sized (rounded rect) vertices, then optionally a radial. */

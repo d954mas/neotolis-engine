@@ -253,7 +253,7 @@ frame's first pass, `nt_resource_step()` and `nt_font_step()`, when
 It then runs its resource step and renders the iteration normally. Assets that
 are not ready yet are handled by the normal readiness gates, as during loading.
 
-The loss has already freed every program, pipeline, vertex input and render target, so a program handle kept by the game
+The loss has already freed every program, pipeline, vertex input and render target, so a pipeline handle kept by the game
 is stale: overwrite it, there is nothing to destroy. Restore entry points discard queued work without flushing:
 work queued before the loss names pipelines and vertex inputs the loss freed.
 
@@ -264,16 +264,16 @@ Restore entry points leave never-initialized or explicitly shut-down modules
 untouched, so a game may call all of them without activating unused renderers.
 
 `nt_shape_renderer`, `nt_postfx_blur` and `nt_postfx_present` keep shaders of embedded sources and make them and their
-programs again inside their restore entry points. Until those links finish (at startup and
+pipelines again inside their restore entry points. Until those links finish (at startup and
 after a restore), shape flush drops its queued shapes, `nt_postfx_blur_gaussian`
 validates its pass, records nothing and returns false, leaving `dest` unwritten, and
-the `nt_postfx_present` draws record nothing; while only the FXAA program links, its FXAA draw presents
+the `nt_postfx_present` draws record nothing; while only the FXAA shaders link, its FXAA draw presents
 the copy. A loss during a restore latches in
 gfx, and the next context restore calls the entry points again; owners keep no
-retry state. `nt_mesh_renderer`, `nt_sprite_renderer`, and `nt_text_renderer` draw with the materials' programs,
+retry state. `nt_mesh_renderer`, `nt_sprite_renderer`, and `nt_text_renderer` draw with the materials' pipelines,
 which `nt_material_step` brings back. The
 mesh, sprite and text renderers have no restore entry point: they
-own no buffer, they ask gfx for their pipelines again (the loss freed them), the sprite and text vertex-input
+own no buffer and no pipeline, the sprite and text vertex-input
 caches validate on lookup and recreate what the loss freed, and meshes make
 their vertex inputs again on first use
 ([render architecture, Vertex inputs](../render/architecture.md#vertex-inputs)).
@@ -290,7 +290,7 @@ inside it runs in a straight line: a loss latches in gfx and the next context
 restore calls it again, and a failure on a live context asserts.
 
 Materials survive the loss: their handles do not change, so ECS components, the UI context
-and game-side structures need no re-binding. `nt_material_ready` is false until their programs link again and
+and game-side structures need no re-binding. `nt_material_ready` is false until their pipelines link again and
 their textures, or the placeholder, are back.
 
 `nt_resource_restore_gpu` empties at once the names that show an asset of a GPU type. The
@@ -311,14 +311,14 @@ assets, whichever is created first is shown, and the assigned one replaces it wh
 
 Materials with pack shaders come back without game code: the resource step creates the shaders again within its
 activation budget, starting with the restored iteration's own step, and `nt_material_step` after it takes their
-new program. An open pack's assets return on the next steps within the activation
+new pipeline. An open pack's assets return on the next steps within the activation
 budget; a closed pack must download first. Rebuild resource-dependent render state when the
 names are ready.
 
-The mesh, sprite and text renderers skip a material whose program is not ready
+The mesh, sprite and text renderers skip a material whose pipeline is not ready
 (a shader is missing, the link runs, or the context was lost). The skip is normal runtime state, not a
 caller error: `nt_sprite_renderer_set_material` and `nt_text_renderer_set_material` accept such a material, and
-draws with it do nothing until its program is ready.
+draws with it do nothing until its pipeline is ready.
 
 `nt_resource_restore_gpu()` leaves bound objects alone. The game destroys its own dead object,
 creates a new one from its source data and binds it again, a shader made at run time too. Clear the

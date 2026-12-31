@@ -7,14 +7,13 @@
 #include "resource/nt_resource.h"
 #include "test_helpers/nt_gfx_fake.h"
 
-/* Two shaders under resource names, for a material, and their program, for the test to compare. */
+/* Two shaders under resource names, for a material. */
 typedef struct {
     nt_resource_t vs;
     nt_resource_t fs;
-    nt_program_t program;
 } nt_test_shaders_t;
 
-/* The shader pair of a material desc: {NT_TEST_SHADERS(s), .depth_test = true}. */
+/* The shader pair of a material desc: {NT_TEST_SHADERS(s), .state = {.depth_test = true}}. */
 #define NT_TEST_SHADERS(s) .vertex_shader = (s).vs, .fragment_shader = (s).fs
 
 /* A name per handle, so two shaders never meet under one name. */
@@ -25,11 +24,10 @@ static inline nt_resource_t nt_test_shader_name(nt_shader_t shader) {
 }
 
 /* The binds reach nt_resource_publication_epoch in the next nt_resource_step: follow it with nt_material_step. */
-static inline nt_test_shaders_t nt_test_shaders(nt_shader_t vs, nt_shader_t fs) {
-    return (nt_test_shaders_t){.vs = nt_test_shader_name(vs), .fs = nt_test_shader_name(fs), .program = nt_gfx_make_program(vs, fs, NULL)};
-}
+static inline nt_test_shaders_t nt_test_shaders(nt_shader_t vs, nt_shader_t fs) { return (nt_test_shaders_t){.vs = nt_test_shader_name(vs), .fs = nt_test_shader_name(fs)}; }
 
-/* Fake backend only: a new pair whose program has exactly these active samplers. */
+/* Fake backend only: a new pair with exactly these active samplers. The link takes them, so create the
+ * material before the next sampler list. */
 static inline nt_test_shaders_t nt_test_fake_shaders(const char *const *names, uint8_t count) {
     nt_gfx_fake_set_samplers(names, count);
     const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main(){}"});
@@ -37,7 +35,7 @@ static inline nt_test_shaders_t nt_test_fake_shaders(const char *const *names, u
     return nt_test_shaders(vs, fs);
 }
 
-/* The materials on `names` take the program of `from`. */
+/* The materials on `names` take the shaders of `from`. */
 static inline void nt_test_use_shaders(nt_test_shaders_t names, nt_test_shaders_t from) {
     nt_resource_bind(names.vs, nt_resource_get(from.vs));
     nt_resource_bind(names.fs, nt_resource_get(from.fs));
