@@ -918,14 +918,13 @@ static void test_creator_op_records_carry_their_handle_and_result(void) {
 }
 
 /* accepted[] and the recorded ACCEPTED results come from the same END, per operation. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity) -- one frame mixes accepted, cached and rejected operations
+// NOLINTNEXTLINE(readability-function-cognitive-complexity) -- one frame mixes accepted, cached and lost operations
 static void test_accepted_counters_match_recorded_results(void) {
     record_next_frame();
     draw_setup();
     nt_gfx_draw(0, 3);
     nt_gfx_set_scissor(0, 0, 1, 1);
     nt_gfx_set_scissor(0, 0, 1, 1); /* unchanged: a cache result, not counted */
-    nt_gfx_bind_pipeline((nt_pipeline_t){0});
     draw_teardown();
     nt_gfx_fake_set_context_lost(true); /* a create that meets the loss ends CONTEXT_LOST, not counted */
     (void)nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .size = 8});

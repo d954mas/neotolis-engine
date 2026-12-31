@@ -1158,7 +1158,7 @@ void nt_gfx_clear(const nt_clear_desc_t *desc);
 
 nt_shader_t nt_gfx_make_shader(const nt_shader_desc_t *desc);
 /* The live pipeline of an equal desc, or a new one; gfx owns it until either shader is destroyed or the context is
- * lost. 0 on a lost context and for a shader a loss discarded; other bad input asserts. Bind it once
+ * lost. 0 on a lost context and for a shader a loss discarded; other bad input asserts. Bind it only while
  * nt_gfx_pipeline_ready. Contract: docs/spec/core/api-contracts.md, "Pipeline handles". */
 nt_pipeline_t nt_gfx_make_pipeline(const nt_pipeline_desc_t *desc);
 /* Caller owns the result; destroy it with nt_gfx_destroy_vertex_input. The VI

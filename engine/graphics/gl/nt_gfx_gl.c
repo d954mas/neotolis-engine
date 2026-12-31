@@ -1759,7 +1759,7 @@ void nt_gfx_backend_destroy_program(uint32_t backend_handle) {
     memset(&s_programs[backend_handle], 0, sizeof(s_programs[backend_handle]));
 }
 
-void nt_gfx_backend_create_pipeline(const nt_pipeline_desc_t *desc, uint32_t program_backend, uint32_t slot) {
+void nt_gfx_backend_create_pipeline(const nt_render_state_t *state, uint32_t program_backend, uint32_t slot) {
     /* The frontend pool owns slot allocation; the backend table mirrors it. */
     NT_ASSERT(program_backend > 0 && program_backend <= s_init_desc.max_pipelines);
     NT_ASSERT(slot > 0 && slot <= s_init_desc.max_pipelines && s_pipelines[slot].program_slot == 0);
@@ -1767,7 +1767,6 @@ void nt_gfx_backend_create_pipeline(const nt_pipeline_desc_t *desc, uint32_t pro
     /* Store pipeline data (fixed-function state + the program's record only) */
     nt_gfx_gl_pipeline_t *pip = &s_pipelines[slot];
     pip->program_slot = program_backend;
-    const nt_render_state_t *state = &desc->state;
     pip->depth_test_enabled = state->depth_test;
     pip->depth_write_enabled = state->depth_write;
     pip->depth_func = map_depth_func(state->depth_func);

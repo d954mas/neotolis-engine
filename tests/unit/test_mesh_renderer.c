@@ -418,9 +418,33 @@ void test_draw_list_skips_a_not_ready_run_without_packing_it(void) {
     TEST_ASSERT_EQUAL_UINT32(sizeof(nt_mesh_instance_t), nt_gfx_fake_last_update_buffer_size());
 }
 
-/* The restore window: the game destroyed its program and the material still
- * names it. The gate asks liveness, not assignment, so the run is skipped --
- * asking assignment here would reach make_pipeline's readiness assert. */
+/* A run dropped for its mesh leaves its material not applied: the next run of that material applies it. */
+void test_draw_list_applies_the_material_after_a_run_dropped_for_its_mesh(void) {
+    const nt_mesh_t lost = create_test_mesh();
+    nt_test_frame_close();
+    nt_gfx_fake_lose_and_restore_context();
+    nt_gfx_begin_frame(0, 0);
+    TEST_ASSERT_TRUE(g_nt_gfx.context_restored);
+    nt_gfx_end_frame();
+    nt_test_frame_open();
+    const nt_mesh_t mesh = create_test_mesh();
+    const nt_material_t a = create_test_material_on(create_test_program(), nt_blend_opaque());
+    const nt_material_t b = create_test_material_on(create_test_program(), nt_blend_opaque());
+    const nt_render_item_t items[3] = {
+        {.entity = create_test_entity(mesh, a).id, .batch_key = nt_mesh_renderer_batch_key(a, mesh)},
+        {.entity = create_test_entity(lost, b).id, .batch_key = nt_mesh_renderer_batch_key(b, lost)},
+        {.entity = create_test_entity(mesh, b).id, .batch_key = nt_mesh_renderer_batch_key(b, mesh)},
+    };
+
+    draw_list(items, 3);
+
+    TEST_ASSERT_EQUAL_UINT32(2, drawn_calls());
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(a)->pipeline.id, nt_gfx_fake_draw_trace_at(s_draw_mark).pipeline.id);
+    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(b)->pipeline.id, nt_gfx_fake_draw_trace_at(s_draw_mark + 1).pipeline.id);
+}
+
+/* The restore window: the game destroyed a shader and the material still names the dead pipeline.
+ * The gate asks readiness, so the run is skipped and the dead pipeline is never bound. */
 void test_draw_list_skips_a_run_whose_program_was_destroyed(void) {
     nt_mesh_t mesh = create_test_mesh();
     const nt_test_shaders_t program = create_test_program();
@@ -1791,6 +1815,7 @@ int main(void) {
     RUN_TEST(test_restored_context_notes_unreconstructed_mesh);
     RUN_TEST(test_draw_list_notes_each_run_and_its_skip);
 #endif
+    RUN_TEST(test_draw_list_applies_the_material_after_a_run_dropped_for_its_mesh);
     RUN_TEST(test_draw_list_skips_a_run_whose_program_was_destroyed);
     RUN_TEST(test_draw_list_skips_a_linking_program_until_its_link_finishes);
     RUN_TEST(test_draw_list_different_materials);

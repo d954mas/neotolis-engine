@@ -237,12 +237,11 @@ void test_the_pipeline_has_the_shaders_and_the_state(void) {
     d.state.blend.constant_color[1] = 0.5F;
     d.state.blend.constant_color[2] = 0.75F;
     d.state.blend.constant_color[3] = 1.0F;
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_material_get_info(nt_material_create(&d))->pipeline.id);
-    const nt_pipeline_desc_t pipeline = nt_gfx_fake_last_pipeline_desc();
-    TEST_ASSERT_EQUAL_UINT32(nt_resource_get(d.vertex_shader), pipeline.vertex_shader.id);
-    TEST_ASSERT_EQUAL_UINT32(nt_resource_get(d.fragment_shader), pipeline.fragment_shader.id);
-    TEST_ASSERT_EQUAL_MEMORY(&d.state, &pipeline.state, sizeof(d.state));
-    TEST_ASSERT_EQUAL_STRING("test_material", pipeline.label);
+    const nt_pipeline_t pipeline = nt_material_get_info(nt_material_create(&d))->pipeline;
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, pipeline.id);
+    TEST_ASSERT_EQUAL_STRING("test_material", nt_gfx_fake_last_program_label());
+    const nt_pipeline_desc_t same = {.vertex_shader = {nt_resource_get(d.vertex_shader)}, .fragment_shader = {nt_resource_get(d.fragment_shader)}, .state = d.state};
+    TEST_ASSERT_EQUAL_UINT32(pipeline.id, nt_gfx_make_pipeline(&same).id);
 }
 
 /* A material that names no depth function draws over a surface at the same depth. */
@@ -251,7 +250,6 @@ void test_the_default_depth_function_is_lequal(void) {
     nt_material_create_desc_t named = d;
     named.state.depth_func = NT_DEPTH_LEQUAL;
     const nt_material_t mat = nt_material_create(&d);
-    TEST_ASSERT_EQUAL(NT_DEPTH_LEQUAL, nt_gfx_fake_last_pipeline_desc().state.depth_func);
     TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat)->pipeline.id, nt_material_get_info(nt_material_create(&named))->pipeline.id);
 }
 
@@ -357,7 +355,7 @@ void test_destroy_stale_noop(void) {
 /* ---- Test 14: pool full returns invalid ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void test_pool_full_returns_invalid(void) {
+void test_create_asserts_a_full_pool(void) {
     /* Re-init with a small pool to test pool exhaustion */
     nt_material_shutdown();
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
@@ -368,9 +366,7 @@ void test_pool_full_returns_invalid(void) {
         handles[i] = nt_material_create(&d);
         TEST_ASSERT_TRUE(handles[i].id != 0);
     }
-    /* One more should fail */
-    nt_material_t overflow = nt_material_create(&d);
-    TEST_ASSERT_EQUAL_UINT32(0, overflow.id);
+    NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
     nt_resource_bind(d.vertex_shader, make_test_shader(NT_SHADER_VERTEX).id);
     nt_resource_bind(d.fragment_shader, make_test_shader(NT_SHADER_FRAGMENT).id);
     step();
@@ -433,10 +429,12 @@ void test_create_asserts_names_that_are_not_shaders(void) {
     NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
 }
 
-void test_get_info_asserts_a_forgotten_step(void) {
+void test_get_info_and_apply_assert_a_forgotten_step(void) {
     const nt_material_t mat = make_shader_material(nt_test_fake_shaders(NULL, 0));
     nt_resource_step();
     NT_TEST_EXPECT_ASSERT(nt_material_get_info(mat));
+    NT_TEST_EXPECT_ASSERT(nt_material_apply(mat, NULL, 0));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "nt_material_step"));
     nt_material_step();
     TEST_ASSERT_NOT_NULL(nt_material_get_info(mat));
 }
@@ -624,7 +622,9 @@ void test_apply_asserts_too_many_draw_textures(void) {
     nt_test_frame_begin_pass();
     const nt_gfx_texture_binding_t draws[NT_GFX_MAX_TEXTURE_SLOTS] = {{0}};
     NT_TEST_EXPECT_ASSERT(nt_material_apply(mat, draws, NT_GFX_MAX_TEXTURE_SLOTS));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "draw textures"));
     NT_TEST_EXPECT_ASSERT(nt_material_apply(mat, NULL, 1));
+    TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, "draw textures"));
     nt_test_frame_close();
     nt_gfx_begin_frame(0, 0);
 }
@@ -659,10 +659,7 @@ void test_placeholder_must_be_a_texture_name(void) {
     nt_material_set_placeholder_texture(NT_RESOURCE_INVALID);
 }
 
-void test_get_info_returns_null_for_invalid(void) {
-    const nt_material_info_t *info = nt_material_get_info(NT_MATERIAL_INVALID);
-    TEST_ASSERT_NULL(info);
-}
+void test_get_info_asserts_an_invalid_handle(void) { NT_TEST_EXPECT_ASSERT(nt_material_get_info(NT_MATERIAL_INVALID)); }
 
 /* ---- main ---- */
 
@@ -700,13 +697,13 @@ int main(void) {
     RUN_TEST(test_destroy_stale_noop);
 
     /* Pool exhaustion */
-    RUN_TEST(test_pool_full_returns_invalid);
+    RUN_TEST(test_create_asserts_a_full_pool);
 
     /* The program of the two shaders */
     RUN_TEST(test_the_pipeline_waits_for_both_shaders);
     RUN_TEST(test_new_shaders_after_a_loss_bring_the_pipeline_back);
     RUN_TEST(test_create_asserts_names_that_are_not_shaders);
-    RUN_TEST(test_get_info_asserts_a_forgotten_step);
+    RUN_TEST(test_get_info_and_apply_assert_a_forgotten_step);
     RUN_TEST(test_a_replaced_pack_pair_draws_nothing_until_it_is_complete);
     RUN_TEST(test_ready_wants_the_pipeline_and_every_texture_or_the_placeholder);
 
@@ -717,7 +714,7 @@ int main(void) {
     RUN_TEST(test_apply_snapshots_the_params);
 
     /* Query edge cases */
-    RUN_TEST(test_get_info_returns_null_for_invalid);
+    RUN_TEST(test_get_info_asserts_an_invalid_handle);
     RUN_TEST(test_placeholder_must_be_a_texture_name);
 
     return UNITY_END();

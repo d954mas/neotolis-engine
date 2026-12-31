@@ -175,8 +175,8 @@ The first pipeline of a shader pair links it and the others share the link; the 
 handle ([shader](../render/shader.md#runtime-objects-shadercode-program)). Its sampler units and block bindings
 are fixed at link.
 
-`nt_gfx_pipeline_ready` reports a live pipeline whose pair is linked; binding any other asserts or, for a dead
-handle, unbinds. `nt_gfx_begin_frame` finishes links, so the first pipeline of a pair is ready no earlier than the
+`nt_gfx_pipeline_ready` reports a live pipeline whose pair is linked; binding any other asserts.
+`nt_gfx_begin_frame` finishes links, so the first pipeline of a pair is ready no earlier than the
 next frame. Processing a context loss frees every pipeline.
 
 A link failure is a developer error and asserts: on native in the `nt_gfx_begin_frame`

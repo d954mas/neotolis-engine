@@ -275,7 +275,6 @@ static void load_scene_from_manifest(void) {
             mat_desc.texture_count = 1;
             params[4] = mn->alpha_cutoff;
             mat_desc.params_size = sizeof(params);
-            mat_desc.state.blend = nt_blend_opaque();
             mat_desc.state.cull_mode = NT_CULL_NONE; /* double-sided for foliage */
         } else {
             /* Diffuse: diffuse only, 3 streams */

@@ -103,10 +103,11 @@ bool nt_material_valid(nt_material_t mat);
 /* Gives the materials the pipelines of the shaders their names show now. Call every frame right after nt_resource_step
  * and before the first pass; one compare in a frame where nt_resource_step had no work. */
 void nt_material_step(void);
-/* NULL for an invalid handle. Asserts when nt_material_step did not follow the last nt_resource_step that changed names. */
+/* An invalid handle asserts. So does a call here, to nt_material_ready or to nt_material_apply when nt_material_step
+ * did not follow the last nt_resource_step that changed names. */
 const nt_material_info_t *nt_material_get_info(nt_material_t mat);
 /* The pipeline is ready and every texture the material declares, or the placeholder in its place, can be bound.
- * Says nothing about what a renderer supplies: the atlas page, the font, the skin. */
+ * Says nothing about what a renderer supplies: the atlas page, the font, the skin. False for an invalid handle. */
 bool nt_material_ready(nt_material_t mat);
 
 /* ---- Params and apply ---- */

@@ -864,7 +864,7 @@ void nt_gfx_init(const nt_gfx_desc_t *desc) {
     open_frame();
 
     nt_pool_init(&s_gfx.shader_pool, desc->max_shaders);
-    /* A program is made with its first pipeline and outlives them all, so live programs never outnumber live pipelines. */
+    /* A program is made with its first pipeline and its pipelines die only with it, so live programs never outnumber live pipelines. */
     nt_pool_init(&s_gfx.program_pool, desc->max_pipelines);
     nt_pool_init(&s_gfx.pipeline_pool, desc->max_pipelines);
     nt_pool_init(&s_gfx.vertex_input_pool, desc->max_vertex_inputs);
@@ -1646,7 +1646,7 @@ static nt_gfx_result_t make_pipeline(const nt_pipeline_desc_t *desc, nt_pipeline
     NT_ASSERT(id != 0 && "pipeline pool full -- raise nt_gfx_desc_t.max_pipelines");
 
     uint32_t slot = nt_pool_slot_index(id);
-    nt_gfx_backend_create_pipeline(desc, nt_pool_slot_index(program), slot);
+    nt_gfx_backend_create_pipeline(&desc->state, nt_pool_slot_index(program), slot);
     s_gfx.pipeline_keys[slot] = key;
 
     out->id = id;
@@ -2265,22 +2265,13 @@ static nt_gfx_result_t bind_pipeline(nt_pipeline_t pip) {
     if (s_gfx.bound_pipeline != 0 && pip.id == s_gfx.bound_pipeline) {
         return NT_GFX_RESULT_CACHE;
     }
-    if (!nt_pool_valid(&s_gfx.pipeline_pool, pip.id)) {
-        /* Clearing the mirror is the whole unbind: later draws trap on it. The bound
-         * vertex input is orthogonal state. */
-        s_gfx.bound_pipeline = 0;
-        discard_texture_set();
-        NT_LOG_ERROR("bind_pipeline: invalid handle");
-        return NT_GFX_RESULT_INVALID_HANDLE;
-    }
+    NT_ASSERT(nt_gfx_pipeline_ready(pip) && "bind_pipeline: pipeline is not ready -- gate draws on nt_gfx_pipeline_ready");
     uint32_t slot = nt_pool_slot_index(pip.id);
     uint32_t program = pipeline_program(slot);
     /* The set is program state: another pipeline on the same program keeps it,
      * and a program without samplers needs none. */
     if (s_gfx.bound_pipeline == 0 || pipeline_program(nt_pool_slot_index(s_gfx.bound_pipeline)) != program) {
-        const uint32_t program_slot = nt_pool_slot_index(program);
-        NT_ASSERT(s_gfx.program_metas[program_slot].ready && "bind_pipeline: pipeline is not ready -- gate draws on nt_gfx_pipeline_ready");
-        const bool samples = nt_gfx_backend_program_sampler_mask(program_slot) != 0;
+        const bool samples = nt_gfx_backend_program_sampler_mask(nt_pool_slot_index(program)) != 0;
         s_gfx.texture_set_applied = !samples;
         s_gfx.blocks_checked = false;
     }

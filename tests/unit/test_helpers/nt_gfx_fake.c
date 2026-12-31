@@ -178,7 +178,6 @@ static uint32_t s_fake_last_instance_offset;
 static uint32_t s_fake_last_instance_vertex_input; /* recorder: last VI handle an instanced bind named */
 static uint32_t s_fake_last_instance_buffer;       /* recorder: instance buffer backend of the last instanced bind */
 static uint32_t s_fake_last_instance_layout;       /* recorder: instance layout slot of the last instanced bind */
-static nt_pipeline_desc_t s_fake_last_pipeline_desc;
 static uint32_t s_fake_vertex_input_create_count;
 static uint32_t s_fake_bind_vertex_input_count;
 static uint32_t s_fake_last_bound_vertex_input;            /* recorder: last handle bind_vertex_input received */
@@ -255,7 +254,6 @@ uint32_t nt_gfx_fake_last_instance_offset(void) { return s_fake_last_instance_of
 uint32_t nt_gfx_fake_last_instance_vertex_input(void) { return s_fake_last_instance_vertex_input; }
 uint32_t nt_gfx_fake_last_instance_buffer(void) { return s_fake_last_instance_buffer; }
 uint32_t nt_gfx_fake_last_instance_layout(void) { return s_fake_last_instance_layout; }
-nt_pipeline_desc_t nt_gfx_fake_last_pipeline_desc(void) { return s_fake_last_pipeline_desc; }
 uint32_t nt_gfx_fake_vertex_input_create_count(void) { return s_fake_vertex_input_create_count; }
 uint32_t nt_gfx_fake_bind_vertex_input_count(void) { return s_fake_bind_vertex_input_count; }
 uint32_t nt_gfx_fake_last_bound_vertex_input(void) { return s_fake_last_bound_vertex_input; }
@@ -304,7 +302,6 @@ void nt_gfx_fake_reset(void) {
     s_fake_last_instance_vertex_input = 0;
     s_fake_last_instance_buffer = 0;
     s_fake_last_instance_layout = 0;
-    s_fake_last_pipeline_desc = (nt_pipeline_desc_t){0};
     s_fake_vertex_input_create_count = 0;
     s_fake_bind_vertex_input_count = 0;
     s_fake_last_bound_vertex_input = 0;
@@ -547,11 +544,11 @@ void nt_gfx_backend_destroy_program(uint32_t backend_handle) {
     memset(&s_fake_program_table[backend_handle], 0, sizeof(s_fake_program_table[backend_handle]));
 }
 
-void nt_gfx_backend_create_pipeline(const nt_pipeline_desc_t *desc, uint32_t program_backend, uint32_t slot) {
+void nt_gfx_backend_create_pipeline(const nt_render_state_t *state, uint32_t program_backend, uint32_t slot) {
+    (void)state;
     (void)program_backend;
     (void)slot;
     s_fake_pipeline_create_count++;
-    s_fake_last_pipeline_desc = *desc;
 }
 
 void nt_gfx_backend_destroy_pipeline(uint32_t backend_handle) { (void)backend_handle; }

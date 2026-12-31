@@ -13,7 +13,7 @@ typedef struct {
     nt_resource_t fs;
 } nt_test_shaders_t;
 
-/* The shader pair of a material desc: {NT_TEST_SHADERS(s), .depth_test = true}. */
+/* The shader pair of a material desc: {NT_TEST_SHADERS(s), .state = {.depth_test = true}}. */
 #define NT_TEST_SHADERS(s) .vertex_shader = (s).vs, .fragment_shader = (s).fs
 
 /* A name per handle, so two shaders never meet under one name. */

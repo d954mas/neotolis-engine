@@ -133,9 +133,8 @@ void nt_gfx_fake_lose_and_restore_context(void);
 uint32_t nt_gfx_fake_last_update_buffer_offset(void);
 uint32_t nt_gfx_fake_last_instance_offset(void);
 uint32_t nt_gfx_fake_last_instance_vertex_input(void);
-uint32_t nt_gfx_fake_last_instance_buffer(void);         /* instance buffer backend of the last instanced bind */
-uint32_t nt_gfx_fake_last_instance_layout(void);         /* instance layout slot of the last instanced bind */
-nt_pipeline_desc_t nt_gfx_fake_last_pipeline_desc(void); /* of the last pipeline created; the label is borrowed */
+uint32_t nt_gfx_fake_last_instance_buffer(void); /* instance buffer backend of the last instanced bind */
+uint32_t nt_gfx_fake_last_instance_layout(void); /* instance layout slot of the last instanced bind */
 uint32_t nt_gfx_fake_vertex_input_create_count(void);
 uint32_t nt_gfx_fake_bind_vertex_input_count(void);
 uint32_t nt_gfx_fake_last_bound_vertex_input(void);

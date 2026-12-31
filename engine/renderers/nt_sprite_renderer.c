@@ -203,7 +203,6 @@ static void record_state(const nt_sprite_material_t *m, uint32_t page_tex) {
 
 void nt_sprite_renderer_set_material(nt_material_t mat) {
     const nt_material_info_t *mi = nt_material_get_info(mat);
-    NT_ASSERT(mi != NULL && "nt_sprite_renderer_set_material: invalid material");
     nt_sprite_material_t *c = &s_sprite.current;
     /* Selection follows nt_material_step, and pipelines do not change after it: one resolve holds for the frame. */
     const uint64_t frame = g_nt_gfx.counters.frame_sequence;
@@ -760,7 +759,6 @@ void nt_sprite_renderer_draw_list(const nt_render_item_t *items, uint32_t count)
         nt_entity_t leader = {.id = items[run_start].entity};
         const nt_material_t *mat = nt_material_comp_handle(leader);
         const nt_material_info_t *mat_info = nt_material_get_info(*mat);
-        NT_ASSERT(mat_info != NULL && "sprite draw_list: material destroyed while its items are drawn");
 
         /* Equal batch keys share the page: the run draws with its leader's. */
         const uint16_t leader_sprite = sv.sparse_indices[nt_entity_index(leader)];
@@ -795,7 +793,6 @@ void nt_sprite_renderer_draw_list(const nt_render_item_t *items, uint32_t count)
 void nt_sprite_renderer_test_layout(nt_material_t mat, nt_sprite_layout_info_t *out) {
     NT_ASSERT(out != NULL);
     const nt_material_info_t *mi = nt_material_get_info(mat);
-    NT_ASSERT(mi != NULL);
     nt_vertex_layout_t layout = build_sprite_layout(mi);
     memset(out, 0, sizeof(*out));
     out->stride = layout.stride;

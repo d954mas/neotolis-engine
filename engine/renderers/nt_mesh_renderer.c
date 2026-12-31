@@ -96,7 +96,7 @@ void nt_mesh_renderer_draw_one(nt_mesh_t mesh, nt_material_t material, nt_instan
     NT_ASSERT(count > 0);
     const nt_material_info_t *mat_info = nt_material_get_info(material);
     const nt_gfx_mesh_info_t *mesh_info = nt_gfx_get_mesh_info(mesh);
-    NT_ASSERT(mat_info != NULL && mesh_info != NULL && "mesh draw references a destroyed material or mesh");
+    NT_ASSERT(mesh_info != NULL && "mesh draw references a destroyed mesh");
     nt_mesh_draw_t draw = {.instance_layout = layout, .instances = instances};
     if (mesh_resolve(&draw, material, mat_info, mesh)) {
         mesh_record(&draw, material, mesh_info, draw_texture, offset, count);
@@ -139,7 +139,7 @@ void nt_mesh_renderer_draw_list(uint32_t stream, const nt_render_item_t *items, 
         const nt_mesh_t mesh = *nt_mesh_comp_handle(leader);
         const nt_material_info_t *mat_info = nt_material_get_info(material);
         const nt_gfx_mesh_info_t *mesh_info = nt_gfx_get_mesh_info(mesh);
-        NT_ASSERT(mat_info != NULL && mesh_info != NULL && "mesh render item references a destroyed material or mesh");
+        NT_ASSERT(mesh_info != NULL && "mesh render item references a destroyed mesh");
         if (!mesh_resolve(&draw, material, mat_info, mesh)) {
             continue;
         }

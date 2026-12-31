@@ -14,7 +14,7 @@ Related: [Shader System](shader.md), [Render Components](render-components.md), 
 `nt_material_init(desc)` initializes the material pool and returns `void`.
 The descriptor must be non-NULL with positive `max_materials`. Invalid arguments,
 double initialization and allocation failure assert; there is no recoverable
-initialization result.
+initialization result. A create on a full pool asserts too.
 
 ## Shaders and pipeline
 
@@ -28,7 +28,8 @@ share it, and materials that differ only in state share the link
 `nt_material_step()` gives every material the pipeline of the shaders its names show now, and none when a
 name is empty. The game calls it every frame right after `nt_resource_step()`, before the first pass.
 It works only when `nt_resource_publication_epoch` moved, so a frame without changes costs one compare.
-`nt_material_get_info` asserts that the step was not forgotten. `nt_material_create` takes the pipeline
+`nt_material_get_info`, `nt_material_ready` and `nt_material_apply` assert that the step was not forgotten.
+`nt_material_create` takes the pipeline
 by the same rules.
 
 A shader made at run time gets a name too: `nt_resource_declare`, then `nt_resource_bind` of the shader.

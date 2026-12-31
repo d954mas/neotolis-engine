@@ -211,9 +211,8 @@ reserved names and five game blocks); a bind at that slot or above asserts.
 The compare runs after the pass check; an equal value was validated when it was
 recorded, `begin_pass` discards the pass-scoped mirrors, and the frame rule keeps
 every recorded object alive until `nt_gfx_end_frame`. An invalid or stale
-vertex-input handle asserts: owners revalidate cached handles and recreate them
-after a loss. An invalid pipeline handle clears its mirror (the unbind); other
-invalid binds leave their mirrors unchanged. The GL backend keeps caches for
+pipeline or vertex-input handle asserts: owners check readiness, revalidate
+cached handles and recreate them after a loss. The GL backend keeps caches for
 physical GL state the front-end does not name: the program and VAO behind
 different pipelines and vertex inputs, the fixed-function difference between
 pipelines, a unit's texture per type and its sampler across passes, the
@@ -382,7 +381,7 @@ state: each material apply binds its own bytes
 ([material, Params](material.md#params)). Destroying a shader destroys its programs
 with their pipelines, and a context loss frees every program and pipeline slot.
 
-**Depth comparison.** `nt_render_state_t.depth_func`:
+**Depth comparison.** The comparisons and the default are in
 [API contracts](../core/api-contracts.md#pipeline-handles). Reversed depth is game-owned: use `GEQUAL` with a projection that
 maps nearer surfaces to larger depth values and a pass `clear_depth` of 0.
 Selecting the comparison does not change the projection, clear value, clip

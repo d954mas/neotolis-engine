@@ -1724,8 +1724,6 @@ void fi_request_state(const fi_frame_t *frame, uint32_t at, fi_request_state_t *
                 const bool same_program = before != FI_NONE && after != FI_NONE && ev[before].data.pipeline.program == ev[after].data.pipeline.program;
                 out->texture_set = same_program ? out->texture_set : FI_NONE;
                 out->pipeline = i;
-            } else if (e->result == NT_GFX_RESULT_INVALID_HANDLE) { /* the unbind */
-                out->pipeline = out->texture_set = FI_NONE;
             }
             break;
         case NT_GFX_OP_VERTEX_INPUT:

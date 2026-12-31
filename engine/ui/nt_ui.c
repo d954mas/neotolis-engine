@@ -1441,7 +1441,6 @@ static uint8_t build_custom_block(const nt_ui_image_payload_t *p, nt_atlas_sprit
     memcpy(out, blk->custom_attrs, blk->custom_bytes);
 
     const nt_material_info_t *mi = nt_material_get_info(p->material);
-    NT_ASSERT(mi != NULL && "nt_ui custom: invalid material");
     /* Cache the injection-attr name hashes once (runtime hash; same fn the material used). */
     static uint32_t s_hash_layout;
     static uint32_t s_hash_uvrect;

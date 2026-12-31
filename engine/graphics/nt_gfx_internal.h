@@ -232,7 +232,7 @@ uint32_t nt_gfx_backend_program_sampler_mask(uint32_t program_backend);
 const uint32_t *nt_gfx_backend_program_block_sizes(uint32_t program_backend);
 
 /* Fills a CPU record only, so it cannot fail. */
-void nt_gfx_backend_create_pipeline(const nt_pipeline_desc_t *desc, uint32_t program_backend, uint32_t slot);
+void nt_gfx_backend_create_pipeline(const nt_render_state_t *state, uint32_t program_backend, uint32_t slot);
 void nt_gfx_backend_destroy_pipeline(uint32_t backend_handle);
 
 /* Bakes the desc's vertex layout and the given buffer backends into an owned VAO. Restores the

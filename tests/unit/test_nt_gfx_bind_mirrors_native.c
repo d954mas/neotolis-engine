@@ -812,29 +812,26 @@ static void test_index_data_ops_do_not_rewire_bound_vertex_input(void) {
     TEST_ASSERT_EQUAL_UINT32(GL_NO_ERROR, glGetError());
 }
 
-/* A rejected pipeline bind clears the program selection but must not disturb
- * the orthogonal vertex-input binding. */
-static void test_rejected_pipeline_bind_preserves_vertex_input(void) {
-    nt_pipeline_t pip = make_red_pipeline();
-    nt_shader_t doomed_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
-    nt_pipeline_t stale =
-        nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src}), .fragment_shader = doomed_fs});
-    nt_gfx_destroy_shader(doomed_fs);
-    TEST_ASSERT_FALSE(nt_gfx_pipeline_ready(stale));
-
-    nt_vertex_input_t vi_full = make_vi(make_vbo(s_full), (nt_buffer_t){0});
-
-    begin_black_pass();
-    nt_gfx_bind_pipeline(pip);
-    nt_gfx_bind_vertex_input(vi_full);
-    nt_gfx_draw(0, 3);
-    TEST_ASSERT_UINT8_WITHIN(1, 255, center_red_in_pass());
-
-    nt_gfx_bind_pipeline(stale); /* rejected: drops the pipeline only */
-
-    nt_gfx_bind_pipeline(pip);
-    nt_gfx_draw(0, 3); /* no vertex-input re-bind needed */
-    TEST_ASSERT_UINT8_WITHIN(1, 255, end_frame_center_red());
+/* Either offset value alone turns the offset on, and zero values turn it off again. */
+static void test_polygon_offset_is_on_for_either_value(void) {
+    const nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src});
+    const nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
+    const nt_vertex_input_t vi = make_vi(make_vbo(s_full), (nt_buffer_t){0});
+    static const float offsets[4][2] = {{0.0F, 2.0F}, {0.0F, 0.0F}, {2.0F, 0.0F}, {0.0F, 0.0F}};
+    for (uint32_t i = 0; i < 4; i++) {
+        const nt_pipeline_t pip =
+            nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.polygon_offset_factor = offsets[i][0], .polygon_offset_units = offsets[i][1]}});
+        nt_test_gfx_link_wait(pip, g_nt_window.fb_width, g_nt_window.fb_height);
+        begin_black_pass();
+        nt_gfx_bind_pipeline(pip);
+        nt_gfx_bind_vertex_input(vi);
+        nt_gfx_draw(0, 3);
+        nt_gfx_end_pass();
+        nt_gfx_frame_execute();
+        TEST_ASSERT_EQUAL_INT((i & 1U) == 0 ? GL_TRUE : GL_FALSE, (int)glIsEnabled(GL_POLYGON_OFFSET_FILL));
+        nt_gfx_end_frame();
+        nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
+    }
 }
 
 /* Creation must restore the previously bound VAO (creation binds its own). */
@@ -1809,7 +1806,7 @@ int main(void) {
     RUN_TEST(test_index_upload_keeps_the_bound_vao);
     RUN_TEST(test_index_data_ops_do_not_rewire_bound_vertex_input);
     RUN_TEST(test_empty_vertex_input_draws_fullscreen);
-    RUN_TEST(test_rejected_pipeline_bind_preserves_vertex_input);
+    RUN_TEST(test_polygon_offset_is_on_for_either_value);
     RUN_TEST(test_creating_vertex_input_preserves_bound_one);
     RUN_TEST(test_compressed_create_keeps_texture_cache_truthful);
     RUN_TEST(test_ground_state_enables_scissor);

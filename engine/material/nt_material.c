@@ -5,7 +5,6 @@
 
 #include "core/nt_assert.h"
 #include "hash/nt_hash.h"
-#include "log/nt_log.h"
 #include "nt_pack_format.h"
 #include "pool/nt_pool.h"
 
@@ -105,10 +104,7 @@ nt_material_t nt_material_create(const nt_material_create_desc_t *desc) {
               "material: vertex_shader and fragment_shader must be declared NT_ASSET_SHADER_CODE names");
 
     uint32_t id = nt_pool_alloc(&s_mat.pool);
-    if (id == 0) {
-        NT_LOG_ERROR("pool full -- increase max_materials");
-        return NT_MATERIAL_INVALID;
-    }
+    NT_ASSERT(id != 0 && "material pool full -- raise nt_material_desc_t.max_materials");
 
     nt_material_record_t *rec = &s_mat.slots[nt_pool_slot_index(id)];
     memset(rec, 0, sizeof(*rec));
@@ -167,12 +163,8 @@ bool nt_material_valid(nt_material_t mat) {
     return nt_pool_valid(&s_mat.pool, mat.id);
 }
 
-/* Returns the record of a valid handle, or NULL */
 static nt_material_record_t *get_record(nt_material_t mat) {
-    NT_ASSERT(s_mat.initialized && "material module not initialized");
-    if (!nt_pool_valid(&s_mat.pool, mat.id)) {
-        return NULL;
-    }
+    NT_ASSERT(nt_material_valid(mat) && "invalid or destroyed material");
     return &s_mat.slots[nt_pool_slot_index(mat.id)];
 }
 
@@ -182,10 +174,7 @@ static const nt_material_record_t *get_stepped_record(nt_material_t mat) {
     return get_record(mat);
 }
 
-const nt_material_info_t *nt_material_get_info(nt_material_t mat) {
-    const nt_material_record_t *rec = get_stepped_record(mat);
-    return rec != NULL ? &rec->info : NULL;
-}
+const nt_material_info_t *nt_material_get_info(nt_material_t mat) { return &get_stepped_record(mat)->info; }
 
 /* ---- Params and apply ---- */
 
@@ -201,8 +190,11 @@ static nt_texture_t resolve_texture(nt_resource_t name) {
 }
 
 bool nt_material_ready(nt_material_t mat) {
+    if (!nt_material_valid(mat)) {
+        return false;
+    }
     const nt_material_record_t *rec = get_stepped_record(mat);
-    if (rec == NULL || !nt_gfx_pipeline_ready(rec->info.pipeline)) {
+    if (!nt_gfx_pipeline_ready(rec->info.pipeline)) {
         return false;
     }
     for (uint8_t t = 0; t < rec->tex_count; t++) {
@@ -215,14 +207,12 @@ bool nt_material_ready(nt_material_t mat) {
 
 void nt_material_set_params(nt_material_t mat, const void *params, uint32_t size) {
     nt_material_record_t *rec = get_record(mat);
-    NT_ASSERT(rec && "set_params on invalid material handle");
     NT_ASSERT(params != NULL && size == rec->params_size && size > 0 && "set_params: size differs from the create-time params_size");
     memcpy(rec->params, params, size);
 }
 
 void nt_material_apply(nt_material_t mat, const nt_gfx_texture_binding_t *draw_textures, uint8_t count) {
     const nt_material_record_t *rec = get_stepped_record(mat);
-    NT_ASSERT(rec && "nt_material_apply on invalid material handle");
     NT_ASSERT((draw_textures != NULL || count == 0) && rec->tex_count + count <= NT_GFX_MAX_TEXTURE_SLOTS && "nt_material_apply: draw textures");
     /* First: the texture set lands on its program. */
     nt_gfx_bind_pipeline(rec->info.pipeline);
