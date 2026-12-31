@@ -22,17 +22,10 @@ or the full chain down to 1x1 with levels 0..`mip_count`-1 back to back and no
 padding, each sized by `nt_texture_level_bytes` — the layout of the Basis
 staging buffer below. `data_size` is the sum over those levels, and
 `NT_TEXTURE_FLAG_GEN_MIPMAPS` (builder `mips = RUNTIME`) belongs to one-level
-textures only. A BASIS blob also carries one level or the full chain. For a BASIS
-texture the activator in `nt_gfx` owns everything above the GL call: it
-cross-checks the blob against the header, picks the GPU target format, and
-transcodes the whole mip chain in one codec call, back to back into the shared
-staging buffer. It then creates the texture
-through the public `nt_gfx_make_texture`, so the backend receives one descriptor
-carrying every level in a concrete `nt_texture_format_t`
-([API contracts](../core/api-contracts.md)). The backend never sees a Basis blob
-and never picks a format; the transcoder is a codec with no GPU knowledge. Mesh
-activation decodes its vertices and then its indices through the same staging buffer: one
-grow-on-demand allocation, freed after 60 frames without an activation.
+textures only. A BASIS blob also carries one level or the full chain. For BASIS the header
+`format` decides only the transfer; codec and alpha come from the blob. The whole chain is transcoded at once, back
+to back, into a staging buffer that mesh activation also decodes into: one grow-on-demand allocation, freed after 60
+frames without an activation.
 
 Which header and blob faults assert and which limits
 return 0 is in [API contracts, Texture activation](../core/api-contracts.md#texture-activation).
@@ -70,9 +63,7 @@ the uncompressed fallback becomes `SRGB8_ALPHA8`). The block bits are the same;
 only the GL internal format changes, and the extension that exposes a linear
 target exposes its twin, so the same caps gate both. Sampling sRGB storage
 returns linear RGB; alpha is never converted. The Basis blob's own sRGB flag is
-not read, because UASTC never sets it: the header is the only source. The values
-are new, not a new layout, so `NT_TEXTURE_VERSION` stays; an older runtime asserts
-on them at activation.
+not read, because UASTC never sets it: the header is the only source.
 `nt_gfx_texture_format` reports the real storage (for example `BC7_SRGB_ALPHA`),
 and re-activation after a context loss reads the same header, so the
 interpretation survives. An sRGB ASTC format expands block endpoints
@@ -110,7 +101,7 @@ runs at load into transient memory).
 
 ### Mesh wire layout
 
-The mesh format is v5: `NtMeshAssetHeader` (52 bytes) carries two wire tags
+`NtMeshAssetHeader` carries two wire tags
 next to the GPU-form fields (`index_type` keeps its width-only meaning;
 `index_data_size` is the WIRE size of the index block):
 
@@ -131,8 +122,7 @@ The builder always writes SOA vertices and keeps the MESHOPT stream only when it
 ([Builder, Mesh wire encode](../builder/builder.md#builder-validation)). Whatever the wire, the draw count (indices, else
 vertices) is a multiple of 3.
 
-**Stream locations.** `NtStreamDesc` is 4 bytes: `type`, `count`, `normalized`,
-`location`. `location` is the vertex attribute location the stream feeds and the
+**Stream locations.** `NtStreamDesc.location` is the vertex attribute location the stream feeds and the
 stream's only identity. The builder writes the location each stream layout entry
 states; builder layouts use `0..NT_LOC_VERTEX_END-1` (values in
 [shader, Attribute locations](../render/shader.md#attribute-locations)).
@@ -200,8 +190,9 @@ entry does not change them. Pages are [input entries](resource.md#activators) an
   may cull back faces.
 - UVs already contain the packed orientation; `transform` only records it.
 - **Slice9.** Non-zero borders make the renderer draw nine cells. Such a region is a rectangle, untrimmed and unrotated,
-  and opposite borders sum to less than the source size. A border override on another region needs the same. The draw asserts all of it except
-  the shape: a polygon region is drawn as its bounding rectangle. Borders become game units through `inverse_pixels_per_unit * slice9_scale`; on each axis, borders larger together
+  and opposite borders sum to less than the source size. A border override on another region needs the same. The draw asserts
+  no rotation, no trim at the left or bottom, and the border sums. It does not catch a trim at the right or top, which
+  cuts the borders in the wrong place, or a polygon, which is drawn as its bounding rectangle. Borders become game units through `inverse_pixels_per_unit * slice9_scale`; on each axis, borders larger together
   than the target shrink in proportion.
 
 The builder asserts that the scale, its reciprocal, the baked positions and the source size in game units are finite.

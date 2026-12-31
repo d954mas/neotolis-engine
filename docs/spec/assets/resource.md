@@ -67,8 +67,7 @@ asserts. Declaring loads nothing.
 
 `NT_RESOURCE_MAX_SLOTS` (default 2048) counts every name declared during the registry
 lifetime, `assign_all` included: names are never recycled. The storage is preallocated and
-exhausting it asserts. The compile-time range is `1..UINT32_MAX / 2` because the name map
-has two buckets per slot. Equal handle numbers across registry lifetimes do not imply the
+exhausting it asserts. Equal handle numbers across registry lifetimes do not imply the
 same name.
 
 | Call | Effect | Visible |
@@ -191,12 +190,12 @@ modules follow those modules' own contracts.
 **What is checked.** Packs are trusted output of the engine builder. Before an activator runs, the
 resource core asserts the payload's common `{u32 magic; u16 version}` prefix and that the payload
 holds at least its type's header; a mismatch means a stale pack that needs a rebuild. An activator
-asserts only the structure its views address: exact sizes, counts, indices, layout. It checks no
-value except a clip's `duration`, which shapes the sample grid: the builder asserts values, and the pack
+asserts only the structure its views address: sizes, counts, indices, layout. A mesh or shader payload may be
+longer than its parts; every other type must fit its size exactly. An activator checks no value except a clip's `duration`, which shapes the sample grid: the builder asserts values, and the pack
 checksum keeps them.
 
-**When it refuses.** An activator returns 0, and the asset becomes FAILED, only for a device or build
-limit, such as a texture above the GPU's maximum size or a lost context. A refused asset is
+**When it refuses.** An activator returns 0, and the asset becomes FAILED, only for a device or memory
+limit, such as a texture above the GPU's maximum size, a lost context or a failed staging allocation. A refused asset is
 tried again when it is assigned again or, for a GPU type, after `nt_resource_restore_gpu`.
 
 **Input entries.** FONT and ATLAS_PAGE entries have no activator and never stand under a name: other
@@ -209,7 +208,7 @@ A runtime object is self-contained: after its activator returns, nothing reads t
 [table of types](#asset-types) lists what each object owns.
 
 The registry calls `deactivate` once for each object: in the step when no name needs it or, for a GPU
-type, in the step after `nt_resource_restore_gpu`, and at shutdown. It never destroys a bound object.
+type, in the step after `nt_resource_restore_gpu`, and at shutdown.
 
 `nt_blob` owns a fixed-capacity generational pool independent of the registry.
 The game calls `nt_blob_init(max_blobs)` and registers `nt_blob_activate` /
@@ -218,16 +217,6 @@ The game calls `nt_blob_init(max_blobs)` and registers `nt_blob_activate` /
 and `nt_blob_destroy` frees it. An empty BLOB has a valid handle and a {NULL, 0}
 view. Stale reads and destroys, an exhausted pool and OOM assert; destroying zero is a no-op.
 The resource registry shuts down before the BLOB pool so deactivation can finish.
-
-## Memory
-
-Owned FONT and BLOB data have separate construction and steady-state costs. With
-source pack size P and owned payloads totaling C (each font's merged copy of
-its fills, one per canonical BLOB), those bytes occupy P + C while the pack is
-resident and C after close. BLOB aliases share their canonical copy;
-separate font objects own separate payloads. Glyph caches, GPU textures, registry
-storage and allocator overhead are additional. A fill that merges temporarily holds
-the caller's new bytes, the font's old copy and the merged copy.
 
 ## Context loss
 
@@ -268,7 +257,8 @@ entries are bytes that another object reads.
 
 ## nt_hash -- Identity Hashing
 
-`nt_hash` provides xxHash (XXH32/XXH64) hashing in 32-bit and 64-bit widths. Used for resource identity (64-bit) and attribute/pack naming (32-bit). Both builder and runtime link this module -- single source of truth for hash computation. xxHash chosen over FNV-1a for superior avalanche properties (critical for open-addressing hash maps) and higher throughput on WASM.
+`nt_hash` is xxHash (XXH32/XXH64) in 32-bit and 64-bit widths: 64-bit for resource identity, 32-bit for attribute and
+pack names. The builder and the runtime link the same module.
 
 Hash values are single-field structs (`nt_hash32_t` / `nt_hash64_t`), not raw
 integers, so a raw int cannot be passed where an identity is expected. The
@@ -280,5 +270,3 @@ string is hashed with `nt_hash32`/`nt_hash64` instead. In a labels build the fir
 with a new string allocates; later calls take the lock and probe. This is debug-build
 cost by design: builds without the option (the release presets) never allocate.
 Signatures: `engine/hash/nt_hash.h`.
-
-The pack checksum is the low 32 bits of the same XXH64; see [Pack Format](ntpack.md#checksum).

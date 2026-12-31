@@ -64,6 +64,7 @@ The chapters below define engine behavior.
 | [builder/builder.md](builder/builder.md) | Builder architecture, API, codegen, caches, atlas builder |
 | [io/input.md](io/input.md) | Polling input model, pointer state, keys and typed characters |
 | [io/audio.md](io/audio.md) | Platform-agnostic audio module, clips, voices, JS bridge |
+| [io/http.md](io/http.md) | `nt_http`: requests, timeouts, results, web/native divergences |
 | [debug/logging-errors-debugging.md](debug/logging-errors-debugging.md) | Logging, asserts, errors, debug overlay, and the dev-only devapi |
 | [debug/recorder.md](debug/recorder.md) | Dev-only video recorder: call placement, frame selection, audio sync, backends, devapi `record.*` |
 | [skeletal/skeletal-animation.md](skeletal/skeletal-animation.md) | Skeletal animation: NSKL/NANM/NSKN assets, pose ABI, tracks, FK, GPU staging, runtime banks, skinned mesh renderer, bounds, `mix`/`override` composition; additive after v1 |
@@ -103,7 +104,8 @@ lifetime, and naming vocabulary.
 | `engine/skeletal` | [skeletal/skeletal-animation.md](skeletal/skeletal-animation.md) (three separate CMake targets in one directory: `nt_skeletal`, `nt_skeletal_assets`, `nt_skeletal_gpu`), [assets/resource.md](assets/resource.md) (activator contract) |
 | Frame storage (`nt_gfx_frame_alloc`, `engine/graphics`) | [render/architecture.md](render/architecture.md#frame-storage) (streams, alignment, capacity, upload, restore) |
 | Capture notes and markers (`NT_GFX_NOTE`, `NT_GFX_MARKER_PUSH`) | [render/architecture.md](render/architecture.md#notes-and-markers) |
-| `engine/fs`, `engine/http` | [assets/async-loading.md](assets/async-loading.md) (pack I/O), [core/module-layout.md](core/module-layout.md) (swappable) |
+| `engine/http` | [io/http.md](io/http.md), [core/module-layout.md](core/module-layout.md) (swappable) |
+| `engine/fs` | [assets/async-loading.md](assets/async-loading.md) (pack I/O), [core/module-layout.md](core/module-layout.md) (swappable) |
 | `engine/time` | [runtime/frame-lifecycle.md](runtime/frame-lifecycle.md) |
 | `engine/window`, `engine/platform`, `engine/file_dialog` | [runtime/platform.md](runtime/platform.md) |
 | `tools/frame_inspector` | [render/architecture.md](render/architecture.md) ("Capture text"; pages, keys, frame compare and the windowless `query`/`--serve` commands in its `main.c`) |

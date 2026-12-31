@@ -486,7 +486,7 @@ What `nt_gfx_activate_texture` does with a payload, and which target a BASIS tex
 - **Asserts after the limit:** a BASIS blob whose size or level count differs from the header or whose sides are not multiples of
   4, a blob that is malformed or does not transcode, and for an uncompressed texture what
   `nt_gfx_make_texture` asserts (such as `GEN_MIPMAPS` with a chain).
-- **Build limit:** a failed staging allocation, or an RGBA8 fallback chain of 4 GiB or more, logs and returns 0.
+- **Memory limit:** a failed staging allocation, or an RGBA8 fallback chain of 4 GiB or more, logs and returns 0.
 
 `nt_gfx_make_texture` is the only path to storage: there is no internal create/upload pair. A call that returns 0 publishes
 nothing: no handle and no pool slot. Upload errors on a live context stay unchecked, as in the
@@ -524,33 +524,9 @@ Render targets have no resize. A size change destroys the attachment textures,
 which destroys their targets, and makes new textures and targets at the new
 size. The engine never recreates a target and never preserves pixels: consumers
 redraw offscreen contents after making a target.
-Context loss latches at `nt_gfx_begin_frame`, at the start of the host
-iteration, or at the first backend call inside an iteration that fails on it;
-the execution of recorded commands in `nt_gfx_end_frame` creates no objects and
-latches nothing, so the next `nt_gfx_begin_frame` latches that loss. The exception is a replay
-frame's content reads ([render architecture, Resource contents](../render/architecture.md#resource-contents)): a read that meets the loss latches it,
-and a web texture read makes and deletes its own framebuffer. Calls after the latch take their lost path, and pass calls on a lost context keep
-their sequencing asserts and record nothing (see Passes and draw state). Work issued
-before the latch is issued but does nothing on a lost context, and the next begin_frame that takes
-the lost event wipes. While the browser reports the context lost, begin_frame does
-not attempt recreation. A failed recreation is a context-creation failure: it
-logs the cause and `context restore failed`, and on the web it leaves no context and no loss listener, so the
-engine stays lost and no later iteration recovers it. Backend failures caused by
-a loss are reported as `CONTEXT_LOST`; taking the lost event logs one error.
-A GL object that cannot be named on a live context (a shader, program, buffer,
-texture, renderbuffer, sampler, vertex input or framebuffer) asserts: WebGL creates null only on a lost context, and
-native `glGen*` does not run out of names. The backend tables of programs,
-pipelines, vertex inputs, buffers, textures and render targets are indexed by the
-frontend pool slot, so there is one allocation per object; a create into an
-occupied backend record asserts. A buffer or texture husk never reaches
-the backend: its destroy frees only the pool slot, because after a restore its
-old GL name may belong to a new object (a shader husk passes name 0, a no-op). Dead records stay until the restore empties every table.
-A sampler cache hit whose recreate meets the loss keeps its stable id and ends
-`CONTEXT_LOST`; a texture whose default sampler met it is not made.
-A loss frees every render-target slot, as it frees programs, pipelines and vertex inputs;
-the attachment textures stay as husks. After restore the owner destroys the
-husks and makes new textures and targets. A restore that meets a new loss is
-that loss: the engine stays lost and a later begin_frame restores again.
+A loss frees every render-target slot; the attachment textures stay as husks. After the restore their owner destroys
+them and makes new textures and targets: [Context Loss](../render/context-loss.md). How a loss latches is in
+[Frame observation](../render/architecture.md#frame-observation).
 
 A render-target descriptor names the color and depth textures; an invalid
 handle means that attachment is absent, and at least one must be present. The

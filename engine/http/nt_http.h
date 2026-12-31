@@ -2,7 +2,7 @@
 #define NT_HTTP_H
 
 /* Reference semantics = the web backend (fetch()); native approximates it with
- * libcurl. Canonical divergence table: docs/spec/assets/async-loading.md. */
+ * libcurl. Contract and divergence table: docs/spec/io/http.md. */
 
 #include "core/nt_types.h"
 
@@ -59,10 +59,9 @@ uint16_t nt_http_status(nt_http_request_t req);
  * received/total disagree with the decoded size, total is 0 until the length is known);
  * once DONE both equal the decoded body size. */
 void nt_http_progress(nt_http_request_t req, uint32_t *received, uint32_t *total);
-/* Response headers as "name: value\n" lines, names lowercased; NULL until the request
- * completes, when it FAILED before any header arrived, and on a completion OOM; "" for DONE without headers. Pointer valid until nt_http_free or
- * nt_http_shutdown. Block shape differs per backend (duplicates, order, Set-Cookie)
- * — see the spec's divergence table. */
+/* "name: value\n" lines, names lowercased, valid until nt_http_free or shutdown; "" for DONE without headers.
+ * NULL before completion, on OOM, or when it FAILED before any header. The shape differs per backend: see the
+ * spec's divergence table. */
 const char *nt_http_response_headers(nt_http_request_t req);
 /* Transfers the completed response buffer to the caller; caller frees with free().
  * out_size may be NULL; when non-NULL it receives size or 0 on no transfer.

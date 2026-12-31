@@ -885,7 +885,7 @@ static void resolve_and_emit(const int32_t *ox, const int32_t *oy, const uint8_t
     // #endregion
 }
 
-/* Parse one v4 contour's absolute points, advancing *rp; fills pts_x/y/on, returns point_count.
+/* Parse one contour's absolute points, advancing *rp; fills pts_x/y/on, returns point_count.
  * Shared by the plain (pass 0) and the two offset passes so re-walking the blob stays consistent. */
 #endif
 static uint16_t parse_contour_points(const uint8_t **rp, int32_t *pts_x, int32_t *pts_y, uint8_t *pts_on) {
@@ -919,7 +919,7 @@ static uint16_t parse_contour_points(const uint8_t **rp, int32_t *pts_x, int32_t
     return point_count;
 }
 
-/* Decode v4 point-based contour data into absolute float curves (implicit midpoints between
+/* Decode point-based contour data into absolute float curves (implicit midpoints between
  * consecutive off-curve points). weight == 0 is byte-identical to a plain decode; weight != 0
  * emboldens each ring and resolves offset self-intersections on a SEPARATE ring (pass A + B). */
 static uint16_t decode_contours(const uint8_t *contour_data, nt_curve_t *curves, uint16_t max_curves, float weight) {

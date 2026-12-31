@@ -64,7 +64,7 @@ glyph needs one header texel plus at most four texels per curve, so a glyph with
 
 Within a band the curves are sorted by descending maximum coordinate along the band's ray (x for horizontal
 bands, y for vertical ones). The fragment shader relies on this order: it stops at the first curve that lies more
-than half a pixel behind the sample, as the reference shader of Slug, the algorithm this renderer ports, does. The keys are the float32 curves; FP16
+than half a pixel behind the sample. The keys are the float32 curves; FP16
 rounding is monotone, so the order also holds for the uploaded values.
 
 Curve coordinates are FP16, rounded to nearest even. A band also takes the curves within a margin of its edges: 1% of the
@@ -74,7 +74,7 @@ band, or the FP16 rounding bound (largest absolute coordinate / 2048) when that 
 
 With `NT_FONT_EMBOLDEN_ENABLED` (OFF by default) a glyph drawn with a weight or an outline is a variant with its own cache
 slot: [Rich Text](../ui/rich-text.md), Text decoration. The weight is the total
-growth: each edge moves by half of it. The advance stays, the box grows.
+growth: each edge moves by half of it, less where a counter (the hole of an "e") would close. The advance stays, the box grows.
 
 Emboldening adds curves (reflex-corner joins, resolved self-intersections). An outline that outgrows
 the curve cap would be cut and leak fill, so that variant is drawn at regular weight; the log names the first such
@@ -92,12 +92,10 @@ Limits:
 
 - The half-pixel part is at most 1024 font units, which keeps a side-on glyph
   finite; the FP16 margin adds to it. A font of 16384 units per em loses the outer half of the falloff at the box edges
-  below about 8 pixels per em (11 when turned by 45°); up to 8192 units per em nothing readable is affected.
+  below about 8 pixels per em; up to 8192 units per em nothing readable is affected.
 - The axes are FP16. Each component of the model's X and Y columns, after the oblique lean, times the size must
   stay below 65504 / 1024 × `units_per_em` (about 63.97 ×), which `nt_text_renderer_draw_n` asserts. A component below
   about 6e-8 × `units_per_em` (0.12 mm at 2048 units per em in metres) becomes zero; a glyph whose axis is all zero is
   drawn unpadded: same shape, without the falloff outside its box.
-- Under perspective the padding is the derivative at the corner, so a panel turned almost edge-on loses a little of the
-  falloff.
 - Under MSAA the samples outside the quad drop out, so edge pixels of text drawn
   into a multisampled target come out slightly lighter.

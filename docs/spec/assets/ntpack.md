@@ -21,32 +21,15 @@ Custom flat binary format instead of ZIP. Rationale:
 ## Binary layout
 
 ```text
-┌──────────────────────────────────────┐
-│ NtPackHeader (12 bytes, packed)       │
-│   magic: uint32     "NPAK"           │
-│   checksum: uint32  ← bytes 8..end   │
-│   version: uint16   NT_PACK_VERSION  │
-│   asset_count: uint16                │
-├──────────────────────────────────────┤
-│ NtAssetEntry[0] (20 bytes, packed)    │
-│   resource_id: uint64                 │
-│   offset: uint32  ← from file start  │
-│   size: uint32                        │
-│   owner_entry: uint16                 │
-│   asset_type: uint8                   │
-│   _pad: uint8                         │
-├──────────────────────────────────────┤
-│ NtAssetEntry[1..N-1]                  │
-│   ...                                 │
-╞══════════════════════════════════════╡
-│ [unique asset payloads + alignment]   │
-│ aliases share their owner's range    │
-└──────────────────────────────────────┘
+NtPackHeader
+NtAssetEntry[asset_count]    the manifest
+payloads                     each on a 4-byte boundary; aliases share their owner's range
 ```
 
-Payloads begin at byte `12 + 20 × asset_count`, directly after the manifest.
-Assets are aligned to 4 bytes (NT_PACK_ASSET_ALIGN); the header and entry sizes
-are multiples of 4, so the data start needs no padding. Entries are read through
+The fields are in `shared/include/nt_pack_format.h`.
+
+Payloads begin directly after the manifest: they are aligned to `NT_PACK_ASSET_ALIGN`, and the header and entry sizes
+are multiples of it, so the data start needs no padding. Entries are read through
 the packed type: `resource_id` is only 4-byte aligned. The header stores no sizes:
 the loader knows the byte length and the data start follows from `asset_count`.
 
@@ -54,8 +37,7 @@ A pack holds at most 2 GiB of asset data: offsets and sizes are 32-bit, and the
 builder's data buffer grows by doubling.
 
 Every entry stores its own file-relative `offset` and `size`, including aliases.
-The builder adds the data start to payload-buffer offsets when writing
-the manifest. `owner_entry` identifies shared runtime ownership; it is not needed
+`owner_entry` identifies shared runtime ownership; it is not needed
 to find the payload bytes.
 
 ## Checksum
@@ -71,7 +53,7 @@ from another build passes it; matching packs to code is the deployment's job.
 
 ## Version policy
 
-No backwards compatibility. Runtime asserts `version == NT_PACK_VERSION`. Old packs must be rebuilt when format changes. This is intentional: the engine is in active development, and maintaining backwards compat for a format that changes frequently adds complexity without benefit. Builder and runtime always agree on version.
+No backwards compatibility. Runtime asserts `version == NT_PACK_VERSION`. Old packs must be rebuilt when the format changes.
 
 `magic`, `checksum` and the checksum definition are the same in every version
 from 5 on. The runtime verifies the checksum before it reads `version`, so an
