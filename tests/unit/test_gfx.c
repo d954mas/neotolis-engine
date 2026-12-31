@@ -2596,14 +2596,20 @@ void test_activate_mesh_asserts_size_mismatch(void) {
 }
 
 void test_activate_mesh_asserts_32bit_size_wrap(void) {
-    /* A 32-bit required-sum wraps to 46 <= blob size and would OOB-read. The blob is
-     * arithmetically consistent (0x15555554 * 12 == 0xFFFFFFF0), so every product
-     * cross-check passes and ONLY a 64-bit truncation check can catch it. */
+    /* The size passed is the required sum wrapped to 32 bits, and the blob is arithmetically
+     * consistent (0x15555554 * 12 == 0xFFFFFFF0): only a 64-bit sum can catch it. */
     uint8_t blob[MESH_BLOB_BYTES];
     memset(blob, 0, sizeof(blob));
     fill_valid_mesh_blob(blob);
     ((NtMeshAssetHeader *)blob)->vertex_count = 0x15555554U;
     ((NtMeshAssetHeader *)blob)->vertex_data_size = 0xFFFFFFF0U;
+    EXPECT_ASSERT((void)nt_gfx_activate_mesh(blob, (uint32_t)sizeof(blob) - 12U + 0xFFFFFFF0U));
+}
+
+void test_activate_mesh_asserts_trailing_byte(void) {
+    uint8_t blob[MESH_BLOB_BYTES + 1];
+    memset(blob, 0, sizeof(blob));
+    fill_valid_mesh_blob(blob);
     EXPECT_ASSERT((void)nt_gfx_activate_mesh(blob, (uint32_t)sizeof(blob)));
 }
 
@@ -2628,14 +2634,15 @@ void test_activate_shader_valid_blob(void) {
     nt_gfx_deactivate_shader(handle);
 }
 
-void test_activate_shader_asserts_32bit_size_wrap(void) {
+void test_activate_shader_asserts_size_mismatch(void) {
     uint8_t blob[sizeof(NtShaderCodeHeader) + 32];
     memset(blob, 0, sizeof(blob));
     NtShaderCodeHeader *hdr = (NtShaderCodeHeader *)blob;
     hdr->magic = NT_SHADER_CODE_MAGIC;
     hdr->version = NT_SHADER_CODE_VERSION;
-    /* 32-bit sizeof(header) + code_size would wrap below blob size and OOB-read */
-    hdr->code_size = 0xFFFFFFF8U;
+    hdr->code_size = 31; /* a trailing byte */
+    EXPECT_ASSERT((void)nt_gfx_activate_shader(blob, (uint32_t)sizeof(blob)));
+    hdr->code_size = 0xFFFFFFF8U; /* header + code_size wraps in 32 bits */
     EXPECT_ASSERT((void)nt_gfx_activate_shader(blob, (uint32_t)sizeof(blob)));
 }
 
@@ -2645,7 +2652,7 @@ void test_activate_shader_asserts_missing_nul(void) {
     NtShaderCodeHeader *hdr = (NtShaderCodeHeader *)blob;
     hdr->magic = NT_SHADER_CODE_MAGIC;
     hdr->version = NT_SHADER_CODE_VERSION;
-    hdr->code_size = 4;
+    hdr->code_size = 8;
     /* deliberately no NUL inside code_size -- the assert under test must catch this */
     memcpy(blob + sizeof(NtShaderCodeHeader), "voidmain", 8); // NOLINT(bugprone-not-null-terminated-result)
     EXPECT_ASSERT((void)nt_gfx_activate_shader(blob, (uint32_t)sizeof(blob)));
@@ -4060,10 +4067,11 @@ int main(void) {
     RUN_TEST(test_activate_mesh_asserts_duplicate_stream_location);
     RUN_TEST(test_activate_mesh_asserts_size_mismatch);
     RUN_TEST(test_activate_mesh_asserts_32bit_size_wrap);
+    RUN_TEST(test_activate_mesh_asserts_trailing_byte);
     RUN_TEST(test_activate_mesh_asserts_bad_stream_type);
     RUN_TEST(test_activate_mesh_asserts_index_size_mismatch);
     RUN_TEST(test_activate_mesh_asserts_index_count_with_type_none);
-    RUN_TEST(test_activate_shader_asserts_32bit_size_wrap);
+    RUN_TEST(test_activate_shader_asserts_size_mismatch);
     RUN_TEST(test_activate_shader_asserts_missing_nul);
     RUN_TEST(test_gfx_pipeline_rejects_invalid_blend_factor);
     RUN_TEST(test_gfx_pipeline_rejects_invalid_blend_operation);

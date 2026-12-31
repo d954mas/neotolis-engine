@@ -3245,7 +3245,7 @@ static uint32_t mesh_blob_check(const uint8_t *data, uint32_t size) {
     NT_ASSERT(hdr->index_type <= 2 && hdr->vertex_wire <= NT_MESH_WIRE_VTX_SOA && hdr->index_wire <= NT_MESH_WIRE_IDX_MESHOPT && "mesh index type or wire tag invalid");
     NT_ASSERT(hdr->stream_count != 0 && hdr->stream_count <= NT_MESH_MAX_STREAMS && "mesh stream_count invalid");
     const uint32_t streams_size = (uint32_t)hdr->stream_count * (uint32_t)sizeof(NtStreamDesc);
-    NT_ASSERT((uint64_t)sizeof(NtMeshAssetHeader) + streams_size + hdr->vertex_data_size + hdr->index_data_size <= size && "mesh blob truncated");
+    NT_ASSERT((uint64_t)sizeof(NtMeshAssetHeader) + streams_size + hdr->vertex_data_size + hdr->index_data_size == size && "mesh sizes do not fill the blob");
     const uint32_t stride = mesh_stream_stride((const NtStreamDesc *)(data + sizeof(NtMeshAssetHeader)), hdr->stream_count);
     NT_ASSERT((uint64_t)hdr->vertex_count * stride == hdr->vertex_data_size && "mesh vertex_data_size != vertex_count * stride");
     static const uint32_t idx_elem_sizes[3] = {0, 2, 4};
@@ -3417,8 +3417,7 @@ uint32_t nt_gfx_activate_mesh(const uint8_t *data, uint32_t size) {
 uint32_t nt_gfx_activate_shader(const uint8_t *data, uint32_t size) {
     const NtShaderCodeHeader *hdr = (const NtShaderCodeHeader *)data;
     NT_ASSERT(hdr->stage <= NT_SHADER_STAGE_FRAGMENT && "shader stage invalid");
-    /* 64-bit sum: a corrupt code_size must not wrap the truncation check into a pass */
-    NT_ASSERT((uint64_t)sizeof(NtShaderCodeHeader) + hdr->code_size <= size && "shader blob truncated");
+    NT_ASSERT(hdr->code_size == size - sizeof(NtShaderCodeHeader) && "shader code_size differs from its blob");
     /* The source is consumed as a C string -- the builder always writes the trailing NUL */
     NT_ASSERT(hdr->code_size != 0 && data[sizeof(NtShaderCodeHeader) + hdr->code_size - 1] == 0 && "shader source not NUL-terminated");
     const char *source = (const char *)(data + sizeof(NtShaderCodeHeader));

@@ -190,8 +190,8 @@ modules follow those modules' own contracts.
 **What is checked.** Packs are trusted output of the engine builder. Before an activator runs, the
 resource core asserts the payload's common `{u32 magic; u16 version}` prefix and that the payload
 holds at least its type's header; a mismatch means a stale pack that needs a rebuild. An activator
-asserts only the structure its views address: sizes, counts, indices, layout. A mesh or shader payload may be
-longer than its parts; every other type must fit its size exactly. An activator checks no value except a clip's `duration`, which shapes the sample grid: the builder asserts values, and the pack
+asserts only structure: the parts fill the payload exactly, and counts, indices and layout fit. It checks no
+value except a clip's `duration`, which shapes the sample grid: the builder asserts values, and the pack
 checksum keeps them.
 
 **When it refuses.** An activator returns 0, and the asset becomes FAILED, only for a device or memory

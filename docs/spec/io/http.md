@@ -40,22 +40,20 @@ the caller's retry handles that. Progress counts the same bytes as
 ## Reference semantics
 
 The reference is the web backend. `nt_http` behaves like `fetch()`; the
-native backend approximates that with libcurl and is NOT byte-identical. The
-guarantees both backends share are the ones in this chapter (state semantics,
-decoded bytes, transport truncation → FAILED, empty body → `take_data` NULL/0,
-progress settling on the decoded size at DONE, method normalization,
-copy-at-call ownership). Everything else follows fetch() only approximately;
-the known divergences live in the table below. A newly found divergence is
-added to the table, with a test where one can reproduce it — it is not a bug unless it breaks a
-shared guarantee, and it is not silently "fixed" toward either side unless
-parity is cheap.
+native backend approximates that with libcurl and is NOT byte-identical. Both
+share what this chapter says outside the table below, which lists the known
+divergences. A newly found one is added to the table, with a test where one can
+reproduce it — it is not a bug unless it breaks a shared guarantee, and it is
+not silently "fixed" toward either side unless parity is cheap.
 
 ## States and results
 
 **DONE = a full response arrived with ANY HTTP status** (a 404
 body is data, not a transport error) — the caller checks `nt_http_status()`;
 **FAILED = transport error, timeout, idle stall, or a body that does not fit** (4 GiB, or no
-memory); a status may still be recorded.
+memory); a status may still be recorded. A body shorter than its Content-Length is FAILED, but neither backend
+reports a gzip stream that was cut short before the server counted it: that is DONE with the part that decoded.
+A caller that must have the whole body checks it itself, as a pack does by its checksum.
 `nt_http_response_headers()` returns `"name: value\n"` lines with lowercased names, valid
 until `nt_http_free`/`nt_http_shutdown`. `nt_http_update()` advances
 transfers. The game calls it once per frame, before `nt_resource_step` (see
@@ -78,10 +76,9 @@ native backend via `CURLOPT_ACCEPT_ENCODING` with curl's gzip/deflate decoders
 | Area | Web (reference) | Native (libcurl) |
 | --- | --- | --- |
 | 301/302 of a bodied non-POST (PUT/PATCH+body) | keeps method and body | re-issues as GET (`CURLFOLLOW_OBEYCODE`: anything sent via POSTFIELDS is curl POST mode) |
-| gzip stream cut short, with a Content-Length that matches | fetch FAILs (`ERR_CONTENT_DECODING_FAILED`) | tolerated: DONE with partial decoded bytes. Damaged data or a wrong CRC FAILs here too |
+| Wrong gzip CRC over data that decodes | DONE in Chromium and Firefox: they do not check it | FAILED |
 | Response header block shape | duplicates combined into one `", "`-joined line, names sorted, `Set-Cookie` hidden | wire order, one line per header |
-| Request header validation | forbidden names (Host, Cookie, Origin, ...) silently dropped, CORS applies, CR/LF in a value throws → FAILED | no validation; curl drops a header whose value is only spaces or tabs, and Authorization and Cookie after a redirect to another host |
-| obs-fold continuation lines (legacy servers) | browser unfolds them | folded line is dropped or emitted as a garbage header line |
+| Request header validation | forbidden names (Host, Cookie, Origin, ...) silently dropped, CORS applies, CR/LF in a value throws → FAILED | no validation; curl drops a header whose value is only spaces or tabs, and Authorization and Cookie after a redirect to another host or port |
 | Mid-transfer progress numbers | decoded stream bytes vs raw Content-Length | wire (possibly compressed) bytes |
 | Idle judgement after a long frame | the browser may run the frame before queued fetch() handlers, so bytes that already arrived can still count as idle | the update reads the socket, so bytes that already arrived always count as progress |
 | Relative URL | resolved against the page URL | no base: `/path` FAILs, and curl takes `dir` of `dir/file` for a host. Pass absolute URLs |
