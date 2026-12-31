@@ -476,7 +476,7 @@ static int kern_triple_compare(const void *a, const void *b) {
     return 0;
 }
 
-/* --- v4 point-based contour encoding (implicit midpoints, like TrueType) --- */
+/* --- Point-based contour encoding (implicit midpoints, like TrueType) --- */
 
 /* Variable-length delta size: 1 byte if fits in [-127,127], else 3 bytes (sentinel + int16) */
 static inline uint32_t varlen_size(int delta) { return (delta >= -127 && delta <= 127) ? 1 : 3; }
@@ -683,7 +683,7 @@ static uint32_t compute_curve_data_size(const stbtt_vertex *verts, int nv, uint3
     return (total_segs > 0) ? size : 0;
 }
 
-/* --- Write point-based contour data (v4) --- */
+/* --- Write point-based contour data --- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static void write_contour_data(const stbtt_vertex *verts, int nv, uint16_t contour_count, uint8_t *wp) {

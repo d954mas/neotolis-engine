@@ -346,17 +346,8 @@ rejects the bind with VAO 0. Vertex inputs die with a lost context
 and are not auto-restored: loss itself frees their pool slots, so a handle
 held across a loss goes stale and `nt_gfx_vertex_input_valid` reports false.
 A reconstructed mesh's vertex input is made on first use after restore; renderer
-caches validate on lookup and self-heal. This is the rule for baked objects — pipelines with their programs, vertex
-inputs and render targets, all assembled from other handles and remade by their
-users (renderer caches self-heal on lookup; the restore recipe remakes render
-targets), so a context loss frees their pool slots outright. Primary resources (buffers, textures,
-shaders) instead survive a loss as husks — pool slot alive,
-backend gone — because game code and resource names hold them through the loss
-window: textures already report readiness, and the restore recipe has their owners destroy the old handles
-explicitly. A stale shader, buffer or texture
-destroy logs an error and changes nothing. Applying a texture set containing a
-husk, binding a husk buffer, or writing into any husk asserts. Destroying handle 0 is a silent no-op
-for every primary type, so an owner whose create met a loss destroys without a check.
+caches validate on lookup and self-heal. Which other handles survive a loss is in
+[Context Loss](context-loss.md#which-handles-survive).
 
 **Program / pipeline split.** The program, internal to gfx, is the linked (vertex, fragment) pair
 and owns everything that follows from linking: sampler units and uniform block
@@ -1080,7 +1071,10 @@ restore error and is retried by a later begin_frame.
 
 A loss inside an iteration latches at the first backend call that fails on it:
 the frontend sets `g_nt_gfx.context_lost` without a query of its own
-and ends `CONTEXT_LOST`, and every later call takes its lost path.
+and ends `CONTEXT_LOST`, and every later call takes its lost path. The execution of
+recorded commands in end_frame creates no objects and latches nothing, except a replay
+frame's content reads ([Resource contents](#resource-contents)); the next
+begin_frame latches that loss.
 
 A dying GPU fails calls before the browser reports the loss: Chromium flips
 `isContextLost` from a posted task, so no query inside the failed call can see it, and the failure looks
@@ -1099,7 +1093,10 @@ pipeline and vertex input built on it end `CONTEXT_LOST` instead of asserting on
 their 0 dependencies, and the draws take the lost path too. Operations issued
 before the latch are issued and do nothing on a lost context. The tables stay until the
 begin_frame that takes the lost event, so the recorded stream and capture stay
-consistent; a frame can see `context_restored` and a new latched loss together.
+consistent, and dead backend records stay until the restore. The backend tables are indexed by the frontend pool
+slot, and a create into an occupied record asserts. A husk's destroy frees only the pool slot: after a
+restore its old GL name may belong to a new object. A sampler whose recreate meets the loss keeps its stable id, and
+a texture whose default sampler met it is not made; a frame can see `context_restored` and a new latched loss together.
 `nt_gfx_init` latches the same way when its capability probe meets a loss, so
 nothing is made from the caps of a probe that learned nothing.
 On a lost context pass calls keep their sequencing asserts and record nothing:
@@ -1108,8 +1105,8 @@ pass check, and `end_pass` closes the pass (its END is a backend no-op without a
 
 A backend call that reports a failure (a create, a link, a readback, a lazy sampler recreate at
 bind or on a cache hit) is treated as a lost context: the loss latches as above and the operation ends
-`CONTEXT_LOST`. On a live context each is a bug. A GL object that cannot be named (see
-[API contracts, Render-target handles](../core/api-contracts.md#render-target-handles)) and a readback GL error
+`CONTEXT_LOST`. On a live context each is a bug. A GL object that cannot be named (WebGL creates null only on a lost
+context, and native `glGen*` does not run out of names) and a readback GL error
 assert in the GL backend at once; the other three assert as above. The engine's attachment formats are required framebuffer
 formats of GLES 3.0 ("Required Framebuffer Formats": `RGBA8`, `R8`, `DEPTH16`, `DEPTH24`, `DEPTH32F`;
 `EXT_color_buffer_float` makes single-sample `RGBA16F` one too, and creation checks that its
@@ -1626,7 +1623,7 @@ input after a loss in the frame.
 
 | Label | Fields | Written |
 |---|---|---|
-| `mesh` | `material`, `mesh`; `drop`: `pipeline not ready`, `context lost`, `mesh not ready` | before each run of `draw_list`, `draw_list_skinned` and each direct mesh draw; a deformation-only split notes the same pair again |
+| `mesh` | `material`, `mesh`; `drop`: `pipeline not ready`, `context lost`, `mesh not ready` | before each run of `draw_list` and each direct mesh draw, skinned ones included; a deformation-only split notes the same pair again |
 | `sprite` | `material`, `page` (a texture HANDLE); `drop`: `pipeline not ready` | before each immediate emit of a live region and each `draw_list` run; a merged emit keeps its note before a `CACHE` draw |
 | `text` | `material`, `font`; `drop`: `pipeline not ready`, `font not loaded`, `font texture not ready` | once per non-empty `draw_n` call |
 | `shape` | none; `drop`: `pipeline not ready` | before each shape draw of a flush, or once for a non-empty flush whose pipelines are not ready |

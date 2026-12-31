@@ -69,7 +69,7 @@ exposes them via per-entity accessors and a bulk view (see header
 
 ### Identity
 
-Sprite identity is a region reference, `nt_atlas_region_ref_t {name_hash, atlas}`.
+Sprite identity is a [region reference](../assets/runtime-formats.md#region-references).
 It survives atlas replacement, context restore and region renumbering.
 
 The runtime additionally caches:
@@ -91,10 +91,9 @@ region and for every animation frame. It resolves the name at once when the atla
 is published (one hash probe); otherwise the sprite stays unresolved until the first
 `nt_sprite_comp_sync_resources()` after the atlas publishes.
 
-A replacement or restored atlas is a new object with its own region indices: sync
-finds the name again in it. A name the new object lacks leaves the sprite unresolved,
-keeping its reference so a later object can resolve it. Game state holds region
-names, never region indices.
+When the atlas is replaced or restored, sync finds the name again in the new object. A
+name the new object lacks leaves the sprite unresolved,
+keeping its reference so a later object can resolve it. A reference without an atlas asserts.
 
 ### Origin override and flip
 
@@ -140,7 +139,7 @@ Resolution is explicit, not renderer-driven magic:
   the atlas object, which such a step may destroy. A `clear` or `nt_resource_bind`
   between the sync and the draw is legal and shows after the next step and sync. A
   sprite bind resolves its own row at once when the atlas is ready and needs no sync
-- sprite render-item build skips unresolved sprites
+- the game's render-item build skips unresolved sprites: `nt_sprite_renderer_draw_list` asserts on one
 
 ### Bulk iteration
 
@@ -159,8 +158,8 @@ Sprite is a separate render kind, not a special mode of mesh.
 
 ## Text component
 
-> **Status:** the text component module does not exist yet — only the
-> `nt_font` module backing it is implemented (`engine/font/nt_font.h`).
+> **Status:** the text component module does not exist yet; [`nt_font`](font.md) and
+> `nt_text_renderer` do.
 > The shape below describes the planned component.
 
 ```text
@@ -168,8 +167,6 @@ text_comp fields (planned):
   font   nt_font_t   /* handle from nt_font_create */
   text   StringId    /* intern-table reference, design TBD */
 ```
-
-`nt_font_t` is a pool-backed handle to a font instance. A font instance owns one GPU curve texture and a glyph cache with one texture row per slot (see the resource chapter, "NT_ASSET_FONT binary format"). Font data is one owned payload that merges every `nt_font_fill`, for example disjoint Latin and CJK subsets from separate packs. Overlaps assert; the builder selects ranges. Glyphs are decoded and uploaded to GPU on first lookup, not on asset load.
 
 StringId references a string in a string pool/intern table (detail deferred to implementation phase).
 

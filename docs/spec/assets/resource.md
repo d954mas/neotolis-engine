@@ -2,11 +2,11 @@
 
 A pack is a file with a list of assets. A name is what the game draws with. The
 game decides which asset stands under a name, and an asset lives while at least
-one name points at it. Covers packs, names, replacement, callbacks, owned asset
-data, context loss, asset types with the NT_ASSET_FONT and NT_ASSET_ATLAS binary
-formats, and `nt_hash` identity hashing.
+one name points at it. Covers packs, names, replacement, activators, owned asset
+data, what the registry does after a context loss, asset types, and `nt_hash`
+identity hashing.
 
-Related: [Async Loading](async-loading.md), [Pack Format](ntpack.md), [Builder Architecture](../builder/builder.md)
+Related: [Async Loading](async-loading.md), [Pack Format](ntpack.md), [Runtime Formats](runtime-formats.md), [Context Loss](../render/context-loss.md), [Builder Architecture](../builder/builder.md)
 
 ## Model
 
@@ -48,7 +48,7 @@ nt_material_step(); /* when the game has materials */
 | Switch back and forth | keep both packs open and `assign_all` the wanted one: no read, but both files stay in memory |
 | Leave a level | `unload(A)`, then load B as above |
 | Replace a level without empty names | `open(B)`. Once READY: `assign_all(B)`, `close(B)`. Once `get_state` of B's names is READY: `unload(A)` drops what only A had |
-| Context loss | `nt_resource_restore_gpu()` once |
+| Context loss | `nt_resource_restore_gpu()` once, before the step; the rest is in [Context Loss](../render/context-loss.md) |
 | Take a changed file | `unload(A)`, `open(A)` in one frame, then as First load, but fill only the fonts that are still empty. `assign_all(A)` also takes back names given to other packs since |
 | Retry a FAILED pack | `retry(A)`. After a failed first load go on as First load once READY; after a failed reread the names fill by themselves. If the log says that the file differs from the one first read, use the row above |
 | Object made by the game | `bind(name, handle)`. Before destroying the object, `clear` the name or bind another object, which may be drawn with at once |
@@ -67,8 +67,7 @@ asserts. Declaring loads nothing.
 
 `NT_RESOURCE_MAX_SLOTS` (default 2048) counts every name declared during the registry
 lifetime, `assign_all` included: names are never recycled. The storage is preallocated and
-exhausting it asserts. The compile-time range is `1..UINT32_MAX / 2` because the name map
-has two buckets per slot. Equal handle numbers across registry lifetimes do not imply the
+exhausting it asserts. Equal handle numbers across registry lifetimes do not imply the
 same name.
 
 | Call | Effect | Visible |
@@ -170,423 +169,96 @@ The builder writes canonical ownership into the manifest: compatible entries wit
 encoded bytes share one runtime object within one pack. Names assigned to any of them share
 that object, and it lives until the last of those names leaves. Sharing never crosses packs.
 
-### Resource callback contract
+## Activators
 
-Activate and deactivate callbacks must not step the registry, change packs, names or type
-registrations, or restore: the step borrows registry state while it calls them. They may use
-their arguments; an activator may also call `nt_resource_sibling_bytes`. Calls into other engine modules follow
-those modules' own contracts.
+An activator turns the bytes of an entry into a runtime object; a deactivator destroys it.
 
-### Startup type registration
-
-`nt_resource_register_type(type, activate, deactivate)` sets the callbacks of a type; both are
-required. Register each type once after resource init and before the first
-assignment of an entry of that type, which asserts without an activator. A repeated
-registration asserts, including an identical one. Opening a pack with unregistered types is
+**Registration.** `nt_resource_register_type(type, activate, deactivate)` sets both callbacks of a
+type; both are required. Register a type once, after resource init and before the first
+assignment of an entry of that type: an assignment without an activator asserts, and so does a
+second registration, an identical one included. Opening a pack with unregistered types is
 legal: nothing is created until it is assigned. Bound objects need no registration.
 
-Atlas init (`nt_atlas_init`) and skeletal assets init (`nt_skeletal_assets_init`) register their
-own types. The game registers the gfx and BLOB activators it uses. Font init is independent of
-the registry.
+`nt_atlas_init` and `nt_skeletal_assets_init` register their own types. The game registers the
+gfx and BLOB activators it uses.
 
-Packs are trusted output of the engine builder. Before an activator runs, the
-resource core asserts the payload's common `{u32 magic; u16 version}` prefix and
-its header size against the asset type's format; a mismatch means a stale pack
-that needs a rebuild. An activator asserts only the structure its views address
-(sizes, counts, indices, layout). It returns 0, and the asset becomes FAILED, only for
-device or build limits such as a texture above the GPU's maximum size or a lost context. A
-refused asset is tried again when it is assigned again or, for a GPU type, after `nt_resource_restore_gpu`.
-An asset that waits for a FAILED pack reports FAILED too, until the pack is opened again or the next
-restore rereads it.
+**What the callbacks may do.** They must not step the registry, change packs, names or type
+registrations, or restore: the step borrows registry state while it calls them. They may use
+their arguments; an activator may also call `nt_resource_sibling_bytes`. Calls into other engine
+modules follow those modules' own contracts.
 
-FONT and ATLAS_PAGE entries are input bytes: they have no activator and never stand under a
-name. The game reads a font through `nt_resource_entry_bytes`, an atlas's activator its pages through
-`nt_resource_sibling_bytes`; both assert the header first.
+**What is checked.** Packs are trusted output of the engine builder. Before an activator runs, the
+resource core asserts the payload's common `{u32 magic; u16 version}` prefix and that the payload
+holds at least its type's header; a mismatch means a stale pack that needs a rebuild. An activator
+asserts only structure: the parts fill the payload exactly, and counts, indices and layout fit. It checks no
+value except a clip's `duration`, which shapes the sample grid: the builder asserts values, and the pack
+checksum keeps them.
 
-### Owned asset data
+**When it refuses.** An activator returns 0, and the asset becomes FAILED, only for a device or memory
+limit, such as a texture above the GPU's maximum size, a lost context or a failed staging allocation. A refused asset is
+tried again when it is assigned again or, for a GPU type, after `nt_resource_restore_gpu`.
 
-An activator turns the payload into a self-contained runtime object and never reads the pack
-bytes again. MESH owns GPU buffers; the skeletal types (`NSKL`, `NSKN`, `NANM`,
-`nt_skeletal_assets` in `engine/skeletal`) own one CPU allocation per canonical asset (NANM: the
-decoded clip, not the payload). BLOB owns its payload bytes. ATLAS owns one allocation for its
-regions and geometry plus its page textures.
+**Input entries.** FONT and ATLAS_PAGE entries have no activator and never stand under a name: other
+objects read their bytes. The game reads a font through `nt_resource_entry_bytes`, an atlas's
+activator its pages through `nt_resource_sibling_bytes`. Both assert the payload's header the same way.
+
+## Owned asset data
+
+A runtime object is self-contained: after its activator returns, nothing reads the pack bytes. The
+[table of types](#asset-types) lists what each object owns.
 
 The registry calls `deactivate` once for each object: in the step when no name needs it or, for a GPU
-type, in the step after `nt_resource_restore_gpu`, and at shutdown. It never destroys a bound object.
+type, in the step after `nt_resource_restore_gpu`, and at shutdown.
 
 `nt_blob` owns a fixed-capacity generational pool independent of the registry.
 The game calls `nt_blob_init(max_blobs)` and registers `nt_blob_activate` /
 `nt_blob_deactivate` for BLOB entries. `nt_blob_create` copies caller bytes,
 `nt_blob_read` returns an immutable view until destroy or module shutdown,
-and `nt_blob_destroy` frees it. An empty BLOB has a valid handle and {NULL, 0}
-view. Stale reads/destroys and pool/OOM failures assert; destroying zero is a no-op.
+and `nt_blob_destroy` frees it. An empty BLOB has a valid handle and a {NULL, 0}
+view. Stale reads and destroys, an exhausted pool and OOM assert; destroying zero is a no-op.
 The resource registry shuts down before the BLOB pool so deactivation can finish.
 
-## Memory
+## Context loss
 
-Owned FONT and BLOB data have separate construction and steady-state costs. With
-source pack size P and owned payloads totaling C (each font's merged copy of
-its fills, one per canonical BLOB), those bytes occupy P + C while the pack is
-resident and C after close. BLOB aliases share their canonical copy;
-separate font objects own separate payloads. Glyph caches, GPU textures, registry
-storage and allocator overhead are additional. A font fill temporarily holds
-the caller's new bytes, the font's old copy and the merged copy.
+Only what the registry does; the whole recovery is in [Context Loss](../render/context-loss.md).
 
-## GPU context loss recovery
+`nt_resource_restore_gpu` empties at once the names that show an asset of a GPU type (MESH, TEXTURE, SHADER_CODE,
+ATLAS). The next step destroys the dead objects and resets every asset of these types, FAILED ones included. Assignments
+stay, so that step and the following ones create the assets again under the same names, with new handles and within the
+activation budget. Assets that no name points at do not come back.
 
-`nt_gfx_begin_frame`, the first gfx call of each host iteration, restores the
-context and sets `g_nt_gfx.context_restored` until the next begin_frame. Detection
-follows the browser's loss events, so a loss and restore between two iterations
-still takes this path
-([frame observation](../render/architecture.md#frame-observation)). The game
-sees the flag before its resource step and before it builds anything for the
-iteration, so no render decision of the iteration describes the dead context.
-
-At the start of the iteration, right after `nt_gfx_begin_frame` and before the
-frame's first pass, `nt_resource_step()` and `nt_font_step()`, when
-`context_restored` is true, the game:
-
-- calls the restore entry point of every active GPU-owning module, and destroys and
-  recreates its own GPU objects
-- calls `nt_resource_restore_gpu()` once
-
-It then runs its resource step and renders the iteration normally. Assets that
-are not ready yet are handled by the normal readiness gates, as during loading.
-
-The loss has already freed every program, pipeline, vertex input and render target, so a pipeline handle kept by the game
-is stale: overwrite it, there is nothing to destroy. Restore entry points discard queued work without flushing:
-work queued before the loss names pipelines and vertex inputs the loss freed.
-
-No step needs pool headroom over the steady state: every rebuild destroys before
-it recreates.
-
-Restore entry points leave never-initialized or explicitly shut-down modules
-untouched, so a game may call all of them without activating unused renderers.
-
-`nt_shape_renderer`, `nt_postfx_blur` and `nt_postfx_present` keep shaders of embedded sources and make them and their
-pipelines again inside their restore entry points. Until those links finish (at startup and
-after a restore), shape flush drops its queued shapes, `nt_postfx_blur_gaussian`
-validates its pass, records nothing and returns false, leaving `dest` unwritten, and
-the `nt_postfx_present` draws record nothing; while only the FXAA shaders link, its FXAA draw presents
-the copy. A loss during a restore latches in
-gfx, and the next context restore calls the entry points again; owners keep no
-retry state. `nt_mesh_renderer`, `nt_sprite_renderer`, and `nt_text_renderer` draw with the materials' pipelines,
-which `nt_material_step` brings back. The
-mesh, sprite and text renderers have no restore entry point: they
-own no buffer and no pipeline, the sprite and text vertex-input
-caches validate on lookup and recreate what the loss freed, and meshes make
-their vertex inputs again on first use
-([render architecture, Vertex inputs](../render/architecture.md#vertex-inputs)).
-Frame storage needs no game restore: the `nt_gfx_begin_frame` that restores the
-context makes new frame buffers, and that frame's allocations reach them.
-Draw entry points that check handles before gfx (`nt_mesh_renderer_draw`,
-`nt_mesh_renderer_draw_skinned`, `nt_mesh_renderer_draw_list`,
-`nt_postfx_blur_gaussian`, `nt_postfx_present_copy`, `nt_postfx_present_fxaa`) return at
-once while `g_nt_gfx.context_lost`, so a game may keep calling them through a loss,
-including after a restore that met a second loss and left handles 0.
-
-Every restore entry point is an inactive no-op and returns void. GPU creation
-inside it runs in a straight line: a loss latches in gfx and the next context
-restore calls it again, and a failure on a live context asserts.
-
-Materials survive the loss: their handles do not change, so ECS components, the UI context
-and game-side structures need no re-binding. `nt_material_ready` is false until their pipelines link again and
-their textures, or the placeholder, are back.
-
-`nt_resource_restore_gpu` empties at once the names that show an asset of a GPU type. The
-engine fixes the GPU types per asset type: MESH, TEXTURE, SHADER_CODE and ATLAS. The next step
-deactivates their objects (destroying a dead gfx handle skips the backend) and resets every asset of
-these types, FAILED ones included. Assignments stay, so that step and the following ones create the assets
-again under the same names, within the activation budget. Only assets under names come back. ATLAS is a GPU type because it
-owns its page textures: a restore destroys the object and builds a new one, with a new handle. A
-font retains its own compact payload and has no resource object; BLOB and skeletal objects are
-CPU-only. None of them is retired or rebuilt. `nt_font_step` rebuilds glyph
-textures locally; call it after `nt_gfx_begin_frame` and before any render pass.
-No refill or source reread is needed.
-
-A closed pack is reread, and a FAILED one tried again, only if a name waits for one of its assets. The bytes go
-again once those assets are created. A failed attempt is
-repeated as the game set for that URL ([Retries](async-loading.md#retries)). A pack that is loading when the context is lost goes on loading. If a loss catches a name between two
-assets, whichever is created first is shown, and the assigned one replaces it when ready.
-
-Materials with pack shaders come back without game code: the resource step creates the shaders again within its
-activation budget, starting with the restored iteration's own step, and `nt_material_step` after it takes their
-new pipeline. An open pack's assets return on the next steps within the activation
-budget; a closed pack must download first. Rebuild resource-dependent render state when the
-names are ready.
-
-The mesh, sprite and text renderers skip a material whose pipeline is not ready
-(a shader is missing, the link runs, or the context was lost). The skip is normal runtime state, not a
-caller error: `nt_sprite_renderer_set_material` and `nt_text_renderer_set_material` accept such a material, and
-draws with it do nothing until its pipeline is ready.
-
-`nt_resource_restore_gpu()` leaves bound objects alone. The game destroys its own dead object,
-creates a new one from its source data and binds it again, a shader made at run time too. Clear the
-name before destroying a live object it shows: otherwise the name keeps showing a dead handle. Binding
-drops the name's assignment, so do not bind a temporary stand-in under the name of a pack asset: textures have the
-[placeholder](../render/material.md#placeholder-texture), and for other types the game keeps the stand-in in its own
-variable and draws with it until the name is ready.
-
-Render targets and their attachment textures are game-owned: a loss frees the
-targets and leaves the textures as husks, and after restore the game destroys
-the husks, makes new textures and targets, and redraws their contents; see
-[API contracts: Render-target handles](../core/api-contracts.md#render-target-handles).
+- An open pack has its bytes. A closed one is [read again](async-loading.md#rereading-a-closed-pack) if a name waits for
+  one of its assets. A pack that was loading goes on loading.
+- If the loss catches a name between two assets, whichever is created first is shown, and the assigned one replaces it
+  when ready.
+- Bound objects are left alone: they are the game's. Do not bind a temporary stand-in under the name of a pack asset,
+  because binding drops the assignment. Textures have the [placeholder](../render/material.md#placeholder-texture); for
+  other types keep the stand-in in a variable of the game until the name is ready.
 
 ## Asset types
 
-```c
-typedef enum {
-        NT_ASSET_MESH = 1,
-        NT_ASSET_TEXTURE = 2,
-        NT_ASSET_SHADER_CODE = 3,
-        NT_ASSET_BLOB = 4,  /* generic binary data (game-defined) */
-        NT_ASSET_FONT = 5,  /* font glyph data (Slug format) */
-        NT_ASSET_ATLAS = 6, /* atlas region metadata (vertices + UVs + origin) */
-        NT_ASSET_SKELETON = 7,     /* skeleton rig (NSKL) */
-        NT_ASSET_SKIN_BINDING = 8, /* skin binding: palette remap + inverse binds (NSKN) */
-        NT_ASSET_CLIP = 9,         /* animation clip (NANM) */
-        NT_ASSET_ATLAS_PAGE = 10,  /* atlas page: texture payload read by its atlas, no activator */
-    } nt_asset_type_t;
-```
+`nt_asset_type_t` in `shared/include/nt_pack_format.h` lists the types; `NT_ASSET_LAST` is the highest one.
+Declaring a name or registering a callback for a type outside the list asserts, as the
+[pack parser](ntpack.md#runtime-parsing) does.
 
-`NT_ASSET_LAST` is the highest defined type; the pack parser and `nt_resource_declare` assert on 0 and on
-a type above it. The three skeletal formats are specified in
-[Skeletal animation, Builder, codec, wire formats](../skeletal/skeletal-animation.md#builder-codec-wire-formats).
+| Type | Object under a name | Kind | Format |
+| --- | --- | --- | --- |
+| MESH | gfx mesh: its GPU buffers | GPU | [Mesh wire layout](runtime-formats.md#mesh-wire-layout) |
+| TEXTURE | gfx texture | GPU | [Texture activation](runtime-formats.md#texture-activation-ttex) |
+| SHADER_CODE | gfx shader, one stage | GPU | `nt_shader_format.h` |
+| BLOB | `nt_blob_t`: a copy of the game's bytes | CPU | `nt_blob_format.h` |
+| FONT | none | input | [Font payload](runtime-formats.md#font-payload-font) |
+| ATLAS | `nt_atlas_t`: regions, geometry and its page textures | GPU | [Atlas](runtime-formats.md#atlas-atls) |
+| SKELETON, SKIN_BINDING, CLIP | skeletal view: one CPU allocation; a clip owns its decoded rows | CPU | [Skeletal wire formats](../skeletal/skeletal-animation.md#builder-codec-wire-formats) |
+| ATLAS_PAGE | none | input | texture payload, see [Atlas](runtime-formats.md#atlas-atls) |
 
-Additional types (material, audio) will be added as needed.
-
-### NT_ASSET_FONT binary format
-
-`nt_font_init(desc)` initializes an independent font pool. It needs no resource
-registry. The descriptor requires positive `max_fonts`; invalid arguments,
-double initialization and allocation failure assert. Each `nt_font_t` owns one
-compact payload: the merge of all its fills, at most 65535 glyphs.
-`nt_font_create` asserts on invalid configuration, pool exhaustion and allocation
-failure.
-
-`nt_font_fill(font, bytes, size)` merges one trusted FONT payload synchronously:
-a linear merge of both sorted glyph tables, then the old copy is freed.
-The caller may free its input after return. Fill before `nt_ui_begin` of a frame
-that lays out its text. Existing glyphs and GPU cache rows stay valid. Overlapping
-codepoints, incompatible units-per-em/ascent/descent/line-gap, kern data or kern
-indices outside the payload, more than 65535 glyphs, invalid headers and OOM
-assert before publication. The first fill owns decoration
-metrics. Ranges are selected in the builder; runtime replacement is not provided
-yet. Destroy and shutdown free the owned copy.
-
-FONT pack entries are input bytes, with no activator and no name.
-`nt_resource_entry_bytes(pack, entry, &size)` reads an entry of an open pack without I/O or
-activation; it returns NULL and size 0 when the pack is not ready or has no such entry, and asserts the
-entry's magic, version and minimum size. The view is borrowed until close or shutdown: the game fills
-its font before closing the pack.
-
-A first fill or a fill that adds glyphs advances the global `nt_font_content_epoch`
-and clears only the font measurement cache; a later empty fill changes nothing. CPU data survives GPU context loss, so texture recovery needs
-no pack read. UI compares the epoch before layout; see [font measurements](../ui/nt-ui.md#font-measurements).
-
-Builder produces font assets from TTF/OTF sources. Binary layout:
-
-```
-NtFontAssetHeader (24 bytes)
-  magic:               u32   (0x544E4F46 "FONT")
-  version:             u16   (5)
-  glyph_count:         u16
-  units_per_em:        u16
-  ascent:              i16
-  descent:             i16   (negative)
-  line_gap:            i16
-  underline_position:  i16   (post.underlinePosition, font units)
-  underline_thickness: i16   (post.underlineThickness, font units)
-  strikeout_position:  i16   (OS/2.yStrikeoutPosition, font units)
-  strikeout_size:      i16   (OS/2.yStrikeoutSize, font units)
-
-NtFontGlyphEntry[glyph_count] (24 bytes each, sorted by codepoint for bsearch)
-  codepoint:    u32
-  data_offset:  u32   (byte offset from header start)
-  advance:      i16
-  bbox:         i16 x4 (x0, y0, x1, y1)
-  curve_count:  u16
-  kern_count:   u16
-  _reserved:    u8 x2
-
-Per-glyph data (at data_offset):
-  NtFontKernEntry[kern_count] (4 bytes each, sorted by right_glyph_index)
-    right_glyph_index: u16
-    value:             i16
-  Contour data (first point int16, then int8 deltas with an int16 escape; one bit per point marks it as on the curve)
-```
-
-Runtime does not parse TTF. Glyph contours are delta-encoded quadratic Bezier curves (lines promoted to degenerate quadratics). At lookup time, contours are decoded into float control points, decomposed into horizontal and vertical bands, and uploaded to a GPU texture for Slug-style vector rendering. Glyphs are cached with LRU eviction — not immutable once loaded.
-
-**Glyph cache.** A font has `max_glyphs` cache slots (2..2048: the WebGL2
-guaranteed texture size) and one RGBA16F curve texture with a row per slot
-(`NT_FONT_GLYPH_TEXELS` = 2048 texels, 16 KB). A row starts with one header
-texel per band, `(y_start, y_count, x_start, x_count)`, followed by the
-band-sorted curves; evicting a slot frees its row, so the cache never clears
-itself for space. Slot 0 holds tofu, generated by the first `nt_font_fill`
-with a ready texture. After texture recovery, `nt_font_step` regenerates it
-from the retained metrics.
-
-- A miss takes a never-used slot, else the least recently used slot not looked
-  up in the current gfx frame (since `nt_gfx_begin_frame`): that frame's
-  recorded draws may still sample those rows.
-- If every slot is in use this frame, the lookup returns tofu and warns once
-  naming `max_glyphs`. The glyph set depends on content the game does
-  not control (player text, localisation), so this is recoverable.
-- The whole cache is cleared only inside `nt_font_step`: after texture
-  re-creation. Call it once per frame
-  before any text.
-
-Bands only speed up the shader's curve search: more bands mean fewer curves per
-pixel and cost only texels of the already reserved row. A glyph starts at
-`NT_FONT_MAX_BANDS` (16) and halves its bands until header and curves fit its
-row; its cache entry carries its own `band_count`, and the runtime warns once
-when a glyph drops bands. At one band a glyph needs one header texel plus at most
-four texels per curve, so `NT_FONT_MAX_CURVES_PER_GLYPH`
-(`(NT_FONT_GLYPH_TEXELS - 1) / 4` = 511) curves always fit. The builder asserts
-on a larger glyph and logs its codepoint, and glyph decode asserts the bound.
-
-Within a band the curves are sorted by descending maximum coordinate along the
-band's ray (x for horizontal bands, y for vertical bands). The fragment shader
-relies on this order: it stops at the first curve that lies more than half a
-pixel behind the sample, as reference Slug does. Keys come from the float32
-curves; FP16 rounding is monotone, so the order also holds for the uploaded
-values.
-
-Emboldening adds curves (reflex-corner joins, resolved self-intersections). An emboldened outline that
-outgrows `NT_FONT_MAX_CURVES_PER_GLYPH` would be cut and leak fill, so that
-variant is drawn at regular weight and the runtime warns once with the codepoint.
-
-Curve coordinates use round-to-nearest-even FP16. Band membership includes the
-FP16 rounding error bound (maximum absolute control coordinate / 2048 per axis).
-The text vertex carries the undilated bbox corner and the world offsets of 1024
-font units along the glyph's axes. `SlugVertex()` moves each corner out by the
-corresponding font-unit padding plus half a screen pixel, the reach of the
-coverage falloff (`0.5 * fwidth` of the em coordinate), computed from the view
-matrix and the viewport size in physical pixels. The padding is therefore half a
-pixel for any local unit, scale, rotation and view. Sample coordinates expand with
-the quad, while the undilated bbox still defines the shader's bands. Layout
-metrics stay unchanged.
-
-Limits of the padding:
-
-- The half-pixel part is at most 1024 font units, which keeps a side-on glyph
-  finite; the FP16 margin adds to it. A font of 16384 units per em loses edge
-  antialiasing below about 8 pixels per em; up to 8192 units per em nothing
-  readable is affected.
-- The axes are FP16. A model column times the size, after the oblique lean,
-  must stay below 65504 / 1024 × `units_per_em` (about 63.97 ×) world units per
-  em, which `draw_n` asserts. Below about 6e-8 × `units_per_em` (0.12 mm at 2048
-  units per em in metres) an axis flushes to zero and the glyph is drawn
-  unpadded: same shape, no edge antialiasing.
-- Under perspective it is the derivative at the corner, so panels seen at more
-  than about 85 degrees from their normal lose a little of the falloff.
-- Under MSAA the samples outside the quad drop out, so edge pixels of text drawn
-  into a multisampled target come out slightly lighter.
-
-**Decoration metrics.** The 24-byte header ends with four `int16` decoration-metric fields (`underline_position`, `underline_thickness`, `strikeout_position`, `strikeout_size`). The builder reads these raw from the source font's `post` (`underlinePosition`@8, `underlineThickness`@10) and `OS/2` (`yStrikeoutSize`@26, `yStrikeoutPosition`@28) tables (big-endian, UPM-rescaled with the other metrics); when a table is absent it bakes a metric-correct heuristic (underline just below baseline, strike near mid x-height) so the runtime never sees garbage. This keeps decoration metrics in the builder — the runtime stays a parser-free safety net.
-
-**Fill checks.** Fill asserts the structure listed in the font section above. Contour bytes, coordinates and metric values are trusted builder output; glyph decode asserts each glyph's point and curve counts on first use. Shared glyph payloads, trailing padding and zero-curve glyphs are valid.
-
-### NT_ASSET_ATLAS binary format
-
-Builder produces atlas assets from a set of sprite PNGs (or raw RGBA buffers). One atlas yields **two kinds of pack entries** in the same pack: a single `NT_ASSET_ATLAS` blob with region metadata, plus N `NT_ASSET_ATLAS_PAGE` entries (named `<atlas>/tex0`, `<atlas>/tex1`, …) in the texture payload format. Pages are inputs of their atlas: they have no activator, no name in the registry and no generated asset constant, and the common header check covers them like a texture.
-
-Binary layout (`shared/include/nt_atlas_format.h`, packed, **v9**):
-
-```
-NtAtlasHeader (32 bytes)
-  magic:               u32  (0x534C5441 "ATLS")
-  version:             u16  (9)
-  region_count:        u16  (one entry per source sprite)
-  page_count:          u16  (number of texture pages)
-  _pad:                u16
-  vertex_offset:       u32  (byte offset from header start)
-  total_vertex_count:  u32
-  index_offset:        u32  (byte offset from header start)
-  total_index_count:   u32
-  inverse_pixels_per_unit: f32 (positive finite atlas scale)
-
-page_ids[page_count]: u64
-  Each entry is nt_hash64_str("<atlas_name>/tex<N>"), the resource_id of an
-  NT_ASSET_ATLAS_PAGE entry in the same pack.
-
-NtAtlasRegion[region_count] (48 bytes each; also the runtime nt_texture_region_t)
-  name_hash:      u64   (xxh64 of region name)
-  vertex_start:   u32   (index into positions and UV arrays; regions may share a span)
-  index_start:    u32   (index into the index array)
-  origin_x:       f32   (pivot X, normalized over source_w — 0.5 = centre, 1.0 = right edge.
-                         Values outside [0, 1] are allowed for off-frame pivots. Source-space
-                         NOT trim-space — stable across animation frames with varying trim bounds.)
-  origin_y:       f32   (pivot Y, normalized over source_h, in y-up source space.
-                         0.0 = bottom edge, 1.0 = top edge. Builder converts at write
-                         time: origin_y = 1 - origin_y_png.)
-  source_w:       u16   (original image width in pixels, pre-trim)
-  source_h:       u16   (original image height in pixels, pre-trim)
-  trim_offset_x:  i16   (pixels stripped from the left edge during alpha trim)
-  trim_offset_y:  i16   (pixels stripped from the BOTTOM edge in y-up source space.
-                         Builder converts at write time:
-                         trim_offset_y = source_h - trim_y_png - trim_h.)
-  vertex_count:   u8    (vertices for this region; ≤ max_vertices)
-  index_count:    u8    (triangle indices for this region; ≤ 255)
-  page_index:     u8    (which texture page)
-  transform:      u8    (D4 element VALUE 0..7, encoded flipH=bit0, flipV=bit1,
-                         diagonal=bit2 — not a mask; the mask domain is
-                         allowed_transforms, where mask bit i permits stored VALUE i.
-                         Exporter metadata only — UVs are already baked. Stores
-                         compose(placement, relative), so two regions sharing one
-                         placement may carry different values.)
-  flags:          u8    (builder-authored render hints, e.g. NT_ATLAS_REGION_FLAG_QUAD_*;
-                         bit 3 reserved. The ring is stored rotated to its
-                         lexicographically smallest vertex, so the same image yields
-                         the same hint however it was produced.)
-  _pad0:          u8    (alignment padding for uint16 slice9_lrtb)
-  slice9_lrtb[4]: u16   (slice9 borders [left, right, top, bottom] in pixels;
-                         all zero = no slice9. Non-zero values signal 9-cell
-                         stretching at runtime — no separate flag bit needed.
-                         Slice9 sprites are never alpha-trimmed and always use
-                         RECT shape.)
-  _reserved2[2]:  u8    (must be zero)
-
-float positions[total_vertex_count][2] (8 bytes each, at vertex_offset)
-  Source-space corner coordinates in game units, y-up:
-    x = (local_x + trim_offset_x) * inverse_pixels_per_unit
-    y = (local_y + trim_offset_y) * inverse_pixels_per_unit
-  Trim and atlas scale are baked by the builder. Origin is not baked.
-
-NtAtlasUv[total_vertex_count] (4 bytes each, immediately after positions)
-  atlas_u:   u16  (normalized 0..65535 over atlas page width)
-  atlas_v:   u16  (normalized 0..65535 over atlas page height, y-down;
-                   atlas page texture data is uploaded top-row-first)
-
-uint16[total_index_count] (at index_offset)
-  Triangle list, indices local per region (0 .. vertex_count-1).
-  Builder pre-swaps each triangle's last two indices at pack time (a,b,c)→(a,c,b)
-  so the in-blob winding is world-CCW after y-up vertices are read directly. This
-  lets sprite materials use cull_mode = BACK without per-game opt-outs.
-  Runtime adds the region's staging-buffer base to each local index.
-```
-
-The atlas activator builds one immutable `nt_atlas_t` object from a fixed pool whose capacity the game passes to `nt_atlas_init(max_atlases)`; the capacity counts every atlas under a name plus the ones being replaced, SD and HD together during a switch. Activation runs in this order; a failed assert never continues, so no step undoes the state made before one:
-
-1. Carve the blob and assert its layout (the core has already checked the header): the page cap, tightly packed sections inside the blob, per-region vertex/index spans, a declared page for every region and geometry in every region.
-2. Read every page's bytes from its own pack through `nt_resource_sibling_bytes`; a page absent from the pack asserts.
-3. Take a pool id and create each page texture with `nt_gfx_activate_texture`. A page the device rejects (above the maximum texture size, a lost context) destroys the pages already made and returns 0: the atlas becomes FAILED and the name keeps the atlas it shows.
-4. Copy regions, the open-addressing name table, positions, UVs and indices into one allocation. The builder rejects a repeated region name.
-
-UVs are pre-normalized and triangles are pre-built by the builder using validated Clipper2 CDT. Activation runs once per created object, never per frame; it is a construction boundary, so its allocation is not a hot-path one.
-
-The builder asserts that PPU, its reciprocal, baked positions, and source dimensions in game units are finite and representable. Runtime trusts the prebuilt coordinates without a per-vertex float scan. The intrinsic atlas scale is immutable. The renderer still applies origin, flip, and the game's transform. Slice9 converts border pixels to game units using `inverse_pixels_per_unit * slice9_scale`. If opposite borders exceed the target dimension, their destination widths shrink proportionally.
-
-All geometry, scale and pages are ready before a name shows the atlas: an atlas without its pages does not exist. Accessors (`nt_atlas_region`, `nt_atlas_region_view`, `nt_atlas_page_texture`, …) take the object handle and assert it is live; their views borrow the object until it is destroyed. `nt_atlas_page_texture(atlas, page)` returns a page as an ordinary texture owned by the atlas, for drawing or inspection; the game never destroys it.
-
-The step after a context restore, or after the last name leaves the object, destroys it. The next object gets a new handle and its own region indices. There is no merge, no tombstone and no stable index across objects: geometry and pages switch together, so new UVs never meet old pages. Region indices and views are valid for one object only; persistent state holds region references.
-
-A region reference `nt_atlas_region_ref_t {name_hash, atlas}` (16 bytes) names a region by atlas resource and name hash. It is a plain value: copy it, keep it in const styles, set it before the atlas loads. `nt_atlas_ref_resolve(ref)` returns `nt_atlas_sprite_t {atlas, region}`, the object the region lives in and its index there, or atlas 0 when the resource is not ready or the name is absent: read nothing and draw nothing then. Each call finds the name in the current object (one hash probe); the reference caches nothing, so it can never go stale. State that needs the region every frame for many items (`nt_sprite_comp`) keeps its own resolved copy and refreshes it when the object changes. A name absent from the current object warns once per message through `nt_log_warn_unique` in every assert mode and leaves the reference unresolved; it may resolve again against a later object. Resolving a resource of another type asserts.
+The kind is fixed in the engine: a context loss kills GPU objects, CPU objects survive it, and input
+entries are bytes that another object reads.
 
 ## nt_hash -- Identity Hashing
 
-`nt_hash` provides xxHash (XXH32/XXH64) hashing in 32-bit and 64-bit widths. Used for resource identity (64-bit) and attribute/pack naming (32-bit). Both builder and runtime link this module -- single source of truth for hash computation. xxHash chosen over FNV-1a for superior avalanche properties (critical for open-addressing hash maps) and higher throughput on WASM.
+`nt_hash` is xxHash (XXH32/XXH64) in 32-bit and 64-bit widths: 64-bit for resource identity, 32-bit for attribute and
+pack names. The builder and the runtime link the same module.
 
 Hash values are single-field structs (`nt_hash32_t` / `nt_hash64_t`), not raw
 integers, so a raw int cannot be passed where an identity is expected. The
@@ -598,5 +270,3 @@ string is hashed with `nt_hash32`/`nt_hash64` instead. In a labels build the fir
 with a new string allocates; later calls take the lock and probe. This is debug-build
 cost by design: builds without the option (the release presets) never allocate.
 Signatures: `engine/hash/nt_hash.h`.
-
-The pack checksum is the low 32 bits of the same XXH64; see [Pack Format](ntpack.md#checksum).

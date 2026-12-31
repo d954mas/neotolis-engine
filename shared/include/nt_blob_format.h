@@ -8,7 +8,7 @@
 #define NT_BLOB_VERSION 1
 
 /*
- * BlobAssetHeader -- binary header prepended to blob data in ntpack.
+ * NtBlobAssetHeader -- binary header prepended to blob data in ntpack.
  *
  * Layout (8 bytes):
  *   magic(4) + version(2) + _pad(2)

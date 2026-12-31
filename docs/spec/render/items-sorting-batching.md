@@ -112,7 +112,7 @@ slot and the page texture's 16-bit pool slot. The page is a resolved sprite's
 sprites before calling the helper. The same bounded-lifetime rule applies through
 `nt_sprite_renderer_draw_list()`: the material binding and the page's atlas stay
 live and unchanged from item construction until the call returns. Recompute keys
-for the next list after a resource change; context restore discards old lists.
+for the next list after a resource change or a context restore.
 A run draws with its first item's page: equal keys share the page by contract,
 so the renderer checks no page per item. Transform and drawable color may change
 after item construction because neither renderer's key encodes them.

@@ -17,36 +17,38 @@
  * an override past 255 would truncate page_count on the (uint8_t) cast. */
 _Static_assert(NT_ATLAS_MAX_PAGES > 0 && NT_ATLAS_MAX_PAGES <= 255, "NT_ATLAS_MAX_PAGES must fit uint8_t");
 
-/* Reserved for GPU-instanced rect renderer; runtime ignores. */
+/* Which diagonal splits a quad, named by its indices before the builder's winding swap; 0 is legal for any region.
+ * Reserved for GPU-instanced rect renderer; runtime ignores. */
 #define NT_ATLAS_REGION_FLAG_QUAD_012023 ((uint8_t)(1U << 0))
 #define NT_ATLAS_REGION_FLAG_QUAD_012130 ((uint8_t)(1U << 1))
 #define NT_ATLAS_REGION_FLAG_QUAD_012132 ((uint8_t)(1U << 2))
 #define NT_ATLAS_REGION_FLAG_QUAD_MASK ((uint8_t)(NT_ATLAS_REGION_FLAG_QUAD_012023 | NT_ATLAS_REGION_FLAG_QUAD_012130 | NT_ATLAS_REGION_FLAG_QUAD_012132))
-/* Bit 3 reserved (was FLAG_SLICE9; slice9 now detected by non-zero slice9_lrtb). */
+/* The other bits are zero. */
 
 /*
  * Atlas asset binary layout:
  *
  *   Offset 0: NtAtlasHeader (32 bytes)
- *   Then: uint64_t page_ids[page_count]   (NT_ASSET_ATLAS_PAGE entries of the same pack)
+ *   Then: uint64_t page_ids[page_count]   (NT_ASSET_ATLAS_PAGE entries of the same pack:
+ *                                          nt_hash64 of the normalized "<atlas>/tex<N>")
  *   Then: NtAtlasRegion regions[region_count]
  *   Then: float positions[total_vertex_count][2] (at vertex_offset)
  *   Then: NtAtlasUv uvs[total_vertex_count]
  *   Then: uint16_t  indices[total_index_count]   (at index_offset)
  *
- * vertex_offset / index_offset are byte offsets from header start.
+ * vertex_offset / index_offset are byte offsets from header start. The sections follow
+ * each other without gaps and fill the payload.
  *
- * Indices are local per region (0 .. vertex_count-1).
- * Runtime adds the region's staging-buffer base to each local index.
- * Triangle list: every 3 consecutive indices form one triangle.
- * Builder validates triangulation before serializing.
+ * Indices are local per region (0 .. vertex_count-1), a triangle list, counter-clockwise in y-up space.
+ * A region's vertex ring starts at its leftmost vertex, the topmost of equals: the same image
+ * gives the same bytes and the same QUAD flag however it was traced.
  */
 
 #pragma pack(push, 1)
 typedef struct {
     uint32_t magic;                /*  0: NT_ATLAS_MAGIC */
     uint16_t version;              /*  4: NT_ATLAS_VERSION */
-    uint16_t region_count;         /*  6: number of NtAtlasRegion entries */
+    uint16_t region_count;         /*  6: one per source sprite, duplicates included */
     uint16_t page_count;           /*  8: number of texture pages */
     uint16_t _pad;                 /* 10: alignment padding */
     uint32_t vertex_offset;        /* 12: byte offset from header start to float[2] positions */
@@ -65,37 +67,29 @@ typedef struct {
     uint64_t name_hash;      /*  0: xxh64 of region name */
     uint32_t vertex_start;   /*  8: index into positions and UV arrays; regions may share a span */
     uint32_t index_start;    /* 12: index into the index array */
-    float origin_x;          /* 16: pivot X, normalized over source_w (NOT trim_w).
-                              *     0.0 = left edge, 0.5 = centre (default), 1.0 = right edge.
-                              *     Values outside [0, 1] are allowed — the pivot may lie outside
-                              *     the frame (weapons, effects, motion-stabilised sprites).
-                              *     Runtime resolves: pivot_px_x = origin_x * source_w.
-                              *     Source-space (not trim-space) gives stable pivots across
-                              *     animation frames where trim bounds vary. */
+    float origin_x;          /* 16: pivot X, normalized over source_w (NOT trim_w): 0 = left, 1 = right.
+                              *     May lie outside [0, 1]. */
     float origin_y;          /* 20: pivot Y, normalized over source_h, y-up — 0=bottom, 1=top */
     uint16_t source_w;       /* 24: original image width in pixels (pre-trim) */
     uint16_t source_h;       /* 26: original image height in pixels (pre-trim) */
     int16_t trim_offset_x;   /* 28: pixels stripped from the left edge during alpha trim */
     int16_t trim_offset_y;   /* 30: pixels stripped from the BOTTOM edge in y-up source space */
     uint8_t vertex_count;    /* 32: number of vertices for this region (max 16 per builder limit) */
-    uint8_t index_count;     /* 33: triangle indices for this region. uint8_t caps at 255 =
-                              *     85 triangles; with max_vertices=16 the ear-clip/fan output
-                              *     is at most (16-2)*3 = 42 indices, so 1 byte is sufficient. */
+    uint8_t index_count;     /* 33: (vertex_count - 2) * 3, so at most 42 */
     uint8_t page_index;      /* 34: which texture page this region belongs to */
     uint8_t transform;       /* 35: orientation flags — bit0=flipH, bit1=flipV, bit2=diagonal.
                               *     Apply order: diagonal → flipH → flipV. 0 = identity.
-                              *     Exporter metadata only: UVs are already baked. A dedup alias
-                              *     stores placement∘relative, so two regions sharing a placement
-                              *     may carry different values. */
+                              *     UVs are already baked; the renderer only asserts 0 for slice9.
+                              *     Regions sharing a placement may carry different values. */
     uint8_t flags;           /* 36: builder-authored render hints, see NT_ATLAS_REGION_FLAG_* */
     uint8_t _pad0;           /* 37: alignment padding for uint16 slice9_lrtb */
-    uint16_t slice9_lrtb[4]; /* 38: slice9 borders [left, right, top, bottom]; all zero = no slice9 */
+    uint16_t slice9_lrtb[4]; /* 38: slice9 borders [left, right, top, bottom] in source pixels; all zero = no slice9 */
     uint8_t _reserved2[2];   /* 46: must be zero */
 } NtAtlasRegion;             /* 48 bytes */
 #pragma pack(pop)
 _Static_assert(sizeof(NtAtlasRegion) == 48, "NtAtlasRegion must be 48 bytes");
 
-/* Positions are source-space, y-up: (local + trim_offset) * inverse_pixels_per_unit.
+/* Positions are source-space, y-up, in game units: (local + trim_offset) * inverse_pixels_per_unit.
  * Origin stays dynamic and is subtracted by the renderer. */
 typedef struct {
     uint16_t atlas_u; /* normalized 0..65535 over atlas page width */

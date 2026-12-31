@@ -180,7 +180,7 @@ typedef enum {
 } nt_texture_default_wrap_t;
 
 /*
- * TextureAssetHeader -- 28 bytes (V3).
+ * NtTextureAssetHeader -- 28 bytes.
  *
  * Layout:
  *   magic(4) + version(2) + format(2) +
@@ -207,19 +207,16 @@ typedef enum {
  *
  * flags field:
  *   bit 0 = NT_TEXTURE_FLAG_PREMULTIPLIED — RGB values are already multiplied
- *           by alpha. Renderer should use blend (ONE, ONE_MINUS_SRC_ALPHA).
+ *           by alpha. The runtime does not read it: the game picks the blend,
+ *           (ONE, ONE_MINUS_SRC_ALPHA).
  *   bit 1 = NT_TEXTURE_FLAG_GEN_MIPMAPS — runtime should generate mips on
  *           upload of a one-level uncompressed texture. The builder writes it
  *           only for mips = RUNTIME, which it allows only uncompressed;
  *           BASIS uploads ignore it.
  *
  * default_min/mag_filter, default_wrap_u/v:
- *   Builder-baked defaults (nt_texture_filter_t / nt_texture_wrap_t enum
- *   values from engine/graphics/nt_gfx.h). Activator creates a sampler
- *   object from these and binds it alongside the texture so the GPU
- *   samples with the asset's intended filter unless a material overrides.
- *   Pixel-art atlases typically pick LINEAR/NEAREST + REPEAT; downscaled
- *   3D textures want LINEAR_MIPMAP_LINEAR.
+ *   The texture's default sampler, used when a binding names none
+ *   (nt_texture_filter_t / nt_texture_wrap_t values from engine/graphics/nt_gfx.h).
  *
  * No mip_sizes[] array: uncompressed level sizes are calculable from dimensions,
  * BASIS mip boundaries are parsed internally by the transcoder.
@@ -227,7 +224,7 @@ typedef enum {
 #pragma pack(push, 1)
 typedef struct {
     uint32_t magic;             /* NT_TEXTURE_MAGIC */
-    uint16_t version;           /* NT_TEXTURE_VERSION (= 3) */
+    uint16_t version;           /* NT_TEXTURE_VERSION */
     uint16_t format;            /* nt_texture_pixel_format_t (source channels + transfer for BASIS) */
     uint32_t width;             /* base level width in pixels */
     uint32_t height;            /* base level height in pixels */
@@ -244,9 +241,9 @@ typedef struct {
 
 /* The transcoder wrapper compiles this header as C++, where GCC has no _Static_assert. */
 #ifdef __cplusplus
-static_assert(sizeof(NtTextureAssetHeader) == 28, "TextureAssetHeader must be 28 bytes");
+static_assert(sizeof(NtTextureAssetHeader) == 28, "NtTextureAssetHeader must be 28 bytes");
 #else
-_Static_assert(sizeof(NtTextureAssetHeader) == 28, "TextureAssetHeader must be 28 bytes");
+_Static_assert(sizeof(NtTextureAssetHeader) == 28, "NtTextureAssetHeader must be 28 bytes");
 #endif
 
 #endif /* NT_TEXTURE_FORMAT_H */

@@ -7,7 +7,7 @@
 /*
  * ntpack binary pack format -- shared between builder (native) and runtime (WASM).
  * All multi-byte fields are little-endian.
- * See docs/spec/assets/ntpack.md for the canonical layout.
+ * Meaning and rules: docs/spec/assets/ntpack.md.
  */
 
 /* Magic: ASCII "NPAK" read as uint32_t little-endian = 0x4B41504E */

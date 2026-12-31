@@ -473,50 +473,25 @@ cannot satisfy them.
 
 ### Texture activation
 
-Packs are trusted builder output, so `nt_gfx_activate_texture` asserts the
-header: the pixel format, sampler defaults inside the filter/wrap enums, nonzero
-dimensions within `UINT16_MAX`, a `data_size` equal to the bytes after the
-header, a known `compression`, a `mip_count` of 1 or the full chain, and for an
-uncompressed texture a `data_size` of exactly the sum of `nt_texture_level_bytes`
-over those levels. The resource core asserts magic,
-version and the header size first. A texture above `gpu_caps.max_texture_size`
-is a device limit: the activator logs and returns an invalid handle. The header
-asserts above run before that check, so a broken pack layout asserts on every
-device. Uncompressed assets then go through the public constructor unchanged, and its
-asserts on format and flag combinations (such as `GEN_MIPMAPS` with a chain)
-run only on a device that passed the limit.
+What `nt_gfx_activate_texture` does with a payload, and which target a BASIS texture gets, is in
+[runtime formats](../assets/runtime-formats.md#texture-activation-ttex). `nt_gfx_texture_format` reports the target.
 
-A BASIS asset is cross-checked against the blob before anything is created. The
-blob's own dimensions must equal the header's and be multiples of 4, and its
-level count must equal `mip_count`; a mismatch asserts. A lost
-context, a staging allocation failure and an RGBA8 fallback chain above 4 GB
-stay recoverable: the activator logs and returns an invalid handle. The
-header's `format` field is range-checked at the boundary like every other
-header field. It decides only the transfer: an
-`SRGB8_ALPHA8` or `SRGB8` header selects the sRGB twin of the target. Alpha and
-codec come from the blob, because the encoder drops alpha slices for a fully
-opaque source.
+- **Lost context:** returns 0 at once, without a log.
+- **Asserts**, because packs are trusted ([Activators](../assets/resource.md#activators)): an invalid pixel format, sampler defaults
+  outside the filter and wrap enums, a zero dimension or one above `UINT16_MAX`, a `data_size` other than the bytes
+  after the header, an unknown `compression`, a `mip_count` other than 1 or the full chain, and for an uncompressed texture
+  a `data_size` other than the sum of its levels.
+- **Device limit:** a texture above `gpu_caps.max_texture_size` logs and returns 0. The asserts above run before
+  it, so a broken header asserts on every device.
+- **Asserts after the limit:** a BASIS blob whose size or level count differs from the header or whose sides are not multiples of
+  4, a blob that is malformed or does not transcode, and for an uncompressed texture what
+  `nt_gfx_make_texture` asserts (such as `GEN_MIPMAPS` with a chain).
+- **Memory limit:** a failed staging allocation, or an RGBA8 fallback chain of 4 GiB or more, logs and returns 0.
 
-The target format is the first entry of the per-codec order that the GPU
-supports and the build admits (`NT_BASISU_HAS_BC7/ASTC/ETC2`) — ETC1S:
-`ETC2_RGBA8`/`ETC2_RGB8` → `BC7_RGBA` → `ASTC_4x4_RGBA`; UASTC:
-`ASTC_4x4_RGBA` → `BC7_RGBA` → `ETC2_RGBA8`/`ETC2_RGB8` (ETC2 by the blob's
-alpha) — then `RGBA8` as the always-available fallback; an sRGB header takes
-each candidate's sRGB twin and `SRGB8_ALPHA8` as the fallback
-([runtime formats](../assets/runtime-formats.md#texture-activation-ttex)).
-`nt_gfx_texture_format` reports that choice.
-The activator transcodes the whole chain into the shared staging buffer with one
-codec call and then creates the texture through `nt_gfx_make_texture`, which is
-the single path to storage — there is no internal create/upload pair. The codec
-call opens and closes its own transcoder session. Pack bytes are trusted: a
-malformed Basis blob or a failed transcode asserts. Any reported failure (staging,
-texture-name allocation, context loss or sampler creation) publishes nothing: no
-handle, no pool slot, no open transcoder session. Live-context upload
-errors remain unchecked, as in the public constructor. Texture pool exhaustion
-during activation is an asserted precondition, exactly as in
-`nt_gfx_make_texture`, not a
-rejection. Mesh activation asserts on an exhausted mesh pool
-(`nt_gfx_desc_t.max_meshes`) the same way.
+`nt_gfx_make_texture` is the only path to storage: there is no internal create/upload pair. A call that returns 0 publishes
+nothing: no handle and no pool slot. Upload errors on a live context stay unchecked, as in the
+public constructor. An exhausted texture pool asserts, and so does an exhausted mesh pool
+(`nt_gfx_desc_t.max_meshes`) in mesh activation.
 
 ### Render-target handles
 
@@ -549,33 +524,9 @@ Render targets have no resize. A size change destroys the attachment textures,
 which destroys their targets, and makes new textures and targets at the new
 size. The engine never recreates a target and never preserves pixels: consumers
 redraw offscreen contents after making a target.
-Context loss latches at `nt_gfx_begin_frame`, at the start of the host
-iteration, or at the first backend call inside an iteration that fails on it;
-the execution of recorded commands in `nt_gfx_end_frame` creates no objects and
-latches nothing, so the next `nt_gfx_begin_frame` latches that loss. The exception is a replay
-frame's content reads ([render architecture, Resource contents](../render/architecture.md#resource-contents)): a read that meets the loss latches it,
-and a web texture read makes and deletes its own framebuffer. Calls after the latch take their lost path, and pass calls on a lost context keep
-their sequencing asserts and record nothing (see Passes and draw state). Work issued
-before the latch is issued but does nothing on a lost context, and the next begin_frame that takes
-the lost event wipes. While the browser reports the context lost, begin_frame does
-not attempt recreation. A failed recreation is a context-creation failure: it
-logs the cause and `context restore failed`, and on the web it leaves no context and no loss listener, so the
-engine stays lost and no later iteration recovers it. Backend failures caused by
-a loss are reported as `CONTEXT_LOST`; taking the lost event logs one error.
-A GL object that cannot be named on a live context (a shader, program, buffer,
-texture, renderbuffer, sampler, vertex input or framebuffer) asserts: WebGL creates null only on a lost context, and
-native `glGen*` does not run out of names. The backend tables of programs,
-pipelines, vertex inputs, buffers, textures and render targets are indexed by the
-frontend pool slot, so there is one allocation per object; a create into an
-occupied backend record asserts. A buffer or texture husk never reaches
-the backend: its destroy frees only the pool slot, because after a restore its
-old GL name may belong to a new object (a shader husk passes name 0, a no-op). Dead records stay until the restore empties every table.
-A sampler cache hit whose recreate meets the loss keeps its stable id and ends
-`CONTEXT_LOST`; a texture whose default sampler met it is not made.
-A loss frees every render-target slot, as it frees programs, pipelines and vertex inputs;
-the attachment textures stay as husks. After restore the owner destroys the
-husks and makes new textures and targets. A restore that meets a new loss is
-that loss: the engine stays lost and a later begin_frame restores again.
+A loss frees every render-target slot; the attachment textures stay as husks. After the restore their owner destroys
+them and makes new textures and targets: [Context Loss](../render/context-loss.md). How a loss latches is in
+[Frame observation](../render/architecture.md#frame-observation).
 
 A render-target descriptor names the color and depth textures; an invalid
 handle means that attachment is absent, and at least one must be present. The

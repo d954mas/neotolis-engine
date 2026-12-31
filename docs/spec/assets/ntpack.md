@@ -1,7 +1,7 @@
 # Pack Format (NTPACK)
 
-NTPACK is a custom flat binary pack format: 12-byte header with embedded
-manifest, packed asset entries and aligned asset data. No backwards
+NTPACK is a custom flat binary pack format: a 12-byte header, the manifest
+(one packed entry per asset) and aligned asset data. No backwards
 compatibility — the runtime asserts the exact version and old packs are rebuilt.
 Parsing uses direct struct reads; runtime objects own the data they need after
 construction.
@@ -15,38 +15,21 @@ Custom flat binary format instead of ZIP. Rationale:
 - no external library dependency (no miniz in WASM)
 - trivial parsing: direct struct reads, no variable-length header parsing
 - borrowed construction input: pointer + offset into loaded blob
-- manifest is embedded in header, not a separate file
+- the manifest follows the header in the same file
 - HTTP transport compression (gzip/brotli) handles delivery size
 
 ## Binary layout
 
 ```text
-┌──────────────────────────────────────┐
-│ NtPackHeader (12 bytes, packed)       │
-│   magic: uint32     "NPAK"           │
-│   checksum: uint32  ← bytes 8..end   │
-│   version: uint16   NT_PACK_VERSION  │
-│   asset_count: uint16                │
-├──────────────────────────────────────┤
-│ NtAssetEntry[0] (20 bytes, packed)    │
-│   resource_id: uint64                 │
-│   offset: uint32  ← from file start  │
-│   size: uint32                        │
-│   owner_entry: uint16                 │
-│   asset_type: uint8                   │
-│   _pad: uint8                         │
-├──────────────────────────────────────┤
-│ NtAssetEntry[1..N-1]                  │
-│   ...                                 │
-╞══════════════════════════════════════╡
-│ [unique asset payloads + alignment]   │
-│ aliases share their owner's range    │
-└──────────────────────────────────────┘
+NtPackHeader
+NtAssetEntry[asset_count]    the manifest
+payloads                     each on a 4-byte boundary; aliases share their owner's range
 ```
 
-Payloads begin at byte `12 + 20 × asset_count`, directly after the manifest.
-Assets are aligned to 4 bytes (NT_PACK_ASSET_ALIGN); the header and entry sizes
-are multiples of 4, so the data start needs no padding. Entries are read through
+The fields are in `shared/include/nt_pack_format.h`.
+
+Payloads begin directly after the manifest: they are aligned to `NT_PACK_ASSET_ALIGN`, and the header and entry sizes
+are multiples of it, so the data start needs no padding. Entries are read through
 the packed type: `resource_id` is only 4-byte aligned. The header stores no sizes:
 the loader knows the byte length and the data start follows from `asset_count`.
 
@@ -54,8 +37,7 @@ A pack holds at most 2 GiB of asset data: offsets and sizes are 32-bit, and the
 builder's data buffer grows by doubling.
 
 Every entry stores its own file-relative `offset` and `size`, including aliases.
-The builder adds the data start to payload-buffer offsets when writing
-the manifest. `owner_entry` identifies shared runtime ownership; it is not needed
+`owner_entry` identifies shared runtime ownership; it is not needed
 to find the payload bytes.
 
 ## Checksum
@@ -63,7 +45,7 @@ to find the payload bytes.
 `checksum` is the low 32 bits of XXH64 (seed 0) over every byte after the
 checksum field, from `NT_PACK_CHECKSUM_START` to the end of the file: `version`,
 `asset_count`, the manifest and the payloads. The builder writes it; the runtime
-verifies it on the first read and on every reread of a closed pack.
+verifies it on every read.
 
 It detects accidental damage: a truncated or altered download, a damaged cache
 entry, a file of the wrong length. It is not authentication. A complete pack
@@ -71,7 +53,7 @@ from another build passes it; matching packs to code is the deployment's job.
 
 ## Version policy
 
-No backwards compatibility. Runtime asserts `version == NT_PACK_VERSION`. Old packs must be rebuilt when format changes. This is intentional: the engine is in active development, and maintaining backwards compat for a format that changes frequently adds complexity without benefit. Builder and runtime always agree on version.
+No backwards compatibility. Runtime asserts `version == NT_PACK_VERSION`. Old packs must be rebuilt when the format changes.
 
 `magic`, `checksum` and the checksum definition are the same in every version
 from 5 on. The runtime verifies the checksum before it reads `version`, so an
@@ -87,20 +69,18 @@ the same hash in the builder and at runtime.
 
 ## Runtime parsing
 
-The runtime reads the list once, when the bytes first arrive. They are rejected in
-two cases, before the list is built, and the pack becomes `NT_PACK_STATE_FAILED`:
+The runtime builds the pack's list when the bytes first arrive and keeps it while names use the pack.
+Bytes are rejected, before anything else in them is read, and the pack becomes `NT_PACK_STATE_FAILED`, when:
 
-- the bytes are not a pack: shorter than the header, or a wrong magic;
-- the checksum does not match.
+- they are not a pack: shorter than the header, or a wrong magic;
+- the checksum does not match;
+- the list is known and this is [another file](async-loading.md#rereading-a-closed-pack).
 
 Once the checksum matches, the pack is builder output and every violation
 asserts: a `version` other than `NT_PACK_VERSION`, a manifest that does not fit
 the file, an asset type outside
 `NT_ASSET_MESH..NT_ASSET_LAST`, a byte range outside the payload region, a zero
 resource ID or a malformed owner link.
-
-Opening, closing and rereading are specified in [Resource System](resource.md#packs) and
-[Async Loading](async-loading.md#rereading-a-closed-pack).
 
 `owner_entry` rules:
 
@@ -117,8 +97,8 @@ Opening, closing and rereading are specified in [Resource System](resource.md#pa
 
 With the pack blob resident, a validated entry's payload begins at
 `blob + entry.offset` and spans `entry.size` bytes. Runtime activators borrow
-that range for the call. Payload ownership is defined in
-[Owned asset data](resource.md#owned-asset-data).
+that range for the call. What they check and what the object owns is in
+[Activators](resource.md#activators).
 
 ## Debugging
 

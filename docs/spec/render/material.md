@@ -28,7 +28,8 @@ share it, and materials that differ only in state share the link
 `nt_material_step()` gives every material the pipeline of the shaders its names show now, and none when a
 name is empty. The game calls it every frame right after `nt_resource_step()`, before the first pass.
 It works only when `nt_resource_publication_epoch` moved, so a frame without changes costs one compare.
-In the frame of a context restore it asserts such a step: `nt_resource_restore_gpu` was not called.
+If the epoch did not move in the frame of a context restore, it asserts: `nt_resource_restore_gpu` was not called
+before `nt_resource_step`.
 `nt_material_get_info`, `nt_material_ready` and `nt_material_apply` assert that the step was not forgotten.
 `nt_material_create` takes the pipeline
 by the same rules.
@@ -232,8 +233,8 @@ frame is unsupported: commands already open keep the handles they resolved.
 `nt_resource_step` destroys GPU objects of pack assets, so
 it runs before the frame's first pass (the frame rule). Bound objects stay with the
 game. After a restore a material resolves 0 until a
-later step has created the asset again. A placeholder covers the gap only if it is a bound texture that the
-game has made again.
+later step has created the asset again. A placeholder covers the gap once it is back itself: a bound texture
+when the game has made and bound it again, a pack texture when a step has created it.
 
 ## Render state and material
 

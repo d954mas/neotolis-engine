@@ -8,22 +8,21 @@
 #define NT_FONT_VERSION 5
 
 /*
- * Font asset binary layout (v5 — point-based contours with implicit midpoints):
+ * Font asset binary layout. All fields are little-endian.
  *
  *   Offset 0: NtFontAssetHeader (24 bytes)
  *   Offset 24: NtFontGlyphEntry[glyph_count] (24 bytes each)
  *
- *   Per-glyph data blocks follow glyph entries. Each glyph's data_offset
+ *   Per-glyph data blocks follow the glyph entries; nothing after the glyph table is
+ *   aligned. Glyphs may share a block, and padding may follow the last one. data_offset
  *   is relative to the start of NtFontAssetHeader. Data block order:
  *
  *     kerns_ptr    = base + data_offset
  *     contours_ptr = kerns_ptr + kern_count * sizeof(NtFontKernEntry)
  *
- *   Kern entries use glyph_index (position in glyph table) instead of
- *   raw codepoint — compact 4-byte pairs. Runtime already knows glyph
- *   indices from the bsearch lookup, so no extra conversion needed.
+ *   A kern entry names the right glyph by its position in the glyph table.
  *
- *   Contour data layout (v4 — point-based, like TrueType):
+ *   Contour data (points, as in TrueType); none at all when curve_count is 0:
  *
  *     uint16_t contour_count
  *
@@ -31,7 +30,7 @@
  *       uint16_t point_count
  *       uint8_t  on_curve_flags[ALIGN2(ceil(point_count/8))]
  *           bit=1: on-curve point, bit=0: off-curve (control) point
- *           LSB first, 2-byte aligned
+ *           LSB first; the size is rounded up to an even number of bytes
  *
  *       First point: int16_t x, int16_t y  (absolute coordinates)
  *       Subsequent points (point_count - 1):
@@ -44,7 +43,6 @@
  *     Implicit midpoint rule (TrueType convention):
  *       Two consecutive off-curve points imply an on-curve midpoint
  *       between them. The decoder inserts these automatically.
- *       This saves ~19% of coordinate data for CJK glyphs.
  *
  *     Decoding rules (point sequence → quadratic curves):
  *       - on → on:  LINE segment (promote to degenerate quad: p1 = midpoint)
@@ -53,9 +51,8 @@
  *                           Then continue from midpoint as new on-curve start
  *       - Contour closing: last point connects back to first point
  *
- *     Coordinates are in font design units.
- *     Runtime at cache miss decodes points → produces nt_curve_t (p0,p1,p2)
- *     → band decomposition → GPU upload (same as v3).
+ *     Coordinates are in font design units, y up. Outer contours run clockwise
+ *     (negative area), holes counter-clockwise: emboldening relies on it.
  */
 
 /* Sentinel byte for variable-length delta encoding.
@@ -70,9 +67,9 @@ typedef struct {
     uint16_t version;            /* 4:  NT_FONT_VERSION */
     uint16_t glyph_count;        /* 6:  number of NtFontGlyphEntry records */
     uint16_t units_per_em;       /* 8:  font design units per em */
-    int16_t ascent;              /* 10: typographic ascent in font units */
-    int16_t descent;             /* 12: typographic descent in font units (negative) */
-    int16_t line_gap;            /* 14: typographic line gap in font units */
+    int16_t ascent;              /* 10: hhea ascent in font units */
+    int16_t descent;             /* 12: hhea descent in font units (negative) */
+    int16_t line_gap;            /* 14: hhea line gap in font units */
     int16_t underline_position;  /* 16: post.underlinePosition (top of underline, below baseline) */
     int16_t underline_thickness; /* 18: post.underlineThickness */
     int16_t strikeout_position;  /* 20: OS/2.yStrikeoutPosition (above baseline) */
@@ -81,7 +78,7 @@ typedef struct {
 #pragma pack(pop)
 _Static_assert(sizeof(NtFontAssetHeader) == 24, "NtFontAssetHeader must be 24 bytes");
 
-/* NtFontGlyphEntry — 24 bytes. Per-glyph metadata, sorted by codepoint for bsearch. */
+/* NtFontGlyphEntry — 24 bytes. Per-glyph metadata, sorted by codepoint without repeats for bsearch. */
 #pragma pack(push, 1)
 typedef struct {
     uint32_t codepoint;   /* 0:  Unicode codepoint (bsearch key) */
@@ -119,7 +116,7 @@ _Static_assert(sizeof(NtFontKernEntry) == 4, "NtFontKernEntry must be 4 bytes");
  * the per-contour point buffers of builder and runtime. */
 #define NT_FONT_MAX_POINTS_PER_CONTOUR ((2 * NT_FONT_MAX_CURVES_PER_GLYPH) + 1)
 
-/* Bitmask byte size for contour type bits (ceil(n/8), 2-byte aligned) */
+/* Bytes of on_curve_flags for n points: ceil(n/8), rounded up to even */
 #define NT_FONT_BITMASK_BYTES(n) ((((uint32_t)(n) + 15U) / 8U) & ~1U)
 
 #endif /* NT_FONT_FORMAT_H */

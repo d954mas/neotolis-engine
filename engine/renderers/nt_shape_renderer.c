@@ -921,7 +921,7 @@ void nt_shape_renderer_shutdown(void) {
     memset(&s_shape, 0, sizeof(s_shape));
 }
 
-/* Settings stay; queued shapes name objects the loss freed, and the template build reuses the line queue. */
+/* Settings stay; the queues are dropped because the template build reuses the line queue. */
 void nt_shape_renderer_restore_gpu(void) {
     if (!s_shape.initialized) {
         return;

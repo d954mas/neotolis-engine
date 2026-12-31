@@ -23,7 +23,7 @@ typedef struct {
  * and a game rebinds its own Draw block before its next draw. */
 void nt_postfx_blur_init(void);
 void nt_postfx_blur_shutdown(void);
-/* Rebuilds GPU resources after context restore; a loss during it is retried by the next restore. */
+/* Rebuilds GPU resources after context restore; after a loss during it the game calls it again at the next restore. */
 void nt_postfx_blur_restore_gpu(void);
 /* Borrows a ready source texture and valid temp/dest targets of matching dimensions; source must be
  * R8/RG8/RGB8/RGBA8/RGBA16F/RGBA32F (sampler2D); the blur runs at mediump, so float values beyond

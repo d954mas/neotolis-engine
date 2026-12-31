@@ -128,8 +128,8 @@ subsystem — decoration reuses the text pipeline and `slug_text.frag`.
 - **Units.** Text `font_size` is **px**. Everything decorative is **em** (a fraction of the text
   height, so it scales with size): `weight`, `outline` width, and `shadow` (dx,dy) offset are all em,
   converted `px = value × font_size` at emit (the shadow multiplies by `size`; weight/outline multiply
-  by `units_per_em` into the glyph-cache key). Underline/strike position + thickness come from the v5
-  font-header metrics (font units) scaled by `size`. One consistent rule: *size in px, decoration in em*.
+  by `units_per_em` into the glyph-cache key). Underline/strike position + thickness come from the
+  font's metrics (font units) scaled by `size`. One consistent rule: *size in px, decoration in em*.
 - **Glyph variants.** Synthetic weight and outline offset the glyph contour (Minkowski-style point-ring
   offset + self-intersection resolution) and cache the result under a `(codepoint, quantized weight)`
   key — a separate entry from the natural glyph, sharing the same curve texture so an emboldened

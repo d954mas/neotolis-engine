@@ -8,7 +8,7 @@
 /* Used by both calloc (in create) and memset (in clear) — macro keeps them in sync. */
 #define NT_FONT_MEASURE_CACHE_ENTRY_BYTES (sizeof(uint64_t) + sizeof(uint32_t) + sizeof(nt_text_size_t) + sizeof(uint8_t))
 
-/* Sentinel for ascii_glyph_idx[] — codepoint absent in all payloads. */
+/* Sentinel for ascii_glyph_idx[] — codepoint absent from the font. */
 #define NT_FONT_ASCII_IDX_NONE ((uint16_t)0xFFFFU)
 
 /* SoA: hash + size + valid in separate arrays so misses don't drag value
