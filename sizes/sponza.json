@@ -14624,5 +14624,59 @@
       "raw": 112620213,
       "gzip": 69749823
     }
+  },
+  {
+    "commit": "26ff11d",
+    "date": "2026-12-31T09:14:42Z",
+    "files": {
+      "index.html": {
+        "raw": 1760,
+        "gzip": 993
+      },
+      "index_simd.wasm": {
+        "raw": 442197,
+        "gzip": 205225
+      },
+      "index.wasm": {
+        "raw": 414908,
+        "gzip": 199523
+      },
+      "index_simd.js": {
+        "raw": 22136,
+        "gzip": 9074
+      },
+      "index.js": {
+        "raw": 22136,
+        "gzip": 9069
+      },
+      "assets/sponza_core.ntpack": {
+        "raw": 21936,
+        "gzip": 3607
+      },
+      "assets/sponza_full.ntpack": {
+        "raw": 98605400,
+        "gzip": 61359960
+      },
+      "assets/sponza_geo.ntpack": {
+        "raw": 4691736,
+        "gzip": 2457122
+      },
+      "assets/sponza_tex.ntpack": {
+        "raw": 8835048,
+        "gzip": 5713842
+      }
+    },
+    "engine": {
+      "raw": 466093,
+      "gzip": 215292
+    },
+    "resources": {
+      "raw": 112154120,
+      "gzip": 69534531
+    },
+    "total": {
+      "raw": 112620213,
+      "gzip": 69749823
+    }
   }
 ]

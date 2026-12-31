@@ -1,5 +1,5 @@
 # Size Report: sponza (wasm-analysis-paired)
-# Commit: 4bf5aa3
+# Commit: 26ff11d
 
 ## WASM Section Sizes
 
