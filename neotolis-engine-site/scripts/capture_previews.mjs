@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const { chromium } = createRequire(path.join(root, 'tests/browser/'))('playwright');
-const site = process.env.SITE_URL ?? 'https://neotolis-engine.dev';
+const site = process.env.SITE_URL ?? 'https://engine.neotolis.dev';
 const CLIP_MS = 6000;
 const FPS = 30;
 
