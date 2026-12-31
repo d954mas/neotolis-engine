@@ -1485,7 +1485,7 @@ static uint32_t key_variant_descs(uint32_t program_id, nt_pipeline_desc_t *out) 
     VARIANT((void)0);
     VARIANT(d.depth_test = false);
     VARIANT(d.depth_write = false);
-    VARIANT(d.depth_func = NT_DEPTH_LEQUAL);
+    VARIANT(d.depth_func = NT_DEPTH_LESS);
     VARIANT(d.cull_mode = 0);
     VARIANT(d.cull_mode = 2);
     VARIANT(d.polygon_offset = true);

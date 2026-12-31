@@ -68,6 +68,7 @@ typedef struct {
     bool has_attr_defaults;
     bool depth_test;
     bool depth_write;
+    nt_depth_func_t depth_func;
     nt_blend_state_t blend;
     nt_cull_mode_t cull_mode;
     const char *label; /* optional debug name, also of a program this material makes first; static storage */
@@ -101,6 +102,7 @@ typedef struct {
     nt_blend_state_t blend;
     bool depth_test;
     bool depth_write;
+    nt_depth_func_t depth_func;
     nt_cull_mode_t cull_mode;
     const char *label; /* debug name; "" when the desc had none */
 } nt_material_info_t;

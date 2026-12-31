@@ -222,6 +222,7 @@ void test_set_params_asserts_size_or_handle(void) {
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_create_stores_render_state(void) {
     nt_material_create_desc_t d = make_test_desc();
+    d.depth_func = NT_DEPTH_GREATER;
     d.blend = nt_blend_multiply();
     d.blend.constant_color[0] = 0.25F;
     d.blend.constant_color[1] = 0.5F;
@@ -232,6 +233,7 @@ void test_create_stores_render_state(void) {
     TEST_ASSERT_NOT_NULL(info);
     TEST_ASSERT_TRUE(info->depth_test);
     TEST_ASSERT_TRUE(info->depth_write);
+    TEST_ASSERT_EQUAL(NT_DEPTH_GREATER, info->depth_func);
     TEST_ASSERT_EQUAL(NT_CULL_BACK, info->cull_mode);
     TEST_ASSERT_EQUAL_MEMORY(&d.blend, &info->blend, sizeof(d.blend));
 }
@@ -258,6 +260,11 @@ void test_create_asserts_out_of_range_key_lanes(void) {
     nt_material_create_desc_t d = make_test_desc();
     const int bad_cull = NT_CULL_FRONT + 1; /* memcpy: an enum cast of a literal trips the analyzer */
     memcpy(&d.cull_mode, &bad_cull, sizeof(d.cull_mode));
+    NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
+
+    d = make_test_desc();
+    const int bad_depth_func = NT_DEPTH_NEVER + 1;
+    memcpy(&d.depth_func, &bad_depth_func, sizeof(d.depth_func));
     NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
 
     d = make_test_desc();

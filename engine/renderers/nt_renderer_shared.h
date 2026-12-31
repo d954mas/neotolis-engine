@@ -15,7 +15,7 @@ static inline nt_pipeline_desc_t nt_renderer_material_pipeline_desc(const nt_mat
         .program = material->program,
         .depth_test = material->depth_test,
         .depth_write = material->depth_write,
-        .depth_func = NT_DEPTH_LESS,
+        .depth_func = material->depth_func,
         .blend = material->blend,
         .cull_mode = (uint8_t)material->cull_mode,
     };

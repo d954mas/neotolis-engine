@@ -72,7 +72,7 @@ static nt_pipeline_t find_or_create_pipeline(const nt_material_info_t *info) {
         .program = info->program,
         .depth_test = info->depth_test,
         .depth_write = info->depth_write,
-        .depth_func = NT_DEPTH_LEQUAL,
+        .depth_func = info->depth_func,
         .blend = info->blend,
         .cull_mode = (uint8_t)info->cull_mode,
     };

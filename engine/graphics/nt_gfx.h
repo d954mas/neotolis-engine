@@ -276,8 +276,8 @@ static inline nt_blend_state_t nt_blend_multiply(void) {
 
 /* Every GL/WebGPU comparison, with literal meaning; values are pipeline-key lane bits. */
 typedef enum {
-    NT_DEPTH_LESS = 0,
-    NT_DEPTH_LEQUAL,
+    NT_DEPTH_LEQUAL = 0,
+    NT_DEPTH_LESS,
     NT_DEPTH_ALWAYS,
     NT_DEPTH_GEQUAL,
     NT_DEPTH_GREATER,

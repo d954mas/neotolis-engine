@@ -99,6 +99,7 @@ nt_material_t nt_material_create(const nt_material_create_desc_t *desc) {
               desc->blend.dst_alpha <= NT_BLEND_SRC_ALPHA_SATURATE && "invalid blend factor");
     NT_ASSERT(desc->blend.op_rgb <= NT_BLEND_OP_MAX && desc->blend.op_alpha <= NT_BLEND_OP_MAX && "invalid blend op");
     NT_ASSERT((uint32_t)desc->cull_mode <= NT_CULL_FRONT && "invalid cull_mode -- use NT_CULL_NONE/BACK/FRONT");
+    NT_ASSERT((uint32_t)desc->depth_func <= NT_DEPTH_NEVER && "invalid depth_func");
     NT_ASSERT(desc->attr_map_count <= NT_MATERIAL_MAX_ATTR_MAP);
     for (uint8_t i = 0; i < desc->attr_map_count; i++) {
         NT_ASSERT(desc->attr_map[i].location < NT_GFX_MAX_VERTEX_ATTRS && "attr_map location out of range");
@@ -152,6 +153,7 @@ nt_material_t nt_material_create(const nt_material_create_desc_t *desc) {
     info->blend._reserved = 0;
     info->depth_test = desc->depth_test;
     info->depth_write = desc->depth_write;
+    info->depth_func = desc->depth_func;
     info->cull_mode = desc->cull_mode;
 
     info->label = desc->label != NULL ? desc->label : "";
