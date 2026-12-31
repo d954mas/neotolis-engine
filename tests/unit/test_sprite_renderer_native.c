@@ -80,13 +80,13 @@ void setUp(void) {
     /* Textureless: the renderer needs no page for them. */
     const nt_test_shaders_t plain = make_shaders(s_plain_vs_src);
     const nt_test_shaders_t tint = make_shaders(s_tint_vs_src);
-    s_plain = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(plain), .cull_mode = NT_CULL_NONE, .label = "native_sprite_plain"});
+    s_plain = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(plain), .state = {.cull_mode = NT_CULL_NONE}, .label = "native_sprite_plain"});
     s_tint = nt_material_create(&(nt_material_create_desc_t){
         NT_TEST_SHADERS(tint),
         .attr_map = {{.stream_name = "a_tint", .location = 4, .default_value = {0.0F, 0.0F, 1.0F, 1.0F}}},
         .attr_map_count = 1,
         .has_attr_defaults = true,
-        .cull_mode = NT_CULL_NONE,
+        .state = {.cull_mode = NT_CULL_NONE},
         .label = "native_sprite_tint",
     });
     nt_test_gfx_link_wait(nt_material_get_info(s_plain)->pipeline, g_nt_window.fb_width, g_nt_window.fb_height);

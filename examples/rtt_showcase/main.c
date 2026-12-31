@@ -170,10 +170,6 @@ static void make_quad_resources(void) {
     s_demo.quad_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
         .vertex_shader = s_demo.quad_vs,
         .fragment_shader = s_demo.quad_fs,
-        .depth_test = false,
-        .depth_write = false,
-        .depth_func = NT_DEPTH_ALWAYS,
-        .cull_mode = 0,
         .label = "rtt_showcase/quad",
     });
     rtt_quad_vertex_t verts[QUAD_COUNT * 6];
@@ -573,19 +569,25 @@ int main(void) {
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state =
+            {
+                .blend = nt_blend_alpha_premultiplied(),
+                .depth_test = false,
+                .depth_write = false,
+                .cull_mode = NT_CULL_NONE,
+            },
         .label = "rtt_showcase_ui_sprite",
     });
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state =
+            {
+                .blend = nt_blend_alpha_premultiplied(),
+                .depth_test = false,
+                .depth_write = false,
+                .cull_mode = NT_CULL_NONE,
+            },
         .label = "rtt_showcase_ui_text",
     });
     nt_ui_set_sprite_material(s_ui_ctx, s_sprite_material);

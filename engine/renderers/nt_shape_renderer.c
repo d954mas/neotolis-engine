@@ -408,29 +408,11 @@ static const nt_vertex_layout_t k_line_instance_layout = {
 };
 
 /* Filled geometry gets a depth bias so strokes over it win the depth test. */
-static nt_pipeline_t make_fill_pipeline(nt_shader_t vs, bool depth, const char *label) {
+static nt_pipeline_t make_shape_pipeline(nt_shader_t vs, bool depth, bool bias, const char *label) {
     return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
         .vertex_shader = vs,
         .fragment_shader = s_shape.gpu.fs,
-        .depth_test = depth,
-        .depth_write = depth,
-        .depth_func = NT_DEPTH_LEQUAL,
-        .cull_mode = 0,
-        .polygon_offset = depth,
-        .polygon_offset_factor = depth ? 1.0F : 0.0F,
-        .polygon_offset_units = depth ? 1.0F : 0.0F,
-        .label = label,
-    });
-}
-
-static nt_pipeline_t make_stroke_pipeline(nt_shader_t vs, bool depth, const char *label) {
-    return nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
-        .vertex_shader = vs,
-        .fragment_shader = s_shape.gpu.fs,
-        .depth_test = depth,
-        .depth_write = depth,
-        .depth_func = NT_DEPTH_LEQUAL,
-        .cull_mode = 0,
+        .state = {.depth_test = depth, .depth_write = depth, .polygon_offset = depth && bias, .polygon_offset_factor = 1.0F, .polygon_offset_units = 1.0F},
         .label = label,
     });
 }
@@ -855,10 +837,10 @@ static void create_gpu(void) {
     s_shape.gpu.wire_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_wire_vs_src, .label = "shape_wire_vs"});
     s_shape.gpu.line_vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_line_vs_src, .label = "shape_line_vs"});
     for (int depth = 0; depth < 2; depth++) {
-        s_shape.gpu.fill_pip[depth] = make_fill_pipeline(s_shape.gpu.fill_vs, depth != 0, "shape/fill");
-        s_shape.gpu.batch_pip[depth] = make_fill_pipeline(s_shape.gpu.batch_vs, depth != 0, "shape/batch");
-        s_shape.gpu.wire_pip[depth] = make_stroke_pipeline(s_shape.gpu.wire_vs, depth != 0, "shape/wire");
-        s_shape.gpu.line_pip[depth] = make_stroke_pipeline(s_shape.gpu.line_vs, depth != 0, "shape/line");
+        s_shape.gpu.fill_pip[depth] = make_shape_pipeline(s_shape.gpu.fill_vs, depth != 0, true, "shape/fill");
+        s_shape.gpu.batch_pip[depth] = make_shape_pipeline(s_shape.gpu.batch_vs, depth != 0, true, "shape/batch");
+        s_shape.gpu.wire_pip[depth] = make_shape_pipeline(s_shape.gpu.wire_vs, depth != 0, false, "shape/wire");
+        s_shape.gpu.line_pip[depth] = make_shape_pipeline(s_shape.gpu.line_vs, depth != 0, false, "shape/line");
     }
 
     uint32_t fill_vertices = 0;

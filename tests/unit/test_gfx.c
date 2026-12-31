@@ -329,11 +329,11 @@ void test_gfx_equal_shader_pairs_share_one_link(void) {
 
     nt_pipeline_t first = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .label = "first"});
     TEST_ASSERT_EQUAL_UINT32(accepted + 2U, g_nt_gfx.counters.accepted[NT_GFX_OP_CREATE]); /* the link and the pipeline */
-    nt_pipeline_t linking = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = true, .label = "second"});
+    nt_pipeline_t linking = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = true}, .label = "second"});
     TEST_ASSERT_EQUAL_UINT32(accepted + 3U, g_nt_gfx.counters.accepted[NT_GFX_OP_CREATE]);
     nt_test_gfx_link_wait(first, 0, 0);
     TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(linking));
-    nt_pipeline_t late = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_write = true});
+    nt_pipeline_t late = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_write = true}});
 
     TEST_ASSERT_NOT_EQUAL_UINT32(0, first.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(first.id, linking.id);
@@ -950,7 +950,7 @@ void test_gfx_apply_texture_bindings_requires_pass_and_pipeline(void) {
 void test_gfx_pipeline_change_preserves_texture_set_only_for_same_program(void) {
     nt_pipeline_desc_t desc = nt_gfx_fake_pipeline_desc((const char *const[]){"u_tex"}, 1);
     nt_pipeline_t first_pipeline = nt_gfx_make_pipeline(&desc);
-    desc.depth_test = true;
+    desc.state.depth_test = true;
     nt_pipeline_t same_program_pipeline = nt_gfx_make_pipeline(&desc);
     nt_pipeline_t second_pipeline = make_sampler_pipeline((const char *const[]){"u_tex"}, 1);
     nt_texture_t texture = make_binding_test_texture(1);
@@ -1254,7 +1254,7 @@ void test_gfx_destroy_shader_destroys_only_its_pipelines(void) {
     nt_shader_t fs = make_test_fs();
     nt_pipeline_t a = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = doomed_fs});
     nt_pipeline_t untouched = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs}); /* shares the other stage */
-    nt_pipeline_t b = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = doomed_fs, .depth_test = true});
+    nt_pipeline_t b = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = doomed_fs, .state = {.depth_test = true}});
     nt_pipeline_t c = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = other_vs, .fragment_shader = doomed_fs});
     nt_test_gfx_link_wait(untouched, 0, 0);
     TEST_ASSERT_TRUE(nt_gfx_pipeline_ready(a) && nt_gfx_pipeline_ready(b) && nt_gfx_pipeline_ready(c));
@@ -1288,14 +1288,14 @@ static void expect_pipeline_blend_assert(nt_blend_state_t blend) {
     EXPECT_ASSERT(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
         .vertex_shader = vs,
         .fragment_shader = fs,
-        .blend = blend,
+        .state = {.blend = blend},
     }));
 }
 
 static void expect_pipeline_blend_accept(nt_blend_state_t blend) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "v"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "f"});
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .blend = blend});
+    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.blend = blend}});
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip.id);
     nt_gfx_destroy_shader(fs);
     nt_gfx_destroy_shader(vs);
@@ -1326,10 +1326,10 @@ void test_gfx_pipeline_pool_full_asserts(void) {
     nt_shader_t fs = make_test_fs();
     for (uint8_t cull = 0; cull < 2; cull++) { /* setUp: max_pipelines = 4; equal descs share one slot */
         for (int depth = 0; depth < 2; depth++) {
-            TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = depth != 0, .cull_mode = cull}).id);
+            TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = depth != 0, .cull_mode = cull}}).id);
         }
     }
-    EXPECT_ASSERT(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .cull_mode = 2}));
+    EXPECT_ASSERT(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.cull_mode = 2}}));
 }
 
 /* ---- Pipeline deduplication ---- */
@@ -1339,8 +1339,8 @@ void test_gfx_make_pipeline_returns_the_live_pipeline_of_an_equal_desc(void) {
     nt_shader_t vs = make_test_vs();
     nt_shader_t fs = make_test_fs();
     const uint32_t accepted = g_nt_gfx.counters.accepted[NT_GFX_OP_CREATE];
-    nt_pipeline_t first = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = true});
-    nt_pipeline_t again = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = true});
+    nt_pipeline_t first = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = true}});
+    nt_pipeline_t again = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = true}});
     TEST_ASSERT_NOT_EQUAL_UINT32(0, first.id);
     TEST_ASSERT_EQUAL_UINT32(first.id, again.id);
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_pipeline_create_count());
@@ -1354,13 +1354,15 @@ void test_gfx_freed_pipeline_slots_are_reused_low_first(void) {
     nt_shader_t vs = make_test_vs();
     nt_shader_t fs = make_test_fs();
     for (uint8_t i = 0; i < 4; i++) { /* setUp: max_pipelines = 4 */
-        TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = (i & 1U) != 0, .cull_mode = (uint8_t)(i >> 1U)}).id);
+        TEST_ASSERT_NOT_EQUAL_UINT32(
+            0, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = (i & 1U) != 0, .cull_mode = (uint8_t)(i >> 1U)}}).id);
     }
     nt_gfx_destroy_shader(fs);
     fs = make_test_fs();
     TEST_ASSERT_EQUAL_UINT32(1, nt_pool_slot_index(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs}).id));
     for (uint8_t i = 1; i < 4; i++) {
-        TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = (i & 1U) != 0, .cull_mode = (uint8_t)(i >> 1U)}).id);
+        TEST_ASSERT_NOT_EQUAL_UINT32(
+            0, nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = (i & 1U) != 0, .cull_mode = (uint8_t)(i >> 1U)}}).id);
     }
 
     nt_gfx_fake_set_context_lost(true);
@@ -1420,10 +1422,10 @@ static nt_pipeline_desc_t key_base_desc(nt_shader_t vs, nt_shader_t fs) {
     memset(&d, 0, sizeof(d));
     d.vertex_shader = vs;
     d.fragment_shader = fs;
-    d.depth_test = true;
-    d.depth_write = true;
-    d.blend = nt_blend_alpha();
-    d.cull_mode = 1;
+    d.state.depth_test = true;
+    d.state.depth_write = true;
+    d.state.blend = nt_blend_alpha();
+    d.state.cull_mode = 1;
     return d;
 }
 
@@ -1439,31 +1441,31 @@ static uint32_t key_variant_descs(nt_shader_t vs, nt_shader_t fs, nt_pipeline_de
         out[n++] = d;                                                                                                                                                                                  \
     } while (0)
     VARIANT((void)0);
-    VARIANT(d.depth_test = false);
-    VARIANT(d.depth_write = false);
-    VARIANT(d.depth_func = NT_DEPTH_LESS);
-    VARIANT(d.cull_mode = 0);
-    VARIANT(d.cull_mode = 2);
-    VARIANT(d.polygon_offset = true);
-    VARIANT(d.blend.enabled = false);
-    VARIANT(d.blend.src_rgb = NT_BLEND_ONE);
-    VARIANT(d.blend.dst_rgb = NT_BLEND_ONE);
-    VARIANT(d.blend.src_alpha = NT_BLEND_ZERO);
-    VARIANT(d.blend.dst_alpha = NT_BLEND_ONE);
-    VARIANT(d.blend.op_rgb = NT_BLEND_OP_SUBTRACT);
-    VARIANT(d.blend.op_alpha = NT_BLEND_OP_MAX);
-    VARIANT(d.blend.constant_color[0] = 0.5F);
-    VARIANT(d.blend.constant_color[1] = 0.5F);
-    VARIANT(d.blend.constant_color[2] = 0.5F);
-    VARIANT(d.blend.constant_color[3] = 0.5F);
-    VARIANT(d.depth_func = NT_DEPTH_ALWAYS);
-    VARIANT(d.depth_func = NT_DEPTH_GEQUAL);
-    VARIANT(d.depth_func = NT_DEPTH_GREATER);
-    VARIANT(d.depth_func = NT_DEPTH_EQUAL);
-    VARIANT(d.depth_func = NT_DEPTH_NOTEQUAL);
-    VARIANT(d.depth_func = NT_DEPTH_NEVER);
-    VARIANT(d.polygon_offset = true; d.polygon_offset_factor = 2.0F);
-    VARIANT(d.polygon_offset = true; d.polygon_offset_units = 2.0F);
+    VARIANT(d.state.depth_test = false);
+    VARIANT(d.state.depth_write = false);
+    VARIANT(d.state.depth_func = NT_DEPTH_LESS);
+    VARIANT(d.state.cull_mode = 0);
+    VARIANT(d.state.cull_mode = 2);
+    VARIANT(d.state.polygon_offset = true);
+    VARIANT(d.state.blend.enabled = false);
+    VARIANT(d.state.blend.src_rgb = NT_BLEND_ONE);
+    VARIANT(d.state.blend.dst_rgb = NT_BLEND_ONE);
+    VARIANT(d.state.blend.src_alpha = NT_BLEND_ZERO);
+    VARIANT(d.state.blend.dst_alpha = NT_BLEND_ONE);
+    VARIANT(d.state.blend.op_rgb = NT_BLEND_OP_SUBTRACT);
+    VARIANT(d.state.blend.op_alpha = NT_BLEND_OP_MAX);
+    VARIANT(d.state.blend.constant_color[0] = 0.5F);
+    VARIANT(d.state.blend.constant_color[1] = 0.5F);
+    VARIANT(d.state.blend.constant_color[2] = 0.5F);
+    VARIANT(d.state.blend.constant_color[3] = 0.5F);
+    VARIANT(d.state.depth_func = NT_DEPTH_ALWAYS);
+    VARIANT(d.state.depth_func = NT_DEPTH_GEQUAL);
+    VARIANT(d.state.depth_func = NT_DEPTH_GREATER);
+    VARIANT(d.state.depth_func = NT_DEPTH_EQUAL);
+    VARIANT(d.state.depth_func = NT_DEPTH_NOTEQUAL);
+    VARIANT(d.state.depth_func = NT_DEPTH_NEVER);
+    VARIANT(d.state.polygon_offset = true; d.state.polygon_offset_factor = 2.0F);
+    VARIANT(d.state.polygon_offset = true; d.state.polygon_offset_units = 2.0F);
 #undef VARIANT
     return n;
 }
@@ -1513,7 +1515,8 @@ void test_gfx_make_pipeline_keeps_every_depth_lane_value(void) {
     static const nt_depth_func_t functions[] = {NT_DEPTH_LESS, NT_DEPTH_LEQUAL, NT_DEPTH_ALWAYS, NT_DEPTH_GEQUAL, NT_DEPTH_GREATER, NT_DEPTH_EQUAL, NT_DEPTH_NOTEQUAL, NT_DEPTH_NEVER};
     nt_pipeline_t pips[16];
     for (uint32_t i = 0; i < 16; i++) {
-        pips[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = i >= 8, .depth_write = true, .depth_func = functions[i % 8], .cull_mode = 2});
+        pips[i] = nt_gfx_make_pipeline(
+            &(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = i >= 8, .depth_write = true, .depth_func = functions[i % 8], .cull_mode = 2}});
         TEST_ASSERT_NOT_EQUAL_UINT32(0, pips[i].id);
         for (uint32_t j = 0; j < i; j++) {
             TEST_ASSERT_NOT_EQUAL_UINT32(pips[j].id, pips[i].id);
@@ -1526,17 +1529,17 @@ void test_gfx_make_pipeline_canonicalizes_disabled_blend_and_offset(void) {
     nt_shader_t vs = make_test_vs();
     nt_shader_t fs = make_test_fs();
     nt_pipeline_desc_t opaque = key_base_desc(vs, fs);
-    opaque.blend = nt_blend_opaque();
+    opaque.state.blend = nt_blend_opaque();
     nt_pipeline_desc_t disabled = key_base_desc(vs, fs);
-    disabled.blend.enabled = false;
-    disabled.blend.constant_color[1] = 0.5F;
-    disabled.blend.op_rgb = NT_BLEND_OP_MAX;
-    disabled.blend.op_alpha = NT_BLEND_OP_MIN;
+    disabled.state.blend.enabled = false;
+    disabled.state.blend.constant_color[1] = 0.5F;
+    disabled.state.blend.op_rgb = NT_BLEND_OP_MAX;
+    disabled.state.blend.op_alpha = NT_BLEND_OP_MIN;
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_make_pipeline(&opaque).id, nt_gfx_make_pipeline(&disabled).id);
 
     nt_pipeline_desc_t no_offset = key_base_desc(vs, fs);
-    no_offset.polygon_offset_factor = 3.0F;
-    no_offset.polygon_offset_units = 3.0F;
+    no_offset.state.polygon_offset_factor = 3.0F;
+    no_offset.state.polygon_offset_units = 3.0F;
     const nt_pipeline_desc_t base = key_base_desc(vs, fs);
     TEST_ASSERT_EQUAL_UINT32(nt_gfx_make_pipeline(&base).id, nt_gfx_make_pipeline(&no_offset).id);
 }
@@ -1547,37 +1550,36 @@ void test_gfx_make_pipeline_splits_on_float_payloads(void) {
     const nt_pipeline_desc_t a = key_base_desc(vs, fs);
     const nt_pipeline_t pa = nt_gfx_make_pipeline(&a);
     nt_pipeline_desc_t b = key_base_desc(vs, fs);
-    b.blend.constant_color[3] = 0.25F;
+    b.state.blend.constant_color[3] = 0.25F;
     TEST_ASSERT_NOT_EQUAL_UINT32(pa.id, nt_gfx_make_pipeline(&b).id);
 
     /* Bit patterns, not values: -0.0 is a different pipeline from +0.0. */
     b = key_base_desc(vs, fs);
-    b.blend.constant_color[0] = -0.0F;
+    b.state.blend.constant_color[0] = -0.0F;
     TEST_ASSERT_NOT_EQUAL_UINT32(pa.id, nt_gfx_make_pipeline(&b).id);
 }
 
-/* An out-of-range lane value must trap before it can truncate onto a valid neighbour
- * and turn into a hit on a desc make_pipeline would have rejected. */
-void test_gfx_make_pipeline_asserts_out_of_range_lanes(void) {
+/* The state is checked before the lookup, so an invalid one never hits. */
+void test_gfx_make_pipeline_asserts_an_out_of_range_state(void) {
     nt_shader_t vs = make_test_vs();
     nt_shader_t fs = make_test_fs();
     nt_pipeline_desc_t d = key_base_desc(vs, fs);
-    d.cull_mode = 3;
+    d.state.cull_mode = 3;
     EXPECT_ASSERT(nt_gfx_make_pipeline(&d));
     d = key_base_desc(vs, fs);
-    const int bad_depth_func = NT_DEPTH_NEVER + 1; /* memcpy: an enum cast of a literal trips the analyzer */
-    memcpy(&d.depth_func, &bad_depth_func, sizeof(d.depth_func));
+    d.state.depth_func = NT_DEPTH_NEVER + 1;
     EXPECT_ASSERT(nt_gfx_make_pipeline(&d));
     d = key_base_desc(vs, fs);
-    d.blend.src_rgb = 16;
+    d.state.blend.src_rgb = 16;
     EXPECT_ASSERT(nt_gfx_make_pipeline(&d));
     d = key_base_desc(vs, fs);
-    d.blend.op_alpha = 8;
+    d.state.blend.op_alpha = 8;
     EXPECT_ASSERT(nt_gfx_make_pipeline(&d));
-    /* Validity has no exceptions: a disabled blend's factors are still range-checked. */
+    /* A disabled blend's factors are checked too, even when the desc equals a live pipeline's. */
     d = key_base_desc(vs, fs);
-    d.blend.enabled = false;
-    d.blend.dst_alpha = 16;
+    d.state.blend.enabled = false;
+    TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_gfx_make_pipeline(&d).id);
+    d.state.blend.dst_alpha = 16;
     EXPECT_ASSERT(nt_gfx_make_pipeline(&d));
 }
 
@@ -3278,7 +3280,7 @@ void test_gfx_pipeline_slots_freed_by_context_loss(void) {
     nt_shader_t fs = make_test_fs();
     nt_pipeline_t pips[4];
     for (uint32_t i = 0; i < 4; i++) {
-        pips[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = (i & 1U) != 0, .cull_mode = (uint8_t)(i >> 1U)});
+        pips[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = (i & 1U) != 0, .cull_mode = (uint8_t)(i >> 1U)}});
         TEST_ASSERT_NOT_EQUAL_UINT32(0, pips[i].id);
     }
 }
@@ -4197,7 +4199,7 @@ int main(void) {
     RUN_TEST(test_gfx_make_pipeline_keeps_every_depth_lane_value);
     RUN_TEST(test_gfx_make_pipeline_canonicalizes_disabled_blend_and_offset);
     RUN_TEST(test_gfx_make_pipeline_splits_on_float_payloads);
-    RUN_TEST(test_gfx_make_pipeline_asserts_out_of_range_lanes);
+    RUN_TEST(test_gfx_make_pipeline_asserts_an_out_of_range_state);
     RUN_TEST(test_gfx_pipeline_rejects_src_alpha_saturate_as_destination_factor);
     RUN_TEST(test_gfx_pipeline_rejects_mixed_constant_color_and_alpha_factors);
     RUN_TEST(test_gfx_pipeline_accepts_constant_color_rgb_with_constant_alpha_source_alpha);

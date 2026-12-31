@@ -296,7 +296,7 @@ variant includes `common/slug_coverage.glsl` and reads the coverage from
 vertex inputs and the varyings between the stages. A game consumes them from
 the engine's shader directory: a copy does not follow a layout change.
 
-`nt_pipeline_desc_t.depth_func` is the fragment depth comparison, independent of
+`nt_render_state_t.depth_func` is the fragment depth comparison, independent of
 the pass's clear value and of `nt_sampler_desc_t.compare_func`. It accepts all
 eight GL/WebGPU comparisons with their literal meaning: `NT_DEPTH_LEQUAL`
 (zero/default), `LESS`, `ALWAYS`, `GEQUAL`, `GREATER`, `EQUAL`, `NOTEQUAL` and

@@ -2236,10 +2236,6 @@ static void create_order_depth_gpu(void) {
         s_order_depth.quad_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
             .vertex_shader = s_order_depth.quad_vs,
             .fragment_shader = s_order_depth.quad_fs,
-            .depth_test = false,
-            .depth_write = false,
-            .depth_func = NT_DEPTH_ALWAYS,
-            .cull_mode = 0,
             .label = "skeletal_showcase/depth_quad",
         });
     }
@@ -2277,10 +2273,13 @@ static nt_material_t make_mesh_material(nt_hash64_t vertex_shader, nt_resource_t
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_MESH_INST_FRAG, NT_ASSET_SHADER_CODE),
         .textures = {{.name = "u_texture", .resource = texture}},
         .texture_count = 1,
-        .blend = nt_blend_opaque(),
-        .cull_mode = NT_CULL_NONE,
-        .depth_test = true,
-        .depth_write = true,
+        .state =
+            {
+                .blend = nt_blend_opaque(),
+                .cull_mode = NT_CULL_NONE,
+                .depth_test = true,
+                .depth_write = true,
+            },
         .label = label,
     };
     return nt_material_create(&desc);
@@ -2345,10 +2344,13 @@ static void init_mesh_scene(void) {
     s_order_depth.depth_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SKINNED_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = s_order_depth.depth_fs_name,
-        .blend = nt_blend_opaque(),
-        .cull_mode = NT_CULL_NONE,
-        .depth_test = true,
-        .depth_write = true,
+        .state =
+            {
+                .blend = nt_blend_opaque(),
+                .cull_mode = NT_CULL_NONE,
+                .depth_test = true,
+                .depth_write = true,
+            },
         .label = "skeletal_depth",
     });
     s_order_depth.tex_name = nt_hash32_str("u_texture");
@@ -5061,15 +5063,21 @@ int main(int argc, char *argv[]) {
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
-        .blend = nt_blend_alpha_premultiplied(),
-        .cull_mode = NT_CULL_NONE,
+        .state =
+            {
+                .blend = nt_blend_alpha_premultiplied(),
+                .cull_mode = NT_CULL_NONE,
+            },
         .label = "skeletal_showcase_sprite",
     });
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
-        .blend = nt_blend_alpha_premultiplied(),
-        .cull_mode = NT_CULL_NONE,
+        .state =
+            {
+                .blend = nt_blend_alpha_premultiplied(),
+                .cull_mode = NT_CULL_NONE,
+            },
         .label = "skeletal_showcase_text",
     });
     s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 256, .measure_cache_size = 256});

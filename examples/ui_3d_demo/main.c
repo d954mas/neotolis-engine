@@ -1023,10 +1023,13 @@ int main(int argc, char *argv[]) {
      * The cutoff sprite variant discards transparent button corners so they don't punch depth; the
      * per-element depth bias (element_depth_bias_ndc) lifts each panel's children above its bg. */
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = true,
-        .depth_write = true,
-        .cull_mode = NT_CULL_NONE,
+        .state =
+            {
+                .blend = nt_blend_alpha_premultiplied(),
+                .depth_test = true,
+                .depth_write = true,
+                .cull_mode = NT_CULL_NONE,
+            },
         .params = (const float[4]){1.0F / 255.0F}, /* sprite_cutoff.frag: Material { vec4 u_alpha_cutoff; } */
         .params_size = 4 * sizeof(float),
         .vertex_shader = sprite_vs,
@@ -1034,10 +1037,13 @@ int main(int argc, char *argv[]) {
         .label = "ui_3d_demo_sprite",
     });
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = true,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state =
+            {
+                .blend = nt_blend_alpha_premultiplied(),
+                .depth_test = true,
+                .depth_write = false,
+                .cull_mode = NT_CULL_NONE,
+            },
         .vertex_shader = text_vs,
         .fragment_shader = text_fs,
         .label = "ui_3d_demo_text",
@@ -1048,19 +1054,25 @@ int main(int argc, char *argv[]) {
     /* Inspector overlay materials: same shaders, depth_test=false so the debug sidebar stays on top
      * without testing the 3D scene depth (passive overlay, no depth-buffer side effects). */
     s_overlay_sprite_material = nt_material_create(&(nt_material_create_desc_t){
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state =
+            {
+                .blend = nt_blend_alpha_premultiplied(),
+                .depth_test = false,
+                .depth_write = false,
+                .cull_mode = NT_CULL_NONE,
+            },
         .vertex_shader = sprite_vs,
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
         .label = "ui_3d_demo_inspector_sprite",
     });
     s_overlay_text_material = nt_material_create(&(nt_material_create_desc_t){
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state =
+            {
+                .blend = nt_blend_alpha_premultiplied(),
+                .depth_test = false,
+                .depth_write = false,
+                .cull_mode = NT_CULL_NONE,
+            },
         .vertex_shader = text_vs,
         .fragment_shader = text_fs,
         .label = "ui_3d_demo_inspector_text",

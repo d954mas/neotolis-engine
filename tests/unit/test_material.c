@@ -79,9 +79,9 @@ static nt_material_create_desc_t make_test_desc(void) {
     d.attr_map[0].stream_name = "position";
     d.attr_map[0].location = 0;
     d.attr_map_count = 1;
-    d.depth_test = true;
-    d.depth_write = true;
-    d.cull_mode = NT_CULL_BACK;
+    d.state.depth_test = true;
+    d.state.depth_write = true;
+    d.state.cull_mode = NT_CULL_BACK;
     return d;
 }
 
@@ -230,21 +230,21 @@ static nt_material_create_desc_t make_live_desc(void) {
 
 void test_the_pipeline_has_the_shaders_and_the_state(void) {
     nt_material_create_desc_t d = make_live_desc();
-    d.depth_func = NT_DEPTH_GREATER;
-    d.blend = nt_blend_multiply();
-    d.blend.constant_color[0] = 0.25F;
-    d.blend.constant_color[1] = 0.5F;
-    d.blend.constant_color[2] = 0.75F;
-    d.blend.constant_color[3] = 1.0F;
+    d.state.depth_func = NT_DEPTH_GREATER;
+    d.state.blend = nt_blend_multiply();
+    d.state.blend.constant_color[0] = 0.25F;
+    d.state.blend.constant_color[1] = 0.5F;
+    d.state.blend.constant_color[2] = 0.75F;
+    d.state.blend.constant_color[3] = 1.0F;
     TEST_ASSERT_TRUE(nt_gfx_pipeline_valid(nt_material_get_info(nt_material_create(&d))->pipeline));
     const nt_pipeline_desc_t pipeline = nt_gfx_fake_last_pipeline_desc();
     TEST_ASSERT_EQUAL_UINT32(nt_resource_get(d.vertex_shader), pipeline.vertex_shader.id);
     TEST_ASSERT_EQUAL_UINT32(nt_resource_get(d.fragment_shader), pipeline.fragment_shader.id);
-    TEST_ASSERT_TRUE(pipeline.depth_test);
-    TEST_ASSERT_TRUE(pipeline.depth_write);
-    TEST_ASSERT_EQUAL(NT_DEPTH_GREATER, pipeline.depth_func);
-    TEST_ASSERT_EQUAL(NT_CULL_BACK, pipeline.cull_mode);
-    TEST_ASSERT_EQUAL_MEMORY(&d.blend, &pipeline.blend, sizeof(d.blend));
+    TEST_ASSERT_TRUE(pipeline.state.depth_test);
+    TEST_ASSERT_TRUE(pipeline.state.depth_write);
+    TEST_ASSERT_EQUAL(NT_DEPTH_GREATER, pipeline.state.depth_func);
+    TEST_ASSERT_EQUAL(NT_CULL_BACK, pipeline.state.cull_mode);
+    TEST_ASSERT_EQUAL_MEMORY(&d.state.blend, &pipeline.state.blend, sizeof(d.state.blend));
     TEST_ASSERT_EQUAL_STRING("test_material", pipeline.label);
 }
 
@@ -252,9 +252,9 @@ void test_the_pipeline_has_the_shaders_and_the_state(void) {
 void test_the_default_depth_function_is_lequal(void) {
     const nt_material_create_desc_t d = make_live_desc();
     nt_material_create_desc_t named = d;
-    named.depth_func = NT_DEPTH_LEQUAL;
+    named.state.depth_func = NT_DEPTH_LEQUAL;
     const nt_material_t mat = nt_material_create(&d);
-    TEST_ASSERT_EQUAL(NT_DEPTH_LEQUAL, nt_gfx_fake_last_pipeline_desc().depth_func);
+    TEST_ASSERT_EQUAL(NT_DEPTH_LEQUAL, nt_gfx_fake_last_pipeline_desc().state.depth_func);
     TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(mat)->pipeline.id, nt_material_get_info(nt_material_create(&named))->pipeline.id);
 }
 
@@ -264,7 +264,7 @@ void test_materials_with_one_pair_link_once(void) {
     const nt_material_t opaque = nt_material_create(&d);
     d.label = "same state";
     const nt_material_t same = nt_material_create(&d);
-    d.blend = nt_blend_alpha();
+    d.state.blend = nt_blend_alpha();
     d.label = "blended";
     const nt_material_t blended = nt_material_create(&d);
     TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(opaque)->pipeline.id, nt_material_get_info(same)->pipeline.id);
@@ -273,47 +273,10 @@ void test_materials_with_one_pair_link_once(void) {
     TEST_ASSERT_EQUAL_UINT32(2, nt_gfx_fake_pipeline_create_count());
 }
 
-void test_the_blend_reserved_byte_splits_no_pipeline(void) {
-    nt_material_create_desc_t d = make_live_desc();
-    d.blend = nt_blend_alpha();
-    const nt_material_t clean = nt_material_create(&d);
-    d.blend._reserved = UINT8_MAX;
-    const nt_material_t dirty = nt_material_create(&d);
-    TEST_ASSERT_NOT_EQUAL_UINT32(0, nt_material_get_info(clean)->pipeline.id);
-    TEST_ASSERT_EQUAL_UINT32(nt_material_get_info(clean)->pipeline.id, nt_material_get_info(dirty)->pipeline.id);
-}
-
-/* Lane inputs of the pipeline / vertex-input keys are rejected at the API boundary,
- * not on the first draw. */
-void test_create_asserts_out_of_range_key_lanes(void) {
+/* The location packs into the vertex-input key, so a bad one is rejected here and not on the first draw. */
+void test_create_asserts_an_attr_location_out_of_range(void) {
     nt_material_create_desc_t d = make_test_desc();
-    const int bad_cull = NT_CULL_FRONT + 1; /* memcpy: an enum cast of a literal trips the analyzer */
-    memcpy(&d.cull_mode, &bad_cull, sizeof(d.cull_mode));
-    NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
-
-    d = make_test_desc();
-    const int bad_depth_func = NT_DEPTH_NEVER + 1;
-    memcpy(&d.depth_func, &bad_depth_func, sizeof(d.depth_func));
-    NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
-
-    d = make_test_desc();
-    d.blend = nt_blend_alpha();
-    d.blend.src_rgb = 16;
-    NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
-
-    d = make_test_desc();
-    d.blend = nt_blend_alpha();
-    d.blend.op_alpha = 8;
-    NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
-
-    d = make_test_desc();
     d.attr_map[0].location = 16;
-    NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
-
-    /* Ranges hold for a disabled blend too: garbage is a bug, not "don't care". */
-    d = make_test_desc();
-    d.blend = nt_blend_opaque();
-    d.blend.src_rgb = 16;
     NT_TEST_EXPECT_ASSERT(nt_material_create(&d));
 }
 
@@ -423,7 +386,7 @@ static nt_material_t make_shader_material(nt_test_shaders_t shaders) { return nt
 /* What a material without state fields asks for: a zeroed desc tests depth, once enabled, with LEQUAL. */
 static nt_pipeline_t make_default_pipeline(nt_test_shaders_t shaders) {
     return nt_gfx_make_pipeline(
-        &(nt_pipeline_desc_t){.vertex_shader = {nt_resource_get(shaders.vs)}, .fragment_shader = {nt_resource_get(shaders.fs)}, .depth_func = NT_DEPTH_LEQUAL, .cull_mode = NT_CULL_NONE});
+        &(nt_pipeline_desc_t){.vertex_shader = {nt_resource_get(shaders.vs)}, .fragment_shader = {nt_resource_get(shaders.fs)}, .state = {.depth_func = NT_DEPTH_LEQUAL, .cull_mode = NT_CULL_NONE}});
 }
 
 void test_materials_with_one_pair_and_state_share_their_pipeline(void) {
@@ -748,8 +711,7 @@ int main(void) {
     RUN_TEST(test_the_pipeline_has_the_shaders_and_the_state);
     RUN_TEST(test_the_default_depth_function_is_lequal);
     RUN_TEST(test_materials_with_one_pair_link_once);
-    RUN_TEST(test_create_asserts_out_of_range_key_lanes);
-    RUN_TEST(test_the_blend_reserved_byte_splits_no_pipeline);
+    RUN_TEST(test_create_asserts_an_attr_location_out_of_range);
     RUN_TEST(test_create_stores_attr_map);
     RUN_TEST(test_create_asserts_null_texture_name);
     RUN_TEST(test_create_asserts_a_texture_slot_without_a_texture_name);

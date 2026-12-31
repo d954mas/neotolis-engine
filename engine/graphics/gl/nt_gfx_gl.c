@@ -1767,21 +1767,22 @@ void nt_gfx_backend_create_pipeline(const nt_pipeline_desc_t *desc, uint32_t pro
     /* Store pipeline data (fixed-function state + the program's record only) */
     nt_gfx_gl_pipeline_t *pip = &s_pipelines[slot];
     pip->program_slot = program_backend;
-    pip->depth_test_enabled = desc->depth_test;
-    pip->depth_write_enabled = desc->depth_write;
-    pip->depth_func = map_depth_func(desc->depth_func);
-    pip->cull_mode = desc->cull_mode;
-    pip->blend_enabled = desc->blend.enabled;
-    pip->blend_src_rgb = map_blend_factor(desc->blend.src_rgb);
-    pip->blend_dst_rgb = map_blend_factor(desc->blend.dst_rgb);
-    pip->blend_src_alpha = map_blend_factor(desc->blend.src_alpha);
-    pip->blend_dst_alpha = map_blend_factor(desc->blend.dst_alpha);
-    pip->blend_op_rgb = map_blend_op(desc->blend.op_rgb);
-    pip->blend_op_alpha = map_blend_op(desc->blend.op_alpha);
-    memcpy(pip->blend_constant_color, desc->blend.constant_color, sizeof(pip->blend_constant_color));
-    pip->polygon_offset_enabled = desc->polygon_offset;
-    pip->polygon_offset_factor = desc->polygon_offset_factor;
-    pip->polygon_offset_units = desc->polygon_offset_units;
+    const nt_render_state_t *state = &desc->state;
+    pip->depth_test_enabled = state->depth_test;
+    pip->depth_write_enabled = state->depth_write;
+    pip->depth_func = map_depth_func(state->depth_func);
+    pip->cull_mode = state->cull_mode;
+    pip->blend_enabled = state->blend.enabled;
+    pip->blend_src_rgb = map_blend_factor(state->blend.src_rgb);
+    pip->blend_dst_rgb = map_blend_factor(state->blend.dst_rgb);
+    pip->blend_src_alpha = map_blend_factor(state->blend.src_alpha);
+    pip->blend_dst_alpha = map_blend_factor(state->blend.dst_alpha);
+    pip->blend_op_rgb = map_blend_op(state->blend.op_rgb);
+    pip->blend_op_alpha = map_blend_op(state->blend.op_alpha);
+    memcpy(pip->blend_constant_color, state->blend.constant_color, sizeof(pip->blend_constant_color));
+    pip->polygon_offset_enabled = state->polygon_offset;
+    pip->polygon_offset_factor = state->polygon_offset_factor;
+    pip->polygon_offset_units = state->polygon_offset_units;
 
 #if NT_GFX_CAPTURE_ENABLED
     capture_pipeline_definition(slot);

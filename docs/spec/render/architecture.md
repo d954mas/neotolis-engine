@@ -382,7 +382,7 @@ state: each material apply binds its own bytes
 ([material, Params](material.md#params)). Destroying a shader destroys its programs
 with their pipelines, and a context loss frees every program and pipeline slot.
 
-**Depth comparison.** `nt_pipeline_desc_t.depth_func` selects any of the eight
+**Depth comparison.** `nt_render_state_t.depth_func` selects any of the eight
 comparisons: `NT_DEPTH_LEQUAL` (zero/default), `LESS`, `ALWAYS`, `GEQUAL`,
 `GREATER`, `EQUAL`, `NOTEQUAL` or `NEVER`. The shared native GL/WebGL 2 backend
 uses the corresponding GL comparison unchanged. Reversed depth is game-owned: use `GEQUAL` with a projection that
@@ -392,36 +392,19 @@ range, or depth-sampling comparison state.
 
 **Cache identity.** gfx deduplicates pipelines: `nt_gfx_make_pipeline`
 returns the live pipeline whose descriptor has the same exact identity, or
-creates one. A
-latched context loss returns invalid before the lookup, and both shader handles
-are asserted live. The lookup finds the program of the pair, linking it when
-there is none, then the pipeline of that program and state. A hit's blend passed
-validation at creation, so the blend assert runs only on a miss. A hit records one `CACHE`
-operation with no resource definition and no program operation. gfx owns every
-pipeline: it dies with either of its shaders, a context loss
-or `nt_gfx_shutdown`, and there is no pipeline destroy. Budget
-`nt_gfx_desc_t.max_pipelines` for every distinct state made from live shaders;
-state that animates goes through uniforms, not new pipelines.
+creates one. A latched context loss returns invalid before the lookup; then both
+shader handles and the state are asserted, a hit included. The lookup finds the
+program of the pair, linking it when there is none, then the pipeline of that
+program and state. A hit records one `CACHE` operation with no resource
+definition and no program operation. Lifetime and budget:
+[Pipeline handles](../core/api-contracts.md#pipeline-handles).
 
-The identity is a private key: every enum and bool field packed bit-exact into
-one 64-bit word (program handle, depth, cull, polygon-offset enable, blend
-factors and ops) plus the float payloads (blend constant, polygon-offset
-factor/units) that cannot pack. Equal keys mean identical pipelines; a hit
-compares the packed word and, only when it matches, the floats. No hash is
-involved, so identity does not rest on a collision argument. Two
-canonicalisations apply, both in the packer: a disabled blend packs as opaque
-(factors, ops and constant ignored) and a disabled polygon offset packs its
-factor/units as zero; nothing else is normalised, so depth lanes are exact even
-when depth test is off. The depth-function lane is three bits wide (bits 36–38)
-and the later lanes
-start at bit 39, and bit 63 is the only spare.
-Lane inputs are range-asserted: material-owned lanes at
-`nt_material_create` and again in the packer, the polygon offset in the packer alone — unconditionally, a disabled blend included:
-canonicalisation is about identity, validity has no exceptions. So an
-out-of-range value can never truncate onto a valid neighbour and turn into a
-hit on another desc's pipeline. gfx owns the lane widths, and pins the desc size and field offsets
-with static asserts as a partial tripwire: a new field that moves a later offset
-trips it, one that fits a padding hole does not and must be added by hand.
+The identity is the program handle and the `nt_render_state_t`, compared as
+bytes. The state has no compiler padding (a static assert pins its size), so
+equal keys mean identical pipelines and no hash is involved. Two
+canonicalisations apply to the key: a disabled blend counts as opaque and a
+disabled polygon offset as zero factor and units. Nothing else is normalised, so
+depth functions stay distinct even when the depth test is off.
 The key is stored per pipeline slot and zeroed when the slot is freed; a free
 slot never matches because every key carries a nonzero program handle. The
 population is distinct material states, tens of values in a real game, so a

@@ -211,7 +211,7 @@ void setUp(void) {
     s_skin_depth_prog = nt_test_shaders(s_skin_vs, s_depth_fs);
     s_ref_depth_prog = nt_test_shaders(s_ref_vs, s_depth_fs);
     s_raw_pip = nt_gfx_make_pipeline(
-        &(nt_pipeline_desc_t){.vertex_shader = s_raw_vs, .fragment_shader = s_raw_fs, .depth_test = false, .depth_write = false, .depth_func = NT_DEPTH_ALWAYS, .label = "gate/raw_depth"});
+        &(nt_pipeline_desc_t){.vertex_shader = s_raw_vs, .fragment_shader = s_raw_fs, .state = {.depth_test = false, .depth_write = false, .depth_func = NT_DEPTH_ALWAYS}, .label = "gate/raw_depth"});
 
     static const float qv[6 * 4] = {-1, -1, 0, 0, 1, -1, 1, 0, 1, 1, 1, 1, -1, -1, 0, 0, 1, 1, 1, 1, -1, 1, 0, 1};
     s_quad_vbo = nt_gfx_make_buffer(&(nt_buffer_desc_t){.type = NT_BUFFER_VERTEX, .usage = NT_USAGE_IMMUTABLE, .size = (uint32_t)sizeof qv, .data = qv});
@@ -291,12 +291,12 @@ static void run_sequential_depth_and_color_passes(bool use_baked) {
 
     static const float k_probe_pos[4] = {0.0F, 0.0F, 0.0F, 0.0F};
     const nt_mesh_t skinned_mesh = nt_skin_native_make_mesh(k_bar);
-    const nt_material_t skin_depth_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin_depth_prog), .depth_test = true, .depth_write = true});
-    const nt_material_t skin_color_mat =
-        nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin_prog), .params = k_probe_pos, .params_size = (uint16_t)sizeof k_probe_pos, .depth_test = true, .depth_write = true});
-    const nt_material_t ref_depth_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref_depth_prog), .depth_test = true, .depth_write = true});
-    const nt_material_t ref_color_mat =
-        nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref_prog), .params = k_probe_pos, .params_size = (uint16_t)sizeof k_probe_pos, .depth_test = true, .depth_write = true});
+    const nt_material_t skin_depth_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin_depth_prog), .state = {.depth_test = true, .depth_write = true}});
+    const nt_material_t skin_color_mat = nt_material_create(
+        &(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin_prog), .params = k_probe_pos, .params_size = (uint16_t)sizeof k_probe_pos, .state = {.depth_test = true, .depth_write = true}});
+    const nt_material_t ref_depth_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref_depth_prog), .state = {.depth_test = true, .depth_write = true}});
+    const nt_material_t ref_color_mat = nt_material_create(
+        &(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref_prog), .params = k_probe_pos, .params_size = (uint16_t)sizeof k_probe_pos, .state = {.depth_test = true, .depth_write = true}});
 
     nt_skeletal_mat34_t expected_p0[2];
     nt_skeletal_mat34_t expected_p1[2];

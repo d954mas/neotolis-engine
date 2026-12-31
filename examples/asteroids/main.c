@@ -1095,10 +1095,13 @@ static bool prepare_gpu(void) {
             s_pipelines[i] = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
                 .vertex_shader = {nt_resource_get(s_shaders[i].vs)},
                 .fragment_shader = {nt_resource_get(s_shaders[i].fs)},
-                .depth_test = i != PIPELINE_NOISE,
-                .depth_write = planet_or_rock,
-                .depth_func = NT_DEPTH_GEQUAL,
-                .cull_mode = planet_or_rock ? NT_CULL_FRONT : NT_CULL_NONE,
+                .state =
+                    {
+                        .depth_test = i != PIPELINE_NOISE,
+                        .depth_write = planet_or_rock,
+                        .depth_func = NT_DEPTH_GEQUAL,
+                        .cull_mode = planet_or_rock ? NT_CULL_FRONT : NT_CULL_NONE,
+                    },
                 .label = s_shaders[i].label,
             });
         }
@@ -1268,10 +1271,13 @@ static void init_ui(void) {
     s_ui_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(nt_hash64_str("assets/shaders/sprite.vert"), NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(nt_hash64_str("assets/shaders/sprite.frag"), NT_ASSET_SHADER_CODE),
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state =
+            {
+                .blend = nt_blend_alpha_premultiplied(),
+                .depth_test = false,
+                .depth_write = false,
+                .cull_mode = NT_CULL_NONE,
+            },
         .label = "asteroids_controls",
     });
     nt_ui_set_sprite_material(s_ui, s_ui_material);
@@ -2306,8 +2312,11 @@ int main(int argc, char **argv) {
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(nt_hash64_str("assets/shaders/slug_text.vert"), NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(nt_hash64_str("assets/shaders/slug_text.frag"), NT_ASSET_SHADER_CODE),
-        .blend = nt_blend_alpha_premultiplied(),
-        .cull_mode = NT_CULL_NONE,
+        .state =
+            {
+                .blend = nt_blend_alpha_premultiplied(),
+                .cull_mode = NT_CULL_NONE,
+            },
         .label = "asteroids_text",
     });
     init_ui();

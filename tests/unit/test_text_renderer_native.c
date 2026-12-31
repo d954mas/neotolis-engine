@@ -72,7 +72,7 @@ void setUp(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
     const nt_test_shaders_t shaders = nt_test_shaders(vs, fs);
-    s_material = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .cull_mode = NT_CULL_NONE, .label = "native_text_row"});
+    s_material = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .state = {.cull_mode = NT_CULL_NONE}, .label = "native_text_row"});
     nt_test_gfx_link_wait(nt_material_get_info(s_material)->pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
 }
 
@@ -190,7 +190,7 @@ static nt_material_t make_text_material(bool solid) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = solid ? s_solid_fs : fs_source});
     const nt_test_shaders_t shaders = nt_test_shaders(vs, fs);
-    const nt_material_t material = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .cull_mode = NT_CULL_NONE, .label = "native_text"});
+    const nt_material_t material = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .state = {.cull_mode = NT_CULL_NONE}, .label = "native_text"});
     nt_test_gfx_link_wait(nt_material_get_info(material)->pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     return material;
 }

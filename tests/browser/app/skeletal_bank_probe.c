@@ -437,8 +437,9 @@ static uint32_t run_bank_probe(nt_render_target_t target) {
 
     const nt_mesh_t skinned_mesh = make_probe_mesh(k_bar);
     const nt_material_t skin_mat =
-        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_fs_name, .cull_mode = NT_CULL_NONE, .label = "bank_probe_skin"});
-    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_fs_name, .cull_mode = NT_CULL_NONE, .label = "bank_probe_ref"});
+        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_fs_name, .state = {.cull_mode = NT_CULL_NONE}, .label = "bank_probe_skin"});
+    const nt_material_t ref_mat =
+        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_fs_name, .state = {.cull_mode = NT_CULL_NONE}, .label = "bank_probe_ref"});
 
     static const float k_pos[4][2] = {{-0.48F, -0.48F}, {0.48F, -0.48F}, {-0.48F, 0.48F}, {0.48F, 0.48F}};
     const nt_deformation_binding_t binds[4] = {b_row, b_st, b_fwd, b_rev};
@@ -662,14 +663,14 @@ static uint32_t run_v1_multipass_probe(nt_render_target_t depth_rt, nt_texture_t
     const nt_deformation_binding_t b_baked = nt_skeletal_bank_lookup(&bank, 0U, 0.5);
 
     const nt_mesh_t skinned_mesh = make_probe_mesh(k_bar);
-    const nt_material_t skin_depth_mat =
-        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_depth_fs_name, .depth_test = true, .depth_write = true, .cull_mode = NT_CULL_NONE});
+    const nt_material_t skin_depth_mat = nt_material_create(
+        &(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_depth_fs_name, .state = {.depth_test = true, .depth_write = true, .cull_mode = NT_CULL_NONE}});
     const nt_material_t skin_color_mat =
-        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_fs_name, .depth_test = true, .depth_write = true, .cull_mode = NT_CULL_NONE});
-    const nt_material_t ref_depth_mat =
-        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_depth_fs_name, .depth_test = true, .depth_write = true, .cull_mode = NT_CULL_NONE});
+        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_fs_name, .state = {.depth_test = true, .depth_write = true, .cull_mode = NT_CULL_NONE}});
+    const nt_material_t ref_depth_mat = nt_material_create(
+        &(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_depth_fs_name, .state = {.depth_test = true, .depth_write = true, .cull_mode = NT_CULL_NONE}});
     const nt_material_t ref_color_mat =
-        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_fs_name, .depth_test = true, .depth_write = true, .cull_mode = NT_CULL_NONE});
+        nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_fs_name, .state = {.depth_test = true, .depth_write = true, .cull_mode = NT_CULL_NONE}});
 
     /* Pack once into frame vertex stream and reuse across both DEPTH24 and Color passes. */
     uint32_t cpu_off = 0U;
@@ -822,8 +823,8 @@ static uint32_t verify_restore_render(nt_render_target_t target) {
     const nt_deformation_binding_t b_baked = nt_skeletal_bank_lookup(&s_restore_bank, 0U, 0.5);
 
     const nt_mesh_t skinned_mesh = make_probe_mesh(k_bar);
-    const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_fs_name, .cull_mode = NT_CULL_NONE});
-    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_fs_name, .cull_mode = NT_CULL_NONE});
+    const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_skin_vs_name, .fragment_shader = s_fs_name, .state = {.cull_mode = NT_CULL_NONE}});
+    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){.vertex_shader = s_ref_vs_name, .fragment_shader = s_fs_name, .state = {.cull_mode = NT_CULL_NONE}});
     uint32_t cpu_off = 0U;
     uint32_t baked_off = 0U;
     nt_skinned_mesh_instance_t *cpu_inst = (nt_skinned_mesh_instance_t *)nt_gfx_frame_alloc(NT_GFX_FRAME_VERTEX + 1, (uint32_t)sizeof(*cpu_inst), 4U, &cpu_off);

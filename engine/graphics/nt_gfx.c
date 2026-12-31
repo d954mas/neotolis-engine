@@ -16,52 +16,23 @@
 #include "nt_texture_format.h"
 
 // #region pipeline identity
-/* ---- Pipeline identity ----
- * Exact identity of a desc, label excluded: equal keys <=> the same program and identical baked state.
- * `bits` packs every enum/bool lane; the float payloads ride along as bit patterns. */
+/* Exact identity of a desc, label excluded. No padding, so equal bytes <=> the same program and state. */
 typedef struct {
-    uint64_t bits;
-    uint32_t float_bits[6]; /* blend.constant_color, polygon_offset_factor, polygon_offset_units */
+    uint32_t program;
+    nt_render_state_t state;
 } nt_gfx_pipeline_key_t;
 
-/* Lane widths. The packer asserts each input fits: an out-of-range value must not
- * truncate onto a valid neighbour and turn into a hit on another desc's pipeline. */
-_Static_assert(NT_BLEND_SRC_ALPHA_SATURATE < 16, "blend factor lane is 4 bits");
-_Static_assert(NT_BLEND_OP_MAX < 8, "blend op lane is 3 bits");
-_Static_assert(NT_DEPTH_NEVER < 8, "depth func lane is 3 bits");
-/* Partial tripwire for the packer: catches a desc field that moves a later offset or the
- * size. A field that fits an existing padding hole moves nothing -- review by hand. */
-_Static_assert(offsetof(nt_pipeline_desc_t, depth_func) == 12 && offsetof(nt_pipeline_desc_t, cull_mode) == 16 && offsetof(nt_pipeline_desc_t, blend) == 20 &&
-                   offsetof(nt_pipeline_desc_t, polygon_offset) == 44 && offsetof(nt_pipeline_desc_t, polygon_offset_factor) == 48 && offsetof(nt_pipeline_desc_t, polygon_offset_units) == 52 &&
-                   offsetof(nt_pipeline_desc_t, label) == 56 && sizeof(nt_pipeline_desc_t) == offsetof(nt_pipeline_desc_t, label) + sizeof(const char *),
-               "nt_pipeline_desc_t changed -- update pipeline_key");
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity) -- NT_ASSERT expansion inflates the metric
 static nt_gfx_pipeline_key_t pipeline_key(const nt_pipeline_desc_t *desc, uint32_t program) {
-    NT_ASSERT(desc->cull_mode <= 2 && "cull_mode out of range");
-    NT_ASSERT((uint32_t)desc->depth_func <= NT_DEPTH_NEVER && "depth_func out of range");
-    NT_ASSERT(desc->blend.src_rgb <= NT_BLEND_SRC_ALPHA_SATURATE && desc->blend.dst_rgb <= NT_BLEND_SRC_ALPHA_SATURATE && desc->blend.src_alpha <= NT_BLEND_SRC_ALPHA_SATURATE &&
-              desc->blend.dst_alpha <= NT_BLEND_SRC_ALPHA_SATURATE && "blend factor out of range");
-    NT_ASSERT(desc->blend.op_rgb <= NT_BLEND_OP_MAX && desc->blend.op_alpha <= NT_BLEND_OP_MAX && "blend op out of range");
-    /* Identity only: a disabled blend is opaque whatever its (valid) factors say. */
-    const nt_blend_state_t blend = desc->blend.enabled ? desc->blend : nt_blend_opaque();
-    nt_gfx_pipeline_key_t key;
-    key.bits = (uint64_t)program | (uint64_t)(desc->depth_test ? 1U : 0U) << 32 | (uint64_t)(desc->depth_write ? 1U : 0U) << 33 | (uint64_t)(desc->polygon_offset ? 1U : 0U) << 34 |
-               (uint64_t)(blend.enabled ? 1U : 0U) << 35 | (uint64_t)desc->depth_func << 36 | (uint64_t)desc->cull_mode << 39 | (uint64_t)blend.src_rgb << 41 | (uint64_t)blend.dst_rgb << 45 |
-               (uint64_t)blend.src_alpha << 49 | (uint64_t)blend.dst_alpha << 53 | (uint64_t)blend.op_rgb << 57 | (uint64_t)blend.op_alpha << 60;
-    /* Bit patterns: exact, so -0.0 vs 0.0 can only over-split, never alias. Disabled offset packs as zero. */
-    const float float_bits[6] = {blend.constant_color[0],
-                                 blend.constant_color[1],
-                                 blend.constant_color[2],
-                                 blend.constant_color[3],
-                                 desc->polygon_offset ? desc->polygon_offset_factor : 0.0F,
-                                 desc->polygon_offset ? desc->polygon_offset_units : 0.0F};
-    memcpy(key.float_bits, float_bits, sizeof(key.float_bits));
+    nt_gfx_pipeline_key_t key = {.program = program, .state = desc->state};
+    /* What a disabled blend or offset holds is not identity. */
+    if (!key.state.blend.enabled) {
+        key.state.blend = nt_blend_opaque();
+    }
+    if (!key.state.polygon_offset) {
+        key.state.polygon_offset_factor = key.state.polygon_offset_units = 0.0F;
+    }
     return key;
 }
-
-/* `bits` first: a miss costs one word, the floats are read only on a match. */
-static bool pipeline_key_equal(const nt_gfx_pipeline_key_t *a, const nt_gfx_pipeline_key_t *b) { return a->bits == b->bits && memcmp(a->float_bits, b->float_bits, sizeof(a->float_bits)) == 0; }
 // #endregion
 
 /* Activation staging shared by mesh decode (VBO then IBO) and the transcoded
@@ -306,8 +277,7 @@ static nt_gfx_result_t latch_loss(void) {
     return NT_GFX_RESULT_CONTEXT_LOST;
 }
 
-/* The full handle of a pipeline slot's program: its key packs it into the low 32 bits. */
-static uint32_t pipeline_program(uint32_t slot) { return (uint32_t)s_gfx.pipeline_keys[slot].bits; }
+static uint32_t pipeline_program(uint32_t slot) { return s_gfx.pipeline_keys[slot].program; }
 
 // #region frame observation
 #if NT_GFX_CAPTURE_ENABLED
@@ -1655,6 +1625,7 @@ static nt_gfx_result_t make_pipeline(const nt_pipeline_desc_t *desc, nt_pipeline
     }
     NT_ASSERT(nt_pool_valid(&s_gfx.shader_pool, desc->vertex_shader.id) && "make_pipeline: invalid vertex shader handle");
     NT_ASSERT(nt_pool_valid(&s_gfx.shader_pool, desc->fragment_shader.id) && "make_pipeline: invalid fragment shader handle");
+    NT_ASSERT(desc->state.cull_mode <= NT_CULL_FRONT && desc->state.depth_func <= NT_DEPTH_NEVER && blend_state_valid(&desc->state.blend) && "make_pipeline: invalid render state");
     uint32_t program = find_program(desc->vertex_shader, desc->fragment_shader);
     if (program == 0) {
         NT_GFX_BEGIN_REQUEST(NT_GFX_OP_CREATE, NT_GFX_OBJECT_PROGRAM, 0, event->data.program.vertex_shader = desc->vertex_shader.id; event->data.program.fragment_shader = desc->fragment_shader.id);
@@ -1664,16 +1635,15 @@ static nt_gfx_result_t make_pipeline(const nt_pipeline_desc_t *desc, nt_pipeline
             return linked;
         }
     }
-    /* Equal descs share one pipeline. A hit needs no further checks: its blend passed them at creation.
-     * A free slot's key is all zero, so the nonzero program handle keeps it from matching. */
+    /* Equal descs share one pipeline. A free slot's key is all zero, so the nonzero program handle keeps it from matching. */
     const nt_gfx_pipeline_key_t key = pipeline_key(desc, program);
     for (uint32_t i = 1; i <= s_gfx.pipeline_pool.capacity; i++) {
-        if (pipeline_key_equal(&s_gfx.pipeline_keys[i], &key)) {
+        // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison,cert-exp42-c,cert-flp37-c) -- floats compare as bits on purpose: -0.0 may only over-split
+        if (memcmp(&s_gfx.pipeline_keys[i], &key, sizeof(key)) == 0) {
             out->id = s_gfx.pipeline_pool.slots[i].id;
             return NT_GFX_RESULT_CACHE;
         }
     }
-    NT_ASSERT(blend_state_valid(&desc->blend));
 
     uint32_t id = nt_pool_alloc(&s_gfx.pipeline_pool);
     NT_ASSERT(id != 0 && "pipeline pool full -- raise nt_gfx_desc_t.max_pipelines");

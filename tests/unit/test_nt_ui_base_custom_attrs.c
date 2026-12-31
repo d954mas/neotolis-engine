@@ -34,7 +34,7 @@ static nt_material_t make_one_attr_material(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_texture"}, 1);
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.attr_map[0].stream_name = "a_game";
     desc.attr_map[0].location = 4;
     memcpy(desc.attr_map[0].default_value, k_defaults, sizeof k_defaults);
@@ -129,7 +129,7 @@ static nt_material_t make_radial_layout_material(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_texture"}, 1);
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.attr_map[0].stream_name = "a_radial";
     desc.attr_map[0].location = 4;
     memcpy(desc.attr_map[0].default_value, &k_radial_defaults[0], 4 * sizeof(float));

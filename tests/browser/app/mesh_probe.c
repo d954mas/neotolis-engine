@@ -120,7 +120,7 @@ static nt_material_t make_material(uint32_t probe) {
     nt_material_create_desc_t desc = {
         .vertex_shader = s_vs_name[probe],
         .fragment_shader = s_fs_name,
-        .cull_mode = NT_CULL_NONE,
+        .state = {.cull_mode = NT_CULL_NONE},
         .label = "mesh_color_probe",
     };
     return nt_material_create(&desc);

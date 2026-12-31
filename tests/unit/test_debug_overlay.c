@@ -156,7 +156,8 @@ static void test_draw_records_a_text_draw(void) {
     nt_debug_overlay_init();
 
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_curve_texture"}, 1);
-    const nt_material_t material = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shaders), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
+    const nt_material_t material =
+        nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shaders), .state = {.blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE}});
     nt_test_gfx_link_wait(nt_material_get_info(material)->pipeline, 0, 0);
     uint32_t blob_size = 0;
     uint8_t *blob = nt_test_font_blob('F', 'F', &blob_size); /* the HUD starts with "FPS:" */

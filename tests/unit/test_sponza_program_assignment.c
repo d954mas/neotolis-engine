@@ -120,10 +120,13 @@ static void assert_scene_programs(void) {
         const nt_pipeline_t expected = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
             .vertex_shader = vs,
             .fragment_shader = fs,
-            .depth_test = true,
-            .depth_write = true,
-            .depth_func = NT_DEPTH_LEQUAL,
-            .cull_mode = type == SPONZA_SHADER_ALPHA ? NT_CULL_NONE : NT_CULL_BACK,
+            .state =
+                {
+                    .depth_test = true,
+                    .depth_write = true,
+                    .depth_func = NT_DEPTH_LEQUAL,
+                    .cull_mode = type == SPONZA_SHADER_ALPHA ? NT_CULL_NONE : NT_CULL_BACK,
+                },
         });
         TEST_ASSERT_EQUAL_UINT32(expected.id, material_pipeline(i).id);
         TEST_ASSERT_EQUAL_UINT32(s_materials[i].id, nt_material_comp_handle(s_entities[i])->id);

@@ -75,8 +75,11 @@ static nt_test_shaders_t make_shaders(void) {
 static nt_material_t create_test_material_on(nt_test_shaders_t shaders, nt_blend_state_t blend) {
     return nt_material_create(&(nt_material_create_desc_t){
         NT_TEST_SHADERS(shaders),
-        .blend = blend,
-        .cull_mode = NT_CULL_NONE,
+        .state =
+            {
+                .blend = blend,
+                .cull_mode = NT_CULL_NONE,
+            },
         .label = "text_test_material",
     });
 }
@@ -191,7 +194,7 @@ void test_text_renderer_forwards_material_blend_state(void) {
     select_material(material);
     draw_and_execute();
 
-    nt_blend_state_t actual = nt_gfx_fake_last_pipeline_desc().blend;
+    nt_blend_state_t actual = nt_gfx_fake_last_pipeline_desc().state.blend;
     TEST_ASSERT_EQUAL_MEMORY(&blend, &actual, sizeof(blend));
 }
 
@@ -379,7 +382,7 @@ void test_text_material_may_declare_its_own_textures(void) {
     nt_material_t textured = nt_material_create(&(nt_material_create_desc_t){
         .label = "test_material",
         NT_TEST_SHADERS(shaders),
-        .cull_mode = NT_CULL_NONE,
+        .state = {.cull_mode = NT_CULL_NONE},
         .textures[0] = {.name = "u_extra", .resource = nt_resource_declare(nt_hash64_str("never_loaded"), NT_ASSET_TEXTURE)},
         .texture_count = 1,
     });
@@ -501,9 +504,9 @@ void test_material_params_bind_once_per_change(void) {
     static const float red[4] = {1, 0, 0, 1};
     static const float green[4] = {0, 1, 0, 1};
     nt_material_t a = nt_material_create(
-        &(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE, .params = red, .params_size = sizeof(red)});
-    nt_material_t b = nt_material_create(
-        &(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE, .params = green, .params_size = sizeof(green)});
+        &(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .state = {.blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE}, .params = red, .params_size = sizeof(red)});
+    nt_material_t b = nt_material_create(&(nt_material_create_desc_t){
+        .label = "test_material", NT_TEST_SHADERS(shared), .state = {.blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE}, .params = green, .params_size = sizeof(green)});
 
     nt_test_frame_finish_links();
     nt_gfx_fake_reset();
@@ -538,8 +541,8 @@ void test_material_params_bind_once_per_change(void) {
 void test_materials_sharing_a_program_share_one_pipeline(void) {
     nt_gfx_fake_reset();
     const nt_test_shaders_t shared = make_shaders();
-    nt_material_t a = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
-    nt_material_t b = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
+    nt_material_t a = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .state = {.blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE}});
+    nt_material_t b = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .state = {.blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE}});
 
     nt_test_frame_finish_links();
     select_material(a);
@@ -554,8 +557,8 @@ void test_materials_sharing_a_program_share_one_pipeline(void) {
 void test_one_program_with_two_render_states_builds_two_pipelines(void) {
     nt_gfx_fake_reset();
     const nt_test_shaders_t shared = make_shaders();
-    nt_material_t opaque_mat = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_opaque(), .cull_mode = NT_CULL_NONE});
-    nt_material_t blended = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
+    nt_material_t opaque_mat = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .state = {.blend = nt_blend_opaque(), .cull_mode = NT_CULL_NONE}});
+    nt_material_t blended = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(shared), .state = {.blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE}});
 
     nt_test_frame_finish_links();
     select_material(opaque_mat);
@@ -572,8 +575,8 @@ void test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines(void
     nt_gfx_fake_reset();
     const nt_test_shaders_t p0 = make_shaders();
     const nt_test_shaders_t p1 = make_shaders();
-    nt_material_t a = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(p0), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_BACK});
-    nt_material_t b = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(p1), .blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE});
+    nt_material_t a = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(p0), .state = {.blend = nt_blend_alpha(), .cull_mode = NT_CULL_BACK}});
+    nt_material_t b = nt_material_create(&(nt_material_create_desc_t){.label = "test_material", NT_TEST_SHADERS(p1), .state = {.blend = nt_blend_alpha(), .cull_mode = NT_CULL_NONE}});
 
     nt_test_frame_finish_links();
     nt_gfx_fake_draw_trace_reset(true);

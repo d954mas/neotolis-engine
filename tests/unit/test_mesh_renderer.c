@@ -110,10 +110,10 @@ static nt_material_t create_test_material_on(nt_test_shaders_t program, nt_blend
     memset(&desc, 0, sizeof(desc));
     desc.vertex_shader = program.vs;
     desc.fragment_shader = program.fs;
-    desc.depth_test = true;
-    desc.depth_write = true;
-    desc.blend = blend;
-    desc.cull_mode = NT_CULL_BACK;
+    desc.state.depth_test = true;
+    desc.state.depth_write = true;
+    desc.state.blend = blend;
+    desc.state.cull_mode = NT_CULL_BACK;
     desc.label = "test_material";
 
     nt_material_t mat = nt_material_create(&desc);
@@ -159,10 +159,10 @@ static nt_material_t create_test_material_on_texture(nt_test_shaders_t program, 
     desc.texture_count = 1;
     desc.params = s_tint_one;
     desc.params_size = sizeof(s_tint_one);
-    desc.depth_test = true;
-    desc.depth_write = true;
-    desc.blend = blend;
-    desc.cull_mode = NT_CULL_BACK;
+    desc.state.depth_test = true;
+    desc.state.depth_write = true;
+    desc.state.blend = blend;
+    desc.state.cull_mode = NT_CULL_BACK;
     desc.label = "test_material_textured";
     nt_material_t mat = nt_material_create(&desc);
     return mat;
@@ -381,7 +381,7 @@ void test_mesh_renderer_forwards_material_blend_state(void) {
 
     draw_list(&item, 1);
 
-    nt_blend_state_t actual = nt_gfx_fake_last_pipeline_desc().blend;
+    nt_blend_state_t actual = nt_gfx_fake_last_pipeline_desc().state.blend;
     TEST_ASSERT_EQUAL_MEMORY(&blend, &actual, sizeof(blend));
 }
 
@@ -617,16 +617,16 @@ void test_neighbouring_programs_one_cull_step_apart_get_their_own_pipelines(void
     memset(&desc, 0, sizeof(desc));
 
     desc.label = "test_material";
-    desc.depth_test = true;
-    desc.depth_write = true;
-    desc.blend = nt_blend_opaque();
+    desc.state.depth_test = true;
+    desc.state.depth_write = true;
+    desc.state.blend = nt_blend_opaque();
     desc.vertex_shader = p0.vs;
     desc.fragment_shader = p0.fs;
-    desc.cull_mode = NT_CULL_BACK;
+    desc.state.cull_mode = NT_CULL_BACK;
     nt_material_t mat_a = nt_material_create(&desc);
     desc.vertex_shader = p1.vs;
     desc.fragment_shader = p1.fs;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.cull_mode = NT_CULL_NONE;
     nt_material_t mat_b = nt_material_create(&desc);
 
     nt_entity_t e0 = create_test_entity(mesh, mat_a);
@@ -691,10 +691,10 @@ void test_texture_published_after_material_create_binds_at_next_draw(void) {
     desc.textures[0].name = "u_tex";
     desc.textures[0].resource = res;
     desc.texture_count = 1;
-    desc.depth_test = true;
-    desc.depth_write = true;
-    desc.blend = nt_blend_opaque();
-    desc.cull_mode = NT_CULL_BACK;
+    desc.state.depth_test = true;
+    desc.state.depth_write = true;
+    desc.state.blend = nt_blend_opaque();
+    desc.state.cull_mode = NT_CULL_BACK;
     desc.label = "late_tex_material";
     nt_material_t mat = nt_material_create(&desc);
 
@@ -1882,7 +1882,7 @@ void test_restored_context_notes_unreconstructed_mesh(void) {
 void test_draw_list_notes_each_run_and_its_skip(void) {
     nt_mesh_t mesh = create_test_mesh();
     const nt_test_shaders_t unready = create_test_program();
-    nt_material_t not_ready = nt_material_create(&(nt_material_create_desc_t){.label = "not_ready", NT_TEST_SHADERS(unready), .blend = nt_blend_opaque(), .cull_mode = NT_CULL_BACK});
+    nt_material_t not_ready = nt_material_create(&(nt_material_create_desc_t){.label = "not_ready", NT_TEST_SHADERS(unready), .state = {.blend = nt_blend_opaque(), .cull_mode = NT_CULL_BACK}});
     nt_material_t ready = create_test_material();
     (void)clear_fs(unready);
     nt_entity_t e0 = create_test_entity(mesh, not_ready);

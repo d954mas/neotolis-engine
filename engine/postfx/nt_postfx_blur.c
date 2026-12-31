@@ -162,10 +162,6 @@ static void make_gpu_resources(void) {
     s_blur.pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
         .vertex_shader = s_blur.vs,
         .fragment_shader = s_blur.fs,
-        .depth_test = false,
-        .depth_write = false,
-        .depth_func = NT_DEPTH_ALWAYS,
-        .cull_mode = 0,
         .label = "postfx/blur",
     });
     s_blur.triangle_vbo = nt_gfx_make_buffer(&(nt_buffer_desc_t){

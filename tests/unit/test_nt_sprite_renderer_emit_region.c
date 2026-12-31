@@ -148,9 +148,9 @@ static nt_material_t create_test_material(void) {
     const nt_test_shaders_t shaders = nt_test_shaders(vs, fs);
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    desc.depth_test = false;
-    desc.depth_write = false;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.depth_test = false;
+    desc.state.depth_write = false;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.label = "test_emit_region_material";
 
     nt_material_t mat = nt_material_create(&desc);

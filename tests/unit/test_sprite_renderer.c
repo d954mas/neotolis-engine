@@ -227,10 +227,10 @@ static nt_material_t create_test_material_with_blend(nt_blend_state_t blend) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_texture"}, 1);
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    desc.depth_test = false;
-    desc.depth_write = false;
-    desc.blend = blend;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.depth_test = false;
+    desc.state.depth_write = false;
+    desc.state.blend = blend;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.label = "test_sprite_material";
 
     nt_material_t mat = nt_material_create(&desc);
@@ -249,9 +249,9 @@ static nt_material_t create_test_material_textureless(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders(NULL, 0);
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    desc.depth_test = false;
-    desc.depth_write = false;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.depth_test = false;
+    desc.state.depth_write = false;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.label = "test_sprite_material_textureless";
 
     nt_material_t mat = nt_material_create(&desc);
@@ -280,9 +280,9 @@ static nt_material_t create_radial_test_material(const char *stream_name, uint8_
     memset(&desc, 0, sizeof(desc));
     desc.vertex_shader = s_radial_shared_shaders.vs;
     desc.fragment_shader = s_radial_shared_shaders.fs;
-    desc.depth_test = false;
-    desc.depth_write = false;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.depth_test = false;
+    desc.state.depth_write = false;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.label = "radial_test_material";
     if (loc != 0) {
         desc.attr_map[0].stream_name = stream_name;
@@ -476,16 +476,16 @@ void test_neighbouring_programs_one_depth_write_step_apart_get_their_own_pipelin
     memset(&desc, 0, sizeof(desc));
 
     desc.label = "test_material";
-    desc.depth_test = false;
-    desc.blend = nt_blend_opaque();
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.depth_test = false;
+    desc.state.blend = nt_blend_opaque();
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.vertex_shader = p0.vs;
     desc.fragment_shader = p0.fs;
-    desc.depth_write = true;
+    desc.state.depth_write = true;
     nt_material_t mat_a = nt_material_create(&desc);
     desc.vertex_shader = p1.vs;
     desc.fragment_shader = p1.fs;
-    desc.depth_write = false;
+    desc.state.depth_write = false;
     nt_material_t mat_b = nt_material_create(&desc);
 
     nt_entity_t e0 = create_sprite_entity(s_atlas_res, FIXTURE_R0_HASH, mat_a);
@@ -514,7 +514,7 @@ void test_sprite_renderer_set_material_survives_a_destroyed_program(void) {
     nt_gfx_fake_set_samplers((const char *const[]){"u_texture"}, 1);
     const nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "void main(){}"});
     const nt_test_shaders_t shaders = nt_test_shaders(vs, fs);
-    nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .blend = nt_blend_opaque(), .cull_mode = NT_CULL_NONE, .label = "test_sprite_material"});
+    nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(shaders), .state = {.blend = nt_blend_opaque(), .cull_mode = NT_CULL_NONE}, .label = "test_sprite_material"});
 
     nt_test_frame_finish_links();
     nt_resource_clear(shaders.fs); /* no step: the material keeps naming the dead program */
@@ -565,7 +565,7 @@ void test_sprite_renderer_forwards_material_blend_state(void) {
     nt_sprite_renderer_draw_list(&item, 1);
     nt_test_frame_next();
 
-    nt_blend_state_t actual = nt_gfx_fake_last_pipeline_desc().blend;
+    nt_blend_state_t actual = nt_gfx_fake_last_pipeline_desc().state.blend;
     TEST_ASSERT_EQUAL_MEMORY(&blend, &actual, sizeof(blend));
 }
 
@@ -656,7 +656,7 @@ void test_sprite_renderer_page_lands_on_its_program_unit(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_other", "u_texture"}, 2);
     mdesc.vertex_shader = shaders.vs;
     mdesc.fragment_shader = shaders.fs;
-    mdesc.cull_mode = NT_CULL_NONE;
+    mdesc.state.cull_mode = NT_CULL_NONE;
     /* A distinct page makes swapped or duplicated bindings observable. */
     mdesc.textures[0].name = "u_other";
     mdesc.textures[0].resource = extra_resource();
@@ -689,7 +689,7 @@ void test_sprite_renderer_non_page_slot_resolves_per_frame(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_other", "u_texture"}, 2);
     mdesc.vertex_shader = shaders.vs;
     mdesc.fragment_shader = shaders.fs;
-    mdesc.cull_mode = NT_CULL_NONE;
+    mdesc.state.cull_mode = NT_CULL_NONE;
     mdesc.textures[0].name = "u_other";
     mdesc.textures[0].resource = extra_resource();
     mdesc.texture_count = 1;
@@ -795,7 +795,7 @@ void test_sprite_renderer_emit_asserts_on_unresolved_slot_with_override(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_texture", "u_second"}, 2);
     mdesc.vertex_shader = shaders.vs;
     mdesc.fragment_shader = shaders.fs;
-    mdesc.cull_mode = NT_CULL_NONE;
+    mdesc.state.cull_mode = NT_CULL_NONE;
     mdesc.textures[0].name = "u_second";
     mdesc.textures[0].resource = nt_resource_declare(nt_hash64_str("never_loaded"), NT_ASSET_TEXTURE);
     mdesc.textures[0].sampler = override;
@@ -819,7 +819,7 @@ void test_sprite_renderer_material_missing_a_program_sampler_asserts(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_texture", "u_second"}, 2);
     mdesc.vertex_shader = shaders.vs;
     mdesc.fragment_shader = shaders.fs;
-    mdesc.cull_mode = NT_CULL_NONE;
+    mdesc.state.cull_mode = NT_CULL_NONE;
     mdesc.label = "test_sprite_material_missing_sampler";
     nt_material_t mat = nt_material_create(&mdesc);
 
@@ -839,7 +839,7 @@ void test_sprite_renderer_unknown_sampler_name_is_ignored(void) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders(NULL, 0);
     mdesc.vertex_shader = shaders.vs;
     mdesc.fragment_shader = shaders.fs;
-    mdesc.cull_mode = NT_CULL_NONE;
+    mdesc.state.cull_mode = NT_CULL_NONE;
     mdesc.textures[0].name = "u_unsampled";
     mdesc.textures[0].resource = nt_resource_declare(nt_hash64_str("never_loaded"), NT_ASSET_TEXTURE);
     mdesc.texture_count = 1;
@@ -1003,7 +1003,7 @@ static nt_material_t create_defaults_test_material(float d0) {
     const nt_test_shaders_t shaders = nt_test_fake_shaders(NULL, 0);
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.attr_map[0] = (nt_material_attr_desc_t){.stream_name = "a_radial", .location = 4, .default_value = {d0, 2.0F, 3.0F, 4.0F}};
     desc.attr_map_count = 1;
     desc.has_attr_defaults = true;
@@ -1561,7 +1561,7 @@ static nt_material_t create_param_material(nt_test_shaders_t shaders, float tint
     memset(&desc, 0, sizeof(desc));
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.params = params;
     desc.params_size = sizeof(params);
     desc.label = "test_sprite_param_material";
@@ -1764,7 +1764,7 @@ void test_sprite_renderer_draws_after_context_restore_without_a_restore_call(voi
     const nt_test_shaders_t shaders = nt_test_fake_shaders(NULL, 0);
     desc.vertex_shader = shaders.vs;
     desc.fragment_shader = shaders.fs;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.cull_mode = NT_CULL_NONE;
     desc.params = s_tint_one;
     desc.params_size = sizeof(s_tint_one);
     const nt_material_t mat = nt_material_create(&desc);
@@ -1849,7 +1849,7 @@ void test_sprite_renderer_undeclared_sampler_after_textured_material_asserts(voi
     desc.label = "test_material";
     desc.vertex_shader = program.vs;
     desc.fragment_shader = program.fs;
-    desc.cull_mode = NT_CULL_NONE;
+    desc.state.cull_mode = NT_CULL_NONE;
     const nt_material_t bare = nt_material_create(&desc);
     desc.textures[0] = (nt_material_texture_desc_t){.name = "u_extra", .resource = extra_resource()};
     desc.texture_count = 1;

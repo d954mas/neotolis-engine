@@ -22,14 +22,6 @@ typedef struct {
 
 #define NT_MATERIAL_INVALID ((nt_material_t){0})
 
-/* ---- Cull mode enum ---- */
-
-typedef enum {
-    NT_CULL_NONE = 0,
-    NT_CULL_BACK,
-    NT_CULL_FRONT,
-} nt_cull_mode_t;
-
 /* ---- Descriptor sub-types ---- */
 
 typedef struct {
@@ -65,11 +57,7 @@ typedef struct {
     uint8_t attr_map_count;
     /* Sprite renderer: an emit without its own custom block bakes these instead of asserting. */
     bool has_attr_defaults;
-    bool depth_test;
-    bool depth_write;
-    nt_depth_func_t depth_func;
-    nt_blend_state_t blend;
-    nt_cull_mode_t cull_mode;
+    nt_render_state_t state;
     const char *label; /* optional debug name, also of a pipeline this material makes first; static storage */
 } nt_material_create_desc_t;
 

@@ -150,11 +150,7 @@ typedef struct MaterialAssetHeader {
     ShaderAssetRef vertex_shader;
     ShaderAssetRef fragment_shader;
 
-    nt_blend_state_t blend;
-    bool depth_test;
-    bool depth_write;
-    nt_depth_func_t depth_func;
-    CullMode cull_mode;
+    nt_render_state_t state;
 
     uint16_t params_size; /* bytes of the `Material` block, a multiple of 16 */
     uint16_t texture_count;
@@ -235,22 +231,21 @@ game has made again.
 
 ## Render state and material
 
-Material stores render state (blend state, depth test/write/comparison, cull mode) because it is a property of the surface, not the pass. The pipeline is made from the two shaders and this state when both shaders are there, not at draw time; the mesh vertex layout is baked into a separately bound vertex-input object (see render/architecture.md).
+A material stores an `nt_render_state_t` (blend, depth test/write/comparison, cull mode, polygon offset), the same struct a pipeline desc takes, because it is a property of the surface, not the pass. The pipeline is made from the two shaders and this state when both shaders are there, not at draw time; the mesh vertex layout is baked into a separately bound vertex-input object (see render/architecture.md).
 
-`depth_func` applies while `depth_test` is on. The zero value is `NT_DEPTH_LEQUAL`: a surface drawn later at the
-same depth wins, so layers in one plane (UI, text, decals, a second pass over the same mesh) show in draw order.
+`depth_func` applies while `depth_test` is on. The zero value is `NT_DEPTH_LEQUAL`: a surface drawn later at
+exactly the same depth passes.
 
 `nt_blend_state_t` is the public, backend-neutral fixed-function blend state. It
 contains separate source and destination factors and operations for RGB and
 alpha, plus the constant blend color. Constant color components must be finite
 and in `[0, 1]`. A zero-filled state disables blending. The complete WebGL 2
-core factor and operation sets are public. `nt_material_create` asserts the
-render-state ranges up front (blend factors and ops, enabled or not,
-`cull_mode`, `depth_func`, every `attr_map` location below `NT_GFX_MAX_VERTEX_ATTRS`): the
-pipeline identity packs the render state, and the sprite renderer's
-vertex-input cache key packs the `attr_map` locations, into fixed bit lanes, so
-the trap belongs at the API boundary, not on the first draw. Blend combinations WebGL rejects
-assert when the pipeline is made: at create or in the `nt_material_step` that finds both shaders.
+core factor and operation sets are public. An invalid state asserts when
+the pipeline is made: at create, or in the `nt_material_step` that finds both
+shaders. That covers the blend factor and operation ranges (enabled or not),
+`cull_mode`, `depth_func` and the blend combinations WebGL rejects.
+`nt_material_create` itself asserts every `attr_map` location below
+`NT_GFX_MAX_VERTEX_ATTRS`: the sprite renderer packs them into its vertex-input key.
 
 The fragment shader output is the source (`src`); the color already stored in
 the pass target is the destination (`dst`). For each channel, the enabled blend

@@ -264,7 +264,8 @@ static uint8_t ramp_at(const uint8_t *row, int column) { return row[(size_t)(uns
 static nt_pipeline_t make_test_pipeline(const char *vs_src, const char *fs_src, bool depth_write) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_src});
-    nt_pipeline_t pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = depth_write, .depth_write = depth_write, .depth_func = NT_DEPTH_ALWAYS});
+    nt_pipeline_t pip =
+        nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = depth_write, .depth_write = depth_write, .depth_func = NT_DEPTH_ALWAYS}});
     nt_test_gfx_link_wait(pip, g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, vs.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, fs.id);
@@ -294,7 +295,7 @@ static void test_all_public_depth_functions_reach_gl(void) {
     nt_test_gfx_link_wait(nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs}), g_nt_window.fb_width, g_nt_window.fb_height);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_depth = 0.0F});
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = true, .depth_func = cases[i].function});
+        nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = true, .depth_func = cases[i].function}});
         TEST_ASSERT_NOT_EQUAL_UINT32(0, pipeline.id);
         nt_gfx_bind_pipeline(pipeline);
         nt_gfx_frame_execute();
@@ -353,7 +354,7 @@ static void test_gequal_depth_accepts_equal_and_nearer_fragments(void) {
     };
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_GEQUAL});
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_GEQUAL}});
     nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_vertex_input_t input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     test_target_t target = make_test_target(4, 4, NT_TEXTURE_FORMAT_RGBA8, NT_TEXTURE_FORMAT_DEPTH32F);
@@ -400,7 +401,7 @@ static void test_custom_blend_state_reaches_gl_unchanged(void) {
 
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_depth_vs});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_depth_fs});
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .blend = blend});
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.blend = blend}});
     nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pipeline.id);
 
@@ -439,7 +440,7 @@ static GLint blend_value_in_pass(nt_shader_t vs, nt_shader_t fs, nt_blend_state_
     nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){
         .vertex_shader = vs,
         .fragment_shader = fs,
-        .blend = blend,
+        .state = {.blend = blend},
     });
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pipeline.id);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0, 0, 0, 0}});
@@ -512,7 +513,7 @@ static void test_multiply_blend_multiplies_rgb_and_preserves_destination_alpha(v
     };
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_fullscreen_vs});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .blend = nt_blend_multiply()});
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.blend = nt_blend_multiply()}});
     nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_buffer_t vertices = nt_gfx_make_buffer(&(nt_buffer_desc_t){
         .type = NT_BUFFER_VERTEX,
@@ -836,7 +837,7 @@ static void test_r8_target_keeps_red_and_samples_nearest_and_linear(void) {
     nt_blend_state_t blend = nt_blend_multiply();
     blend.src_rgb = NT_BLEND_DST_ALPHA;
     blend.dst_rgb = NT_BLEND_SRC_ALPHA;
-    const nt_pipeline_t mask_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .blend = blend});
+    const nt_pipeline_t mask_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.blend = blend}});
     nt_test_gfx_link_wait(mask_pip, g_nt_window.fb_width, g_nt_window.fb_height);
     const nt_sampler_t linear = nt_gfx_make_sampler(&(nt_sampler_desc_t){.min_filter = NT_FILTER_LINEAR, .mag_filter = NT_FILTER_LINEAR});
     const test_target_t mask = make_test_target(2, 1, NT_TEXTURE_FORMAT_R8, NT_TEXTURE_FORMAT_DEPTH24);
@@ -914,7 +915,7 @@ static void test_begin_pass_clears_depth_after_depth_writes_were_disabled(void) 
 
     nt_shader_t vertex_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fragment_shader = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_pipeline_t no_depth_write_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vertex_shader, .fragment_shader = fragment_shader, .depth_write = false});
+    nt_pipeline_t no_depth_write_pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vertex_shader, .fragment_shader = fragment_shader, .state = {.depth_write = false}});
     nt_test_gfx_link_wait(no_depth_write_pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, no_depth_write_pipeline.id);
 
@@ -1000,8 +1001,8 @@ static void test_block_bound_under_one_pipeline_feeds_the_next(void) {
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
     /* Two pipelines differing only in fixed-function state. */
-    nt_pipeline_t pip_a = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = false});
-    nt_pipeline_t pip_b = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = true, .depth_func = NT_DEPTH_ALWAYS});
+    nt_pipeline_t pip_a = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = false}});
+    nt_pipeline_t pip_b = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = true, .depth_func = NT_DEPTH_ALWAYS}});
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip_a.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip_b.id);
     nt_test_gfx_link_wait(pip_a, g_nt_window.fb_width, g_nt_window.fb_height);
@@ -1103,8 +1104,8 @@ static void test_destroying_a_stage_leaves_another_programs_pipeline_drawing(voi
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vertex_source});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
     nt_shader_t doomed_fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fragment_source});
-    nt_pipeline_t pip_a = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = doomed_fs, .depth_test = true});
-    nt_pipeline_t pip_b = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = true});
+    nt_pipeline_t pip_a = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = doomed_fs, .state = {.depth_test = true}});
+    nt_pipeline_t pip_b = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = true}});
     nt_test_gfx_link_wait(pip_b, g_nt_window.fb_width, g_nt_window.fb_height);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip_a.id);
     TEST_ASSERT_NOT_EQUAL_UINT32(0, pip_b.id);
@@ -2455,7 +2456,7 @@ static void test_explicit_clear_preserves_unselected_pixels_and_draw_state(void)
     nt_shader_t vs = nt_gfx_make_shader(
         &(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = "void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }"});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = "out vec4 color; void main() { color = vec4(0.0, 1.0, 0.0, 1.0); }"});
-    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = true, .depth_func = NT_DEPTH_ALWAYS});
+    nt_pipeline_t pipeline = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = true, .depth_func = NT_DEPTH_ALWAYS}});
     nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_vertex_input_t input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target.target, .clear_color = {0, 0, 1, 1}, .clear_depth = 0.25F});

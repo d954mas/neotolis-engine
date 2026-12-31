@@ -558,8 +558,8 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_pass_actions_probe(int capture) {
     nt_render_target_t target = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = color, .depth = depth});
     const probe_pipeline_t *probe = &s_probe_pipelines[PROBE_DEPTH];
     nt_pipeline_t pipeline =
-        nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = probe->vs, .fragment_shader = probe->fs, .depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_LESS});
-    nt_pipeline_t overwrite = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = probe->vs, .fragment_shader = probe->fs, .depth_test = true, .depth_func = NT_DEPTH_ALWAYS});
+        nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = probe->vs, .fragment_shader = probe->fs, .state = {.depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_LESS}});
+    nt_pipeline_t overwrite = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = probe->vs, .fragment_shader = probe->fs, .state = {.depth_test = true, .depth_func = NT_DEPTH_ALWAYS}});
     nt_vertex_input_t input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     float z[4] = {-0.5F, 0.0F, 0.0F, 0.0F};
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = prepass, .clear_depth = 1.0F});
@@ -711,8 +711,8 @@ EMSCRIPTEN_KEEPALIVE uint32_t nt_test_msaa_probe(uint32_t samples) {
     const nt_render_target_t view_rt = nt_gfx_make_render_target(&(nt_render_target_desc_t){.color = view});
     const probe_pipeline_t *edge = &s_probe_pipelines[PROBE_EDGE];
     const nt_pipeline_t write =
-        nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = edge->vs, .fragment_shader = edge->fs, .depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_LESS});
-    const nt_pipeline_t equal = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = edge->vs, .fragment_shader = edge->fs, .depth_test = true, .depth_func = NT_DEPTH_EQUAL});
+        nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = edge->vs, .fragment_shader = edge->fs, .state = {.depth_test = true, .depth_write = true, .depth_func = NT_DEPTH_LESS}});
+    const nt_pipeline_t equal = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = edge->vs, .fragment_shader = edge->fs, .state = {.depth_test = true, .depth_func = NT_DEPTH_EQUAL}});
     const nt_pipeline_t copy = s_probe_pipelines[PROBE_DEPTH_VIEW].pipeline;
     const nt_vertex_input_t input = nt_gfx_make_vertex_input(&(nt_vertex_input_desc_t){0});
     nt_gfx_begin_pass(&(nt_pass_desc_t){.target = target, .clear_color = {1, 0, 0, 1}, .discard_color = true, .discard_depth = true, .resolve_target = resolve_first});
@@ -1686,19 +1686,25 @@ int main(int argc, char *argv[]) {
     s_sprite_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SPRITE_FRAG, NT_ASSET_SHADER_CODE),
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state =
+            {
+                .blend = nt_blend_alpha_premultiplied(),
+                .depth_test = false,
+                .depth_write = false,
+                .cull_mode = NT_CULL_NONE,
+            },
         .label = "browser_smoke_sprite",
     });
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
         .vertex_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_VERT, NT_ASSET_SHADER_CODE),
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
-        .blend = nt_blend_alpha_premultiplied(),
-        .depth_test = false,
-        .depth_write = false,
-        .cull_mode = NT_CULL_NONE,
+        .state =
+            {
+                .blend = nt_blend_alpha_premultiplied(),
+                .depth_test = false,
+                .depth_write = false,
+                .cull_mode = NT_CULL_NONE,
+            },
         .label = "browser_smoke_text",
     });
 

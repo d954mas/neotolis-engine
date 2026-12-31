@@ -268,8 +268,9 @@ static inline nt_blend_state_t nt_blend_multiply(void) {
     };
 }
 
-/* Every GL/WebGPU comparison, with literal meaning; values are pipeline-key lane bits. */
-typedef enum {
+/* Every GL/WebGPU comparison, with literal meaning. */
+typedef uint8_t nt_depth_func_t;
+enum {
     NT_DEPTH_LEQUAL = 0,
     NT_DEPTH_LESS,
     NT_DEPTH_ALWAYS,
@@ -278,7 +279,29 @@ typedef enum {
     NT_DEPTH_EQUAL,
     NT_DEPTH_NOTEQUAL,
     NT_DEPTH_NEVER,
-} nt_depth_func_t;
+};
+
+typedef uint8_t nt_cull_mode_t;
+enum {
+    NT_CULL_NONE = 0,
+    NT_CULL_BACK,
+    NT_CULL_FRONT,
+};
+
+/* Fixed render state of a pipeline and of a material; zero is opaque, no depth, no cull. gfx compares it as bytes. */
+typedef struct {
+    nt_blend_state_t blend;
+    float polygon_offset_factor; /* glPolygonOffset, read with polygon_offset */
+    float polygon_offset_units;
+    bool polygon_offset;
+    bool depth_test;
+    bool depth_write;
+    nt_depth_func_t depth_func;
+    nt_cull_mode_t cull_mode;
+    uint8_t _reserved[3];
+} nt_render_state_t;
+
+_Static_assert(sizeof(nt_render_state_t) == 40, "nt_render_state_t must have no padding");
 
 typedef enum {
     NT_FILTER_NEAREST = 0,
@@ -385,21 +408,12 @@ typedef struct {
 } nt_shader_desc_t;
 
 /* Two shaders + fixed render state only; vertex input is a separate owned object
- * (nt_vertex_input_desc_t) bound independently of the pipeline. Never stored densely, so its
- * padding costs nothing. */
-// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
+ * (nt_vertex_input_desc_t) bound independently of the pipeline. */
 typedef struct {
-    nt_shader_t vertex_shader; /* destroying either shader also destroys this pipeline */
+    nt_shader_t vertex_shader;
     nt_shader_t fragment_shader;
-    bool depth_test;
-    bool depth_write;
-    nt_depth_func_t depth_func;
-    uint8_t cull_mode; /* 0=none, 1=back, 2=front (matches nt_cull_mode_t) */
-    nt_blend_state_t blend;
-    bool polygon_offset;         /* enable GL_POLYGON_OFFSET_FILL */
-    float polygon_offset_factor; /* glPolygonOffset factor (typically 1.0) */
-    float polygon_offset_units;  /* glPolygonOffset units (typically 1.0) */
-    const char *label;           /* debug name; static storage; not part of the identity: the first equal desc's stays */
+    nt_render_state_t state;
+    const char *label; /* debug name; static storage; not part of the identity: the first equal desc's stays */
 } nt_pipeline_desc_t;
 
 typedef struct {
@@ -1146,8 +1160,8 @@ void nt_gfx_clear(const nt_clear_desc_t *desc);
 
 nt_shader_t nt_gfx_make_shader(const nt_shader_desc_t *desc);
 /* Returns the live pipeline of an equal desc or creates one; gfx owns it until either shader is destroyed or the
- * context is lost. The first pipeline of a shader pair links the pair, the others share the link; ready next frame at
- * the earliest, and binding asserts before that. Invalid on a lost context and for a shader a loss discarded; a 0 or
+ * context is lost. The first pipeline of a shader pair links the pair and is ready next frame
+ * at the earliest, the others as soon as the link is; binding asserts before that. Invalid on a lost context and for a shader a loss discarded; a 0 or
  * stale shader and a full pool assert. Creation preserves the currently bound pipeline.
  * Link rules: docs/spec/render/shader.md, "Runtime objects: ShaderCode, Program". */
 nt_pipeline_t nt_gfx_make_pipeline(const nt_pipeline_desc_t *desc);

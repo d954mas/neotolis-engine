@@ -96,13 +96,6 @@ nt_material_t nt_material_create(const nt_material_create_desc_t *desc) {
     NT_ASSERT(s_mat.initialized); /* create before init */
     NT_ASSERT(desc);              /* NULL descriptor */
 
-    /* Range-check before a slot is taken: the cache keys pack these into fixed bit
-     * lanes. Unconditional -- a disabled blend still has to hold valid values. */
-    NT_ASSERT(desc->blend.src_rgb <= NT_BLEND_SRC_ALPHA_SATURATE && desc->blend.dst_rgb <= NT_BLEND_SRC_ALPHA_SATURATE && desc->blend.src_alpha <= NT_BLEND_SRC_ALPHA_SATURATE &&
-              desc->blend.dst_alpha <= NT_BLEND_SRC_ALPHA_SATURATE && "invalid blend factor");
-    NT_ASSERT(desc->blend.op_rgb <= NT_BLEND_OP_MAX && desc->blend.op_alpha <= NT_BLEND_OP_MAX && "invalid blend op");
-    NT_ASSERT((uint32_t)desc->cull_mode <= NT_CULL_FRONT && "invalid cull_mode -- use NT_CULL_NONE/BACK/FRONT");
-    NT_ASSERT((uint32_t)desc->depth_func <= NT_DEPTH_NEVER && "invalid depth_func");
     NT_ASSERT(desc->attr_map_count <= NT_MATERIAL_MAX_ATTR_MAP);
     for (uint8_t i = 0; i < desc->attr_map_count; i++) {
         NT_ASSERT(desc->attr_map[i].location < NT_GFX_MAX_VERTEX_ATTRS && "attr_map location out of range");
@@ -153,14 +146,7 @@ nt_material_t nt_material_create(const nt_material_create_desc_t *desc) {
 
     info->label = desc->label != NULL ? desc->label : "";
 
-    rec->pipeline_desc = (nt_pipeline_desc_t){
-        .depth_test = desc->depth_test,
-        .depth_write = desc->depth_write,
-        .depth_func = desc->depth_func,
-        .cull_mode = (uint8_t)desc->cull_mode,
-        .blend = desc->blend,
-        .label = info->label,
-    };
+    rec->pipeline_desc = (nt_pipeline_desc_t){.state = desc->state, .label = info->label};
 
     rec->params_size = desc->params_size;
     if (desc->params_size > 0) {

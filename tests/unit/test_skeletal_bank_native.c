@@ -383,8 +383,8 @@ static void verify_bank_format_on_gpu(nt_texture_format_t format) {
     nt_material_t ref_mats[3];
     for (uint32_t mode = 0U; mode < 3U; ++mode) {
         const float params[4] = {(float)mode, 0.0F, 0.0F, 0.0F};
-        skin_mats[mode] = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
-        ref_mats[mode] = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
+        skin_mats[mode] = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin), .params = params, .params_size = sizeof(params), .state = {.cull_mode = NT_CULL_NONE}});
+        ref_mats[mode] = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref), .params = params, .params_size = sizeof(params), .state = {.cull_mode = NT_CULL_NONE}});
     }
 
     /* 1. Row-crossing midpoint (t = 0.5 s -> frame 1 at row 0, frame 2 at row 1, alpha = 0.5) across position, normal, tangent. */
@@ -551,11 +551,11 @@ static void test_bank_native_aba_split_and_sampler_reapply(void) {
         NT_TEST_SHADERS(s_surf_skin),
         .textures = {{.name = "u_surface", .resource = surf_res}},
         .texture_count = 1U,
-        .cull_mode = NT_CULL_NONE,
+        .state = {.cull_mode = NT_CULL_NONE},
     });
     const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){
         NT_TEST_SHADERS(s_surf_ref),
-        .cull_mode = NT_CULL_NONE,
+        .state = {.cull_mode = NT_CULL_NONE},
     });
 
     const skinned_draw_entry_t entries[3] = {
@@ -610,8 +610,8 @@ static void test_bank_native_single_bank_batching(void) {
 
     const nt_mesh_t skinned_mesh = nt_skin_native_make_mesh(k_bar);
     const float params[4] = {0.0F, 0.0F, 0.0F, 0.0F};
-    const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
-    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
+    const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin), .params = params, .params_size = sizeof(params), .state = {.cull_mode = NT_CULL_NONE}});
+    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref), .params = params, .params_size = sizeof(params), .state = {.cull_mode = NT_CULL_NONE}});
 
     /* Reverse clock advancing backwards from 0.1 s wraps into [0, duration) cleanly. */
     const double rev_time = nt_skeletal_advance_span(0.1, c_dyn.duration, -0.25, true).cur;
@@ -671,8 +671,8 @@ static void test_bank_native_hard_switch_cpu_baked(void) {
 
     const nt_mesh_t skinned_mesh = nt_skin_native_make_mesh(k_bar);
     const float params[4] = {0.0F, 0.0F, 0.0F, 0.0F};
-    const nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
-    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
+    const nt_material_t mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin), .params = params, .params_size = sizeof(params), .state = {.cull_mode = NT_CULL_NONE}});
+    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref), .params = params, .params_size = sizeof(params), .state = {.cull_mode = NT_CULL_NONE}});
 
     /* 1. Grid time (t = 2/3 s, alpha == 0): CPU and Baked render identical pixels on the same mesh/material. */
     const double t_grid = 2.0 / 3.0;
@@ -738,8 +738,8 @@ static void test_bank_native_nearest_lod_and_baked_crossfade(void) {
 
     const nt_mesh_t skinned_mesh = nt_skin_native_make_mesh(k_bar);
     const float params[4] = {0.0F, 0.0F, 0.0F, 0.0F};
-    const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
-    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref), .params = params, .params_size = sizeof(params), .cull_mode = NT_CULL_NONE});
+    const nt_material_t skin_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_skin), .params = params, .params_size = sizeof(params), .state = {.cull_mode = NT_CULL_NONE}});
+    const nt_material_t ref_mat = nt_material_create(&(nt_material_create_desc_t){NT_TEST_SHADERS(s_ref), .params = params, .params_size = sizeof(params), .state = {.cull_mode = NT_CULL_NONE}});
 
     /* Instance 0: nearest-LOD snapped from t=0.55 (frame 1->2, alpha=0.65 >= 0.5 -> snaps to frame 2, alpha=0). */
     nt_deformation_binding_t b_near = nt_skeletal_bank_lookup(&s_bank, 0U, 0.55);

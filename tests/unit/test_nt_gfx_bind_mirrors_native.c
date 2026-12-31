@@ -116,7 +116,7 @@ static nt_pipeline_t make_pipeline_ex(const char *vs_src, const char *fs_src, bo
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = fs_src});
     nt_pipeline_t pipeline = nt_gfx_make_pipeline(
-        &(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_test = depth_test, .depth_write = depth_write, .blend = blend ? nt_blend_alpha() : nt_blend_opaque()});
+        &(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_test = depth_test, .depth_write = depth_write, .blend = blend ? nt_blend_alpha() : nt_blend_opaque()}});
     nt_test_gfx_link_wait(pipeline, g_nt_window.fb_width, g_nt_window.fb_height);
     return pipeline;
 }
@@ -1309,7 +1309,7 @@ static void test_recreate_all_resources_grounds_cache(void) {
     static const uint8_t layers[2 * 4] = {0};
     nt_shader_t vs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_VERTEX, .source = s_vs_src});
     nt_shader_t fs = nt_gfx_make_shader(&(nt_shader_desc_t){.type = NT_SHADER_FRAGMENT, .source = s_fs_src});
-    nt_pipeline_t blend_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .depth_write = true, .blend = nt_blend_alpha()});
+    nt_pipeline_t blend_pip = nt_gfx_make_pipeline(&(nt_pipeline_desc_t){.vertex_shader = vs, .fragment_shader = fs, .state = {.depth_write = true, .blend = nt_blend_alpha()}});
     nt_test_gfx_link_wait(blend_pip, g_nt_window.fb_width, g_nt_window.fb_height);
     nt_buffer_t vbo = make_vbo(s_full);
     nt_vertex_input_t vi = make_vi(vbo, (nt_buffer_t){0});

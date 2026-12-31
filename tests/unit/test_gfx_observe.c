@@ -753,7 +753,7 @@ static void test_pipelines_of_one_pair_show_their_own_labels(void) {
     nt_pipeline_desc_t desc = nt_gfx_fake_pipeline_desc(NULL, 0);
     desc.label = "opaque";
     const nt_pipeline_t opaque = nt_gfx_make_pipeline(&desc);
-    desc.blend = nt_blend_alpha();
+    desc.state.blend = nt_blend_alpha();
     desc.label = "blended";
     const nt_pipeline_t blended = nt_gfx_make_pipeline(&desc);
     record_next_frame();
