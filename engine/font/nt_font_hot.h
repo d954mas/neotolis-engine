@@ -25,6 +25,7 @@ const nt_glyph_cache_entry_t *nt_font_lookup_glyph_in_slot(nt_font_slot_t *slot,
 _Static_assert(NT_FONT_WEIGHT_QUANT_STEP > 0 && NT_FONT_WEIGHT_QUANT_STEP <= 32767, "NT_FONT_WEIGHT_QUANT_STEP must be in [1, 32767]");
 int16_t nt_font_quantize_weight(float weight_units);
 
-int16_t nt_font_get_kern_in_slot(const nt_font_slot_t *slot, uint32_t left_codepoint, uint32_t right_codepoint);
+/* Kerning in font units: the row of the left glyph, the column of the right one. Either may be 0, for no kerning. */
+int16_t nt_font_get_kern_in_slot(const nt_font_slot_t *slot, uint16_t row, uint16_t column);
 
 #endif /* NT_FONT_HOT_H */

@@ -243,7 +243,7 @@ static void emit_glyph_pass(const nt_text_style_t *style, const uint8_t *p, cons
                             uint32_t color, float off_x, float off_y) {
     uint32_t state = NT_UTF8_ACCEPT;
     uint32_t codepoint = 0;
-    uint32_t prev_cp = 0;
+    uint16_t prev_row = 0;
     float pen_x = 0.0F;
     float pen_y = 0.0F;
     bool had_glyph_on_line = false;
@@ -256,33 +256,26 @@ static void emit_glyph_pass(const nt_text_style_t *style, const uint8_t *p, cons
             continue;
         }
         if (codepoint == '\r') {
-            prev_cp = 0;
+            prev_row = 0;
             continue;
         }
         if (codepoint == '\n') {
             pen_x = 0.0F;
             pen_y -= line_advance;
-            prev_cp = 0;
+            prev_row = 0;
             had_glyph_on_line = false;
             continue;
         }
         if (had_glyph_on_line) {
             pen_x += style->letter_tracking;
         }
-        if (prev_cp != 0) {
-            pen_x += (float)nt_font_get_kern_in_slot(slot, prev_cp, codepoint) * scale;
-        }
-
         const nt_glyph_cache_entry_t *g = nt_font_lookup_glyph_offset(slot, codepoint, key_offset);
-        if (!g) {
-            prev_cp = codepoint;
-            continue;
-        }
+        pen_x += (float)nt_font_get_kern_in_slot(slot, prev_row, g->kern_column) * scale;
         if (g->bbox_x1 > g->bbox_x0) {
             emit_quad(g, model, scale, pen_x + off_x, pen_y + off_y, color);
         }
         pen_x += (float)g->advance * scale;
-        prev_cp = codepoint;
+        prev_row = g->kern_row;
         had_glyph_on_line = true;
     }
 }
@@ -297,8 +290,8 @@ static void emit_line_deco_quads(const nt_text_style_t *style, const float model
         emit_decoration_quad(model, 0.0F, bot, x1, top, style->color);
     }
     if (style->strikethrough) {
-        float bot = pen_y + ((float)metrics.strikeout_position * scale); /* strikeout_position = above baseline */
-        float top = pen_y + ((float)(metrics.strikeout_position + metrics.strikeout_size) * scale);
+        float top = pen_y + ((float)metrics.strikeout_position * scale); /* strikeout_position = top edge, above baseline */
+        float bot = pen_y + ((float)(metrics.strikeout_position - metrics.strikeout_size) * scale);
         emit_decoration_quad(model, 0.0F, bot, x1, top, style->color);
     }
 }
@@ -308,7 +301,7 @@ static void emit_line_decorations(const nt_text_style_t *style, const uint8_t *p
                                   nt_font_metrics_t metrics, int16_t key_offset) {
     uint32_t state = NT_UTF8_ACCEPT;
     uint32_t codepoint = 0;
-    uint32_t prev_cp = 0;
+    uint16_t prev_row = 0;
     float pen_x = 0.0F;
     float pen_y = 0.0F;
     bool had_glyph_on_line = false;
@@ -321,7 +314,7 @@ static void emit_line_decorations(const nt_text_style_t *style, const uint8_t *p
             continue;
         }
         if (codepoint == '\r') {
-            prev_cp = 0;
+            prev_row = 0;
             continue;
         }
         if (codepoint == '\n') {
@@ -330,25 +323,18 @@ static void emit_line_decorations(const nt_text_style_t *style, const uint8_t *p
             }
             pen_x = 0.0F;
             pen_y -= line_advance;
-            prev_cp = 0;
+            prev_row = 0;
             had_glyph_on_line = false;
             continue;
         }
         if (had_glyph_on_line) {
             pen_x += style->letter_tracking;
         }
-        if (prev_cp != 0) {
-            pen_x += (float)nt_font_get_kern_in_slot(slot, prev_cp, codepoint) * scale;
-        }
-
         /* advance is weight-independent; reuse the fill variant (resident from the fill pass) so no extra variant is warmed */
         const nt_glyph_cache_entry_t *g = nt_font_lookup_glyph_offset(slot, codepoint, key_offset);
-        if (!g) {
-            prev_cp = codepoint;
-            continue;
-        }
+        pen_x += (float)nt_font_get_kern_in_slot(slot, prev_row, g->kern_column) * scale;
         pen_x += (float)g->advance * scale;
-        prev_cp = codepoint;
+        prev_row = g->kern_row;
         had_glyph_on_line = true;
     }
     if (had_glyph_on_line) {

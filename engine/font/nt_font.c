@@ -156,32 +156,21 @@ static const NtFontGlyphEntry *lookup_glyph_entry_in_slot(const nt_font_slot_t *
     return slot->data != NULL ? find_glyph_in_pack(slot->data, codepoint) : NULL;
 }
 
-/* ---- Kern bsearch comparator ---- */
+/* ---- Kerning matrix ---- */
 
-static int compare_kern_right(const void *key, const void *elem) {
-    uint16_t right = *(const uint16_t *)key;
-    const NtFontKernEntry *entry = (const NtFontKernEntry *)elem;
-    if (right < entry->right_glyph_index) {
-        return -1;
-    }
-    if (right > entry->right_glyph_index) {
-        return 1;
-    }
-    return 0;
+/* The matrix follows the glyph table. */
+static const int16_t *kern_matrix(const NtFontAssetHeader *hdr) { return (const int16_t *)((const uint8_t *)(hdr + 1) + ((size_t)hdr->glyph_count * sizeof(NtFontGlyphEntry))); }
+
+static uint64_t outlines_offset(const NtFontAssetHeader *hdr) {
+    return sizeof(*hdr) + ((uint64_t)hdr->glyph_count * sizeof(NtFontGlyphEntry)) + ((uint64_t)hdr->kern_rows * hdr->kern_columns * sizeof(int16_t));
 }
 
-/* The merged table keeps one index space, so the right glyph's index is its table position. */
-static int16_t kern_pair(const uint8_t *blob, const NtFontGlyphEntry *left, const NtFontGlyphEntry *right) {
-    if (right == NULL) {
+int16_t nt_font_get_kern_in_slot(const nt_font_slot_t *slot, uint16_t row, uint16_t column) {
+    if (row == 0 || column == 0) {
         return 0;
     }
-    const uint16_t right_glyph_index = (uint16_t)(right - (const NtFontGlyphEntry *)(blob + sizeof(NtFontAssetHeader)));
-    const NtFontKernEntry *kerns = (const NtFontKernEntry *)(blob + left->data_offset);
-    const NtFontKernEntry *found = (const NtFontKernEntry *)bsearch(&right_glyph_index, kerns, left->kern_count, sizeof(NtFontKernEntry), compare_kern_right);
-    if (found == NULL) {
-        return 0;
-    }
-    return found->value;
+    const NtFontAssetHeader *hdr = (const NtFontAssetHeader *)slot->data;
+    return kern_matrix(hdr)[((size_t)(row - 1U) * hdr->kern_columns) + (column - 1U)];
 }
 
 /* ---- Slot allocation ---- */
@@ -1192,6 +1181,8 @@ static void upload_glyph(nt_font_slot_t *slot, uint16_t cache_idx, const NtFontG
     cs->entry.band_row = cache_idx;
     cs->entry.band_count = bands;
     cs->entry.advance = glyph->advance;
+    cs->entry.kern_row = glyph->kern_row;
+    cs->entry.kern_column = glyph->kern_column;
     if (key_offset != 0) {
         cs->entry.bbox_x0 = clamp_i16(bbox_x0);
         cs->entry.bbox_y0 = clamp_i16(bbox_y0);
@@ -1407,25 +1398,18 @@ bool nt_font_valid(nt_font_t font) {
 
 /* ---- Payload construction ---- */
 
-/* Merges two sorted glyph tables into one owned payload. Per-glyph data blocks are copied
- * unchanged after the table, so only data offsets and kern glyph indices are rewritten.
- * Each source keeps its order in the merge, so remapped kern lists stay sorted. Kern indices
- * are read from the sources, so a data block shared by several glyphs is rewritten consistently.
- * Both sources passed the fill structure checks, so offsets and kern indices are in range. */
+/* Merges two sorted glyph tables into one owned payload. Outlines are copied unchanged. The kerning matrices
+ * stay apart on the diagonal of the new one, so glyphs of different fills have no kerning. The rows and columns of `a`
+ * keep their numbers: cached glyphs hold them. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static uint8_t *merge_payloads(const uint8_t *a, uint32_t a_size, const uint8_t *b, uint32_t b_size, uint32_t *out_size) {
-    const uint32_t na = ((const NtFontAssetHeader *)a)->glyph_count;
-    const uint32_t nb = ((const NtFontAssetHeader *)b)->glyph_count;
-    const uint32_t n = na + nb;
-    NT_ASSERT(nb != 0 && n <= UINT16_MAX && "glyph and kern indices are 16-bit");
-    const uint32_t a_table = (uint32_t)(sizeof(NtFontAssetHeader) + (na * sizeof(NtFontGlyphEntry)));
-    const uint32_t b_table = (uint32_t)(sizeof(NtFontAssetHeader) + (nb * sizeof(NtFontGlyphEntry)));
-    const uint32_t table = (uint32_t)(sizeof(NtFontAssetHeader) + (n * sizeof(NtFontGlyphEntry)));
-    const uint32_t a_data = a_size - a_table;
-    const uint32_t b_data = b_size - b_table;
-    *out_size = table + a_data + b_data;
-    const NtFontGlyphEntry *ga = (const NtFontGlyphEntry *)(a + sizeof(NtFontAssetHeader));
-    const NtFontGlyphEntry *gb = (const NtFontGlyphEntry *)(b + sizeof(NtFontAssetHeader));
+    const NtFontAssetHeader *ha = (const NtFontAssetHeader *)a;
+    const NtFontAssetHeader *hb = (const NtFontAssetHeader *)b;
+    const NtFontGlyphEntry *ga = (const NtFontGlyphEntry *)(ha + 1);
+    const NtFontGlyphEntry *gb = (const NtFontGlyphEntry *)(hb + 1);
+    const uint32_t na = ha->glyph_count;
+    const uint32_t nb = hb->glyph_count;
+    NT_ASSERT(nb != 0 && na + nb <= UINT16_MAX && "glyph count is 16-bit");
     /* Overlap asserts before any allocation or publication. */
     uint32_t i = 0;
     uint32_t j = 0;
@@ -1438,39 +1422,43 @@ static uint8_t *merge_payloads(const uint8_t *a, uint32_t a_size, const uint8_t 
         }
     }
 
-    uint8_t *out = malloc(*out_size);
-    uint16_t *remap = malloc((size_t)n * sizeof(uint16_t)); /* a: [0, na), b: [na, n) */
-    NT_ASSERT(out != NULL && remap != NULL);
-    memcpy(out, a, sizeof(NtFontAssetHeader));
-    ((NtFontAssetHeader *)out)->glyph_count = (uint16_t)n;
-    memcpy(out + table, a + a_table, a_data);
-    memcpy(out + table + a_data, b + b_table, b_data);
+    NtFontAssetHeader header = *ha;
+    header.glyph_count = (uint16_t)(na + nb);
+    header.kern_rows = (uint16_t)(ha->kern_rows + hb->kern_rows);
+    header.kern_columns = (uint16_t)(ha->kern_columns + hb->kern_columns);
+    const uint32_t a_outlines = (uint32_t)outlines_offset(ha);
+    const uint32_t b_outlines = (uint32_t)outlines_offset(hb);
+    const uint32_t a_target = (uint32_t)outlines_offset(&header);
+    const uint32_t b_target = a_target + (a_size - a_outlines);
+    *out_size = b_target + (b_size - b_outlines);
+    uint8_t *out = calloc(1, *out_size);
+    NT_ASSERT(out != NULL);
+    memcpy(out, &header, sizeof(header));
+    memcpy(out + a_target, a + a_outlines, a_size - a_outlines);
+    memcpy(out + b_target, b + b_outlines, b_size - b_outlines);
 
-    NtFontGlyphEntry *g = (NtFontGlyphEntry *)(out + sizeof(NtFontAssetHeader));
+    NtFontGlyphEntry *g = (NtFontGlyphEntry *)(out + sizeof(header));
     i = 0;
     j = 0;
-    for (uint32_t k = 0; k < n; k++) {
+    for (uint32_t k = 0; k < na + nb; k++) {
         if (j == nb || (i < na && ga[i].codepoint < gb[j].codepoint)) {
-            g[k] = ga[i];
-            g[k].data_offset += table - a_table;
-            remap[i++] = (uint16_t)k;
+            g[k] = ga[i++];
+            g[k].data_offset += a_target - a_outlines;
         } else {
-            g[k] = gb[j];
-            g[k].data_offset += table + a_data - b_table;
-            remap[na + j++] = (uint16_t)k;
+            g[k] = gb[j++];
+            g[k].data_offset += b_target - b_outlines;
+            g[k].kern_row = (uint16_t)(g[k].kern_row != 0 ? g[k].kern_row + ha->kern_rows : 0);
+            g[k].kern_column = (uint16_t)(g[k].kern_column != 0 ? g[k].kern_column + ha->kern_columns : 0);
         }
     }
-    for (uint32_t s = 0; s < n; s++) {
-        const bool from_a = s < na;
-        const uint16_t *map = from_a ? remap : remap + na;
-        const NtFontGlyphEntry *e = from_a ? &ga[s] : &gb[s - na];
-        const NtFontKernEntry *src = (const NtFontKernEntry *)((from_a ? a : b) + e->data_offset);
-        NtFontKernEntry *kern = (NtFontKernEntry *)(out + g[remap[s]].data_offset);
-        for (uint32_t q = 0; q < e->kern_count; q++) {
-            kern[q].right_glyph_index = map[src[q].right_glyph_index];
-        }
+
+    int16_t *row = (int16_t *)(g + na + nb);
+    for (uint32_t r = 0; r < ha->kern_rows; r++, row += header.kern_columns) {
+        memcpy(row, kern_matrix(ha) + ((size_t)r * ha->kern_columns), ha->kern_columns * sizeof(int16_t));
     }
-    free(remap);
+    for (uint32_t r = 0; r < hb->kern_rows; r++, row += header.kern_columns) {
+        memcpy(row + ha->kern_columns, kern_matrix(hb) + ((size_t)r * hb->kern_columns), hb->kern_columns * sizeof(int16_t));
+    }
     return out;
 }
 
@@ -1480,21 +1468,15 @@ void nt_font_fill(nt_font_t font, const uint8_t *data, uint32_t size) {
     NT_ASSERT(data != NULL && size >= sizeof(NtFontAssetHeader));
     const NtFontAssetHeader *hdr = (const NtFontAssetHeader *)data;
     NT_ASSERT(hdr->magic == NT_FONT_MAGIC && hdr->version == NT_FONT_VERSION);
-    NT_ASSERT(sizeof(*hdr) + (uint64_t)hdr->glyph_count * sizeof(NtFontGlyphEntry) <= size);
+    const uint64_t outlines = outlines_offset(hdr);
+    NT_ASSERT(outlines <= size && "glyph table or kerning outside the payload");
     nt_font_slot_t *slot = get_slot(font);
     NT_ASSERT(slot->data == NULL ||
               (slot->metrics.units_per_em == hdr->units_per_em && slot->metrics.ascent == hdr->ascent && slot->metrics.descent == hdr->descent && slot->metrics.line_gap == hdr->line_gap));
     const NtFontGlyphEntry *glyphs = (const NtFontGlyphEntry *)(data + sizeof(*hdr));
-    const uint64_t table = sizeof(*hdr) + ((uint64_t)hdr->glyph_count * sizeof(NtFontGlyphEntry));
-    bool has_kern = false;
     for (uint32_t gi = 0; gi < hdr->glyph_count; gi++) {
-        const NtFontGlyphEntry *g = &glyphs[gi];
-        NT_ASSERT(g->data_offset >= table && g->data_offset + ((uint64_t)g->kern_count * sizeof(NtFontKernEntry)) <= size && "kern data outside the payload");
-        const NtFontKernEntry *kern = (const NtFontKernEntry *)(data + g->data_offset);
-        for (uint32_t q = 0; q < g->kern_count; q++) {
-            NT_ASSERT(kern[q].right_glyph_index < hdr->glyph_count && "kern index outside the payload");
-        }
-        has_kern |= g->kern_count != 0;
+        NT_ASSERT(glyphs[gi].data_offset >= outlines && glyphs[gi].data_offset <= size && "outline outside the payload");
+        NT_ASSERT(glyphs[gi].kern_row <= hdr->kern_rows && glyphs[gi].kern_column <= hdr->kern_columns && "glyph kerning outside the matrix");
     }
 
     const bool first = slot->data == NULL;
@@ -1525,7 +1507,6 @@ void nt_font_fill(nt_font_t font, const uint8_t *data, uint32_t size) {
                                             .strikeout_position = hdr->strikeout_position,
                                             .strikeout_size = hdr->strikeout_size};
     }
-    slot->has_any_kern |= has_kern;
     /* The table is sorted, so ASCII glyphs are its prefix. */
     const NtFontGlyphEntry *merged = (const NtFontGlyphEntry *)(slot->data + sizeof(NtFontAssetHeader));
     const uint32_t merged_count = ((const NtFontAssetHeader *)slot->data)->glyph_count;
@@ -1606,17 +1587,13 @@ const nt_glyph_cache_entry_t *nt_font_lookup_glyph_offset(nt_font_slot_t *slot, 
     // #endregion
 
     // #region Decode contour data
-    const uint8_t *blob = slot->data;
-
     uint16_t cache_idx = take_slot(slot);
     if (cache_idx == UINT16_MAX) {
         NT_LOG_WARN_ONCE("font: all %u glyph slots are in use this frame, new glyphs render as tofu -- raise max_glyphs", slot->max_glyphs);
         return tofu_entry(slot);
     }
 
-    /* Contour data is at: data_offset + kern_count * sizeof(NtFontKernEntry) */
-    uint32_t contour_offset = glyph_entry->data_offset + ((uint32_t)glyph_entry->kern_count * (uint32_t)sizeof(NtFontKernEntry));
-    const uint8_t *contour_data = blob + contour_offset;
+    const uint8_t *contour_data = slot->data + glyph_entry->data_offset;
 
     NT_ASSERT(glyph_entry->curve_count <= NT_FONT_MAX_CURVES_PER_GLYPH);
     uint16_t curve_count = 0;
@@ -1682,31 +1659,6 @@ nt_texture_t nt_font_get_curve_texture(nt_font_t font) {
     return get_slot(font)->curve_texture;
 }
 
-/* ---- Kern pair lookup ---- */
-
-int16_t nt_font_get_kern_in_slot(const nt_font_slot_t *slot, uint32_t left_codepoint, uint32_t right_codepoint) {
-    NT_ASSERT(slot != NULL);
-
-    /* Fast-skip: most Latin fonts have no kern table. has_any_kern is set
-     * during fill, so this branch is a single
-     * predictable byte read — no resource loop, no bsearch. */
-    if (!slot->has_any_kern) {
-        return 0;
-    }
-
-    const NtFontGlyphEntry *left = lookup_glyph_entry_in_slot(slot, left_codepoint);
-    if (left == NULL || left->kern_count == 0) {
-        return 0;
-    }
-    return kern_pair(slot->data, left, lookup_glyph_entry_in_slot(slot, right_codepoint));
-}
-
-int16_t nt_font_get_kern(nt_font_t font, uint32_t left_codepoint, uint32_t right_codepoint) {
-    NT_ASSERT(s_font.initialized);
-    NT_ASSERT(nt_pool_valid(&s_font.pool, font.id));
-    return nt_font_get_kern_in_slot(get_slot(font), left_codepoint, right_codepoint);
-}
-
 // #region Metrics-only lookup (pure CPU, no GPU, no cache)
 nt_glyph_metrics_t nt_font_lookup_metrics(nt_font_t font, uint32_t codepoint) {
     NT_ASSERT(s_font.initialized);
@@ -1750,19 +1702,6 @@ static inline uint32_t measure_size_bits(float size) {
     memcpy(&bits, &size, sizeof(bits));
     return bits;
 }
-
-/* ---- Internal hot-path helpers (skip public-API pool_valid + get_slot) ----
- *
- * The measure / draw inner loop runs once per codepoint. The public
- * nt_font_lookup_metrics / nt_font_get_kern wrap pool_valid + get_slot per
- * call — fine for occasional use, wasteful in tight loops. These internal
- * variants take an already-resolved slot pointer (and an already-found
- * left_entry + blob for kern) and skip the per-call validation.
- *
- * They also enable Opt C: the left_entry from the previous iteration
- * (we just looked up its metrics) is reused for the kern bsearch — saving
- * one of three bsearches per character pair.
- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, float size, float letter_tracking) {
@@ -1809,14 +1748,8 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
     }
 #endif
 
-    /* Cache miss — run full UTF-8 measurement, length-bounded. Hot loop —
-     * Opt A: gate the kern lookup on slot->has_any_kern (font-wide) AND on
-     * the prev glyph's local kern_count. Opt B: skipped per-codepoint
-     * pool_valid + get_slot by working off the already-resolved slot. Opt C:
-     * reuse the previous iteration's left entry/blob — saves 1 of 3
-     * bsearches inside the original kern lookup. */
+    /* Cache miss — run full UTF-8 measurement, length-bounded. */
     const float scale = size / (float)slot->metrics.units_per_em;
-    const bool font_has_kern = slot->has_any_kern;
     /* Match the integer tofu advance used by glyphs before scaling. */
     const uint16_t tofu_advance = slot->metrics.units_per_em / 2U;
     const float tofu_advance_px = (float)tofu_advance * scale;
@@ -1825,7 +1758,7 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
 
     uint32_t state = NT_UTF8_ACCEPT;
     uint32_t codepoint = 0;
-    const NtFontGlyphEntry *prev = NULL;
+    uint16_t prev_row = 0;
     float pen_x = 0.0F;
     float min_y = 0.0F;
     float max_y = 0.0F;
@@ -1842,12 +1775,10 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
             continue;
         }
 
-        /* Match renderer: \r adds no width AND breaks the kerning chain
-         * (nt_text_renderer_draw_n resets prev_cp on \r). Keep had_glyph
-         * so letter_tracking still applies on the next glyph. Clay splits
-         * on \n so multi-line slices may carry \r from CRLF. */
+        /* As in the text renderer, \r has no width and ends the kerning, and the next glyph still gets its tracking.
+         * Clay splits on \n, so a slice may carry the \r of a CRLF. */
         if (codepoint == '\r') {
-            prev = NULL;
+            prev_row = 0;
             continue;
         }
 
@@ -1855,15 +1786,10 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
             pen_x += letter_tracking;
         }
 
-        /* Kern lookup — fully skipped on kerning-less fonts; for fonts that
-         * have kerning, also skipped per-pair if the prev glyph has no kern
-         * entries of its own. */
         const NtFontGlyphEntry *g = lookup_glyph_entry_in_slot(slot, codepoint);
-        if (font_has_kern && prev != NULL && prev->kern_count != 0U) {
-            pen_x += (float)kern_pair(slot->data, prev, g) * scale;
-        }
-
         if (g != NULL) {
+            pen_x += (float)nt_font_get_kern_in_slot(slot, prev_row, g->kern_column) * scale;
+            prev_row = g->kern_row;
             const float gy0 = (float)g->bbox_y0 * scale;
             const float gy1 = (float)g->bbox_y1 * scale;
             if (gy0 < min_y) {
@@ -1882,9 +1808,9 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
                 max_y = tofu_max_y_px;
             }
             pen_x += tofu_advance_px;
+            prev_row = 0;
         }
 
-        prev = g;
         had_glyph = true;
     }
 

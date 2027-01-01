@@ -233,6 +233,8 @@ void test_font_asset_header_field_offsets(void) {
     TEST_ASSERT_EQUAL_UINT(18, offsetof(NtFontAssetHeader, underline_thickness));
     TEST_ASSERT_EQUAL_UINT(20, offsetof(NtFontAssetHeader, strikeout_position));
     TEST_ASSERT_EQUAL_UINT(22, offsetof(NtFontAssetHeader, strikeout_size));
+    TEST_ASSERT_EQUAL_UINT(24, offsetof(NtFontAssetHeader, kern_rows));
+    TEST_ASSERT_EQUAL_UINT(26, offsetof(NtFontAssetHeader, kern_columns));
 }
 
 void test_font_glyph_entry_field_offsets(void) {
@@ -244,20 +246,8 @@ void test_font_glyph_entry_field_offsets(void) {
     TEST_ASSERT_EQUAL_UINT(14, offsetof(NtFontGlyphEntry, bbox_x1));
     TEST_ASSERT_EQUAL_UINT(16, offsetof(NtFontGlyphEntry, bbox_y1));
     TEST_ASSERT_EQUAL_UINT(18, offsetof(NtFontGlyphEntry, curve_count));
-    TEST_ASSERT_EQUAL_UINT(20, offsetof(NtFontGlyphEntry, kern_count));
-    TEST_ASSERT_EQUAL_UINT(22, offsetof(NtFontGlyphEntry, _reserved));
-}
-
-void test_font_kern_entry_field_offsets(void) {
-    TEST_ASSERT_EQUAL_UINT(0, offsetof(NtFontKernEntry, right_glyph_index));
-    TEST_ASSERT_EQUAL_UINT(2, offsetof(NtFontKernEntry, value));
-}
-
-void test_font_glyph_array_offset(void) {
-    /* Glyph entries start immediately after header */
-    TEST_ASSERT_EQUAL_UINT(24, sizeof(NtFontAssetHeader));
-    /* 24 is 4-byte aligned, safe for NtFontGlyphEntry array access */
-    TEST_ASSERT_EQUAL_UINT(0, sizeof(NtFontAssetHeader) % 4);
+    TEST_ASSERT_EQUAL_UINT(20, offsetof(NtFontGlyphEntry, kern_row));
+    TEST_ASSERT_EQUAL_UINT(22, offsetof(NtFontGlyphEntry, kern_column));
 }
 
 int main(void) {
@@ -296,8 +286,6 @@ int main(void) {
     RUN_TEST(test_font_magic_value);
     RUN_TEST(test_font_asset_header_field_offsets);
     RUN_TEST(test_font_glyph_entry_field_offsets);
-    RUN_TEST(test_font_kern_entry_field_offsets);
-    RUN_TEST(test_font_glyph_array_offset);
 
     return UNITY_END();
 }

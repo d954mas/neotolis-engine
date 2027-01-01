@@ -43,7 +43,7 @@ typedef struct {
     int16_t line_height;         /* ascent - descent + line_gap */
     int16_t underline_position;  /* top edge of the underline (font units), negative below the baseline */
     int16_t underline_thickness; /* font units */
-    int16_t strikeout_position;  /* bottom edge of the strikeout, above the baseline (font units) */
+    int16_t strikeout_position;  /* top edge of the strikeout, above the baseline (font units) */
     int16_t strikeout_size;      /* strikeout thickness (font units) */
 } nt_font_metrics_t;
 
@@ -59,12 +59,14 @@ typedef struct {
     uint16_t curve_count; /* summed over all bands: a curve counts once in each band it touches */
     uint16_t band_row;
     uint8_t band_count; /* NT_FONT_MAX_BANDS, halved until the glyph fits its row */
-    int16_t advance;    /* font units */
+    bool is_tofu;
+    int16_t advance; /* font units */
     int16_t bbox_x0;
     int16_t bbox_y0;
     int16_t bbox_x1;
     int16_t bbox_y1;
-    bool is_tofu;
+    uint16_t kern_row;    /* as in NtFontGlyphEntry */
+    uint16_t kern_column; /* as in NtFontGlyphEntry */
 } nt_glyph_cache_entry_t;
 
 typedef struct {
@@ -128,8 +130,6 @@ nt_font_stats_t nt_font_get_stats(nt_font_t font);
 const nt_glyph_cache_entry_t *nt_font_lookup_glyph(nt_font_t font, uint32_t codepoint);
 
 nt_texture_t nt_font_get_curve_texture(nt_font_t font);
-
-int16_t nt_font_get_kern(nt_font_t font, uint32_t left_codepoint, uint32_t right_codepoint);
 
 // #region test_access
 #ifdef NT_TEST_ACCESS
