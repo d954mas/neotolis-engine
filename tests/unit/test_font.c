@@ -293,11 +293,10 @@ static void test_fill_merge_keeps_the_kerning_of_each_fill(void) {
     };
     for (uint32_t left = 0; left < 7; left++) {
         for (uint32_t right = 0; right < 7; right++) {
-            TEST_ASSERT_EQUAL_INT16(expected[left][right], nt_font_get_kern(font, 'A' + left, 'A' + right));
+            const char pair[] = {(char)('A' + left), (char)('A' + right), '\0'};
+            TEST_ASSERT_TRUE(nt_font_measure(font, pair, 1000.0F, 0.0F).width == 1000.0F + (float)expected[left][right]);
         }
     }
-    TEST_ASSERT_TRUE(fabsf(nt_font_measure(font, "BD", 20.0F, 0.0F).width - 18.0F) < 0.001F);
-    TEST_ASSERT_TRUE(fabsf(nt_font_measure(font, "CD", 20.0F, 0.0F).width - 20.0F) < 0.001F);
     nt_font_destroy(font);
 }
 

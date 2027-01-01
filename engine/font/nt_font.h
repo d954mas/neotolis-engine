@@ -64,6 +64,8 @@ typedef struct {
     int16_t bbox_y0;
     int16_t bbox_x1;
     int16_t bbox_y1;
+    uint16_t kern_row;    /* as in NtFontGlyphEntry */
+    uint16_t kern_column; /* as in NtFontGlyphEntry */
     bool is_tofu;
 } nt_glyph_cache_entry_t;
 
@@ -128,8 +130,6 @@ nt_font_stats_t nt_font_get_stats(nt_font_t font);
 const nt_glyph_cache_entry_t *nt_font_lookup_glyph(nt_font_t font, uint32_t codepoint);
 
 nt_texture_t nt_font_get_curve_texture(nt_font_t font);
-
-int16_t nt_font_get_kern(nt_font_t font, uint32_t left_codepoint, uint32_t right_codepoint);
 
 // #region test_access
 #ifdef NT_TEST_ACCESS

@@ -1038,6 +1038,42 @@ void test_decoration_lines_hang_from_their_position(void) {
     }
 }
 
+/* Glyphs and lines are drawn as wide as measured. */
+void test_draw_applies_kerning(void) {
+    enum { TABLE_END = sizeof(NtFontAssetHeader) + (2U * sizeof(NtFontGlyphEntry)), CELL = sizeof(int16_t) };
+    uint32_t size = 0;
+    uint8_t *flat = nt_test_font_blob('D', 'E', &size);
+    uint8_t *blob = (uint8_t *)calloc(1, size + CELL);
+    TEST_ASSERT_NOT_NULL(blob);
+    memcpy(blob, flat, TABLE_END);
+    memcpy(blob + TABLE_END, &(int16_t){-100}, CELL); /* E after D */
+    memcpy(blob + TABLE_END + CELL, flat + TABLE_END, size - TABLE_END);
+    NtFontAssetHeader *header = (NtFontAssetHeader *)blob;
+    NtFontGlyphEntry *glyphs = (NtFontGlyphEntry *)(header + 1);
+    header->kern_rows = 1;
+    header->kern_columns = 1;
+    glyphs[0].kern_row = 1;
+    glyphs[1].kern_column = 1;
+    glyphs[0].data_offset += CELL;
+    glyphs[1].data_offset += CELL;
+    nt_text_style_t style = plain();
+    style.size = 100.0F;
+    style.strikethrough = true;
+    nt_font_fill(s_font, blob, size + CELL);
+
+    nt_text_renderer_draw(&style, s_identity, "DE");
+    TEST_ASSERT_EQUAL_UINT32(3U, text_quad_count());
+    float glyph_left = 0.0F;
+    float line_right = 0.0F;
+    memcpy(&glyph_left, text_vertices() + ((size_t)4U * TEXT_VERTEX_BYTES), sizeof glyph_left);
+    memcpy(&line_right, text_vertices() + ((size_t)10U * TEXT_VERTEX_BYTES), sizeof line_right);
+    TEST_ASSERT_TRUE(fabsf(glyph_left - 40.0F) < 0.001F); /* advance 50, kerning -10 */
+    TEST_ASSERT_TRUE(fabsf(line_right - 90.0F) < 0.001F);
+    TEST_ASSERT_TRUE(fabsf(nt_font_measure(s_font, "DE", 100.0F, 0.0F).width - 90.0F) < 0.001F);
+    free(flat);
+    free(blob);
+}
+
 /* One decoration quad PER LINE: two lines → two underline quads (continuous per same-style segment). */
 void test_underline_quad_per_line(void) {
     nt_text_style_t style = plain();
@@ -1172,6 +1208,7 @@ int main(void) {
     RUN_TEST(test_passes_grouped_not_interleaved);
     RUN_TEST(test_underline_one_quad_per_segment);
     RUN_TEST(test_decoration_lines_hang_from_their_position);
+    RUN_TEST(test_draw_applies_kerning);
     RUN_TEST(test_underline_quad_per_line);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_nonfinite_shadow_offset_asserts_at_draw);

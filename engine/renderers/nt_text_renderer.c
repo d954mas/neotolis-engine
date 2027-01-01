@@ -243,7 +243,7 @@ static void emit_glyph_pass(const nt_text_style_t *style, const uint8_t *p, cons
                             uint32_t color, float off_x, float off_y) {
     uint32_t state = NT_UTF8_ACCEPT;
     uint32_t codepoint = 0;
-    uint32_t prev_cp = 0;
+    const nt_glyph_cache_entry_t *prev = NULL;
     float pen_x = 0.0F;
     float pen_y = 0.0F;
     bool had_glyph_on_line = false;
@@ -256,33 +256,32 @@ static void emit_glyph_pass(const nt_text_style_t *style, const uint8_t *p, cons
             continue;
         }
         if (codepoint == '\r') {
-            prev_cp = 0;
+            prev = NULL;
             continue;
         }
         if (codepoint == '\n') {
             pen_x = 0.0F;
             pen_y -= line_advance;
-            prev_cp = 0;
+            prev = NULL;
             had_glyph_on_line = false;
             continue;
         }
         if (had_glyph_on_line) {
             pen_x += style->letter_tracking;
         }
-        if (prev_cp != 0) {
-            pen_x += (float)nt_font_get_kern_in_slot(slot, prev_cp, codepoint) * scale;
-        }
-
         const nt_glyph_cache_entry_t *g = nt_font_lookup_glyph_offset(slot, codepoint, key_offset);
         if (!g) {
-            prev_cp = codepoint;
+            prev = NULL;
             continue;
+        }
+        if (prev) {
+            pen_x += (float)nt_font_get_kern_in_slot(slot, prev, g) * scale;
         }
         if (g->bbox_x1 > g->bbox_x0) {
             emit_quad(g, model, scale, pen_x + off_x, pen_y + off_y, color);
         }
         pen_x += (float)g->advance * scale;
-        prev_cp = codepoint;
+        prev = g;
         had_glyph_on_line = true;
     }
 }
@@ -308,7 +307,7 @@ static void emit_line_decorations(const nt_text_style_t *style, const uint8_t *p
                                   nt_font_metrics_t metrics, int16_t key_offset) {
     uint32_t state = NT_UTF8_ACCEPT;
     uint32_t codepoint = 0;
-    uint32_t prev_cp = 0;
+    const nt_glyph_cache_entry_t *prev = NULL;
     float pen_x = 0.0F;
     float pen_y = 0.0F;
     bool had_glyph_on_line = false;
@@ -321,7 +320,7 @@ static void emit_line_decorations(const nt_text_style_t *style, const uint8_t *p
             continue;
         }
         if (codepoint == '\r') {
-            prev_cp = 0;
+            prev = NULL;
             continue;
         }
         if (codepoint == '\n') {
@@ -330,25 +329,24 @@ static void emit_line_decorations(const nt_text_style_t *style, const uint8_t *p
             }
             pen_x = 0.0F;
             pen_y -= line_advance;
-            prev_cp = 0;
+            prev = NULL;
             had_glyph_on_line = false;
             continue;
         }
         if (had_glyph_on_line) {
             pen_x += style->letter_tracking;
         }
-        if (prev_cp != 0) {
-            pen_x += (float)nt_font_get_kern_in_slot(slot, prev_cp, codepoint) * scale;
-        }
-
         /* advance is weight-independent; reuse the fill variant (resident from the fill pass) so no extra variant is warmed */
         const nt_glyph_cache_entry_t *g = nt_font_lookup_glyph_offset(slot, codepoint, key_offset);
         if (!g) {
-            prev_cp = codepoint;
+            prev = NULL;
             continue;
         }
+        if (prev) {
+            pen_x += (float)nt_font_get_kern_in_slot(slot, prev, g) * scale;
+        }
         pen_x += (float)g->advance * scale;
-        prev_cp = codepoint;
+        prev = g;
         had_glyph_on_line = true;
     }
     if (had_glyph_on_line) {

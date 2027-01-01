@@ -165,11 +165,12 @@ static uint64_t outlines_offset(const NtFontAssetHeader *hdr) {
     return sizeof(*hdr) + ((uint64_t)hdr->glyph_count * sizeof(NtFontGlyphEntry)) + ((uint64_t)hdr->kern_rows * hdr->kern_columns * sizeof(int16_t));
 }
 
-static int16_t kern_pair(const NtFontAssetHeader *hdr, const NtFontGlyphEntry *left, const NtFontGlyphEntry *right) {
-    if (right == NULL || left->kern_row == 0 || right->kern_column == 0) {
+static int16_t kern_value(const uint8_t *data, uint16_t row, uint16_t column) {
+    if (row == 0 || column == 0) {
         return 0;
     }
-    return kern_matrix(hdr)[((size_t)(left->kern_row - 1U) * hdr->kern_columns) + (right->kern_column - 1U)];
+    const NtFontAssetHeader *hdr = (const NtFontAssetHeader *)data;
+    return kern_matrix(hdr)[((size_t)(row - 1U) * hdr->kern_columns) + (column - 1U)];
 }
 
 /* ---- Slot allocation ---- */
@@ -1180,6 +1181,8 @@ static void upload_glyph(nt_font_slot_t *slot, uint16_t cache_idx, const NtFontG
     cs->entry.band_row = cache_idx;
     cs->entry.band_count = bands;
     cs->entry.advance = glyph->advance;
+    cs->entry.kern_row = glyph->kern_row;
+    cs->entry.kern_column = glyph->kern_column;
     if (key_offset != 0) {
         cs->entry.bbox_x0 = clamp_i16(bbox_x0);
         cs->entry.bbox_y0 = clamp_i16(bbox_y0);
@@ -1396,7 +1399,8 @@ bool nt_font_valid(nt_font_t font) {
 /* ---- Payload construction ---- */
 
 /* Merges two sorted glyph tables into one owned payload. Outlines are copied unchanged. The kerning matrices
- * stay apart on the diagonal of the new one, so glyphs of different fills have no kerning. */
+ * stay apart on the diagonal of the new one, so glyphs of different fills have no kerning. The rows and columns of `a`
+ * keep their numbers: cached glyphs hold them. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 static uint8_t *merge_payloads(const uint8_t *a, uint32_t a_size, const uint8_t *b, uint32_t b_size, uint32_t *out_size) {
     const NtFontAssetHeader *ha = (const NtFontAssetHeader *)a;
@@ -1655,28 +1659,8 @@ nt_texture_t nt_font_get_curve_texture(nt_font_t font) {
     return get_slot(font)->curve_texture;
 }
 
-/* ---- Kern pair lookup ---- */
-
-int16_t nt_font_get_kern_in_slot(const nt_font_slot_t *slot, uint32_t left_codepoint, uint32_t right_codepoint) {
-    NT_ASSERT(slot != NULL);
-
-    /* A font without kerning skips both glyph lookups. */
-    const NtFontAssetHeader *hdr = (const NtFontAssetHeader *)slot->data;
-    if (hdr == NULL || hdr->kern_rows == 0) {
-        return 0;
-    }
-
-    const NtFontGlyphEntry *left = lookup_glyph_entry_in_slot(slot, left_codepoint);
-    if (left == NULL || left->kern_row == 0) {
-        return 0;
-    }
-    return kern_pair(hdr, left, lookup_glyph_entry_in_slot(slot, right_codepoint));
-}
-
-int16_t nt_font_get_kern(nt_font_t font, uint32_t left_codepoint, uint32_t right_codepoint) {
-    NT_ASSERT(s_font.initialized);
-    NT_ASSERT(nt_pool_valid(&s_font.pool, font.id));
-    return nt_font_get_kern_in_slot(get_slot(font), left_codepoint, right_codepoint);
+int16_t nt_font_get_kern_in_slot(const nt_font_slot_t *slot, const nt_glyph_cache_entry_t *left, const nt_glyph_cache_entry_t *right) {
+    return kern_value(slot->data, left->kern_row, right->kern_column);
 }
 
 // #region Metrics-only lookup (pure CPU, no GPU, no cache)
@@ -1722,15 +1706,6 @@ static inline uint32_t measure_size_bits(float size) {
     memcpy(&bits, &size, sizeof(bits));
     return bits;
 }
-
-/* ---- Internal hot-path helpers (skip public-API pool_valid + get_slot) ----
- *
- * The measure / draw inner loop runs once per codepoint. The public
- * nt_font_lookup_metrics / nt_font_get_kern wrap pool_valid + get_slot per
- * call — fine for occasional use, wasteful in tight loops. These internal
- * variants take an already-resolved slot pointer and skip the per-call
- * validation. Kerning reads the glyph entries the loop has already found.
- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, float size, float letter_tracking) {
@@ -1805,7 +1780,7 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
         }
 
         /* Match renderer: \r adds no width AND breaks the kerning chain
-         * (nt_text_renderer_draw_n resets prev_cp on \r). Keep had_glyph
+         * (nt_text_renderer_draw_n resets prev on \r). Keep had_glyph
          * so letter_tracking still applies on the next glyph. Clay splits
          * on \n so multi-line slices may carry \r from CRLF. */
         if (codepoint == '\r') {
@@ -1818,11 +1793,10 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
         }
 
         const NtFontGlyphEntry *g = lookup_glyph_entry_in_slot(slot, codepoint);
-        if (prev != NULL) {
-            pen_x += (float)kern_pair((const NtFontAssetHeader *)slot->data, prev, g) * scale;
-        }
-
         if (g != NULL) {
+            if (prev != NULL) {
+                pen_x += (float)kern_value(slot->data, prev->kern_row, g->kern_column) * scale;
+            }
             const float gy0 = (float)g->bbox_y0 * scale;
             const float gy1 = (float)g->bbox_y1 * scale;
             if (gy0 < min_y) {
