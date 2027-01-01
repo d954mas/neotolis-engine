@@ -7422,6 +7422,38 @@ void test_font_kern_table_when_gpos_has_no_kern_feature(void) {
     check_kern_table_values(TMP_DIR "/test_font_no_kern_feature.ttf");
 }
 
+void test_font_scaled_composite_glyph(void) {
+    uint8_t *font = decode_font_rules("tests/fixtures/font_rules.ttf");
+    int16_t x = 0;
+    int16_t y = 0;
+    read_first_contour_point((const NtFontAssetHeader *)font, find_font_glyph(font, FONT_RULES_EM_DASH), &x, &y);
+    TEST_ASSERT_EQUAL_INT16(90, x);
+    TEST_ASSERT_EQUAL_INT16(200, y);
+    free(font);
+}
+
+/* Both outlines start at 50. The second is a composite that takes the metrics of the first. */
+void test_font_outline_starts_at_the_left_side_bearing(void) {
+    uint8_t *font = decode_font_rules("tests/fixtures/font_rules.ttf");
+    const uint32_t codepoints[2] = {'x', FONT_RULES_X_GRAVE};
+    for (int i = 0; i < 2; i++) {
+        const NtFontGlyphEntry *glyph = find_font_glyph(font, codepoints[i]);
+        int16_t x = 0;
+        int16_t y = 0;
+        read_first_contour_point((const NtFontAssetHeader *)font, glyph, &x, &y);
+        TEST_ASSERT_EQUAL_INT16(80, x);
+        TEST_ASSERT_EQUAL_INT16(80, glyph->bbox_x0);
+        TEST_ASSERT_EQUAL_INT16(580, glyph->bbox_x1);
+    }
+    free(font);
+}
+
+void test_font_cff_asserts(void) {
+    NtBuilderContext *ctx = nt_builder_start_pack(TMP_DIR "/test_font_cff.ntpack");
+    nt_font_opts_t opts = {.charset = "A"};
+    EXPECT_BUILD_ASSERT_MATCH(ctx, nt_builder_add_font(ctx, "tests/fixtures/font_rules_cff.otf", &opts), "CFF outlines are not supported");
+}
+
 /* --- Atlas geometry algorithm tests --- */
 
 /* alpha_trim takes a dense alpha plane; tests start from RGBA so wrap the
@@ -11693,6 +11725,9 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_font_kern_codepoints_sharing_a_glyph);
     RUN_TEST(test_font_kern_table_without_gpos);
     RUN_TEST(test_font_kern_table_when_gpos_has_no_kern_feature);
+    RUN_TEST(test_font_scaled_composite_glyph);
+    RUN_TEST(test_font_outline_starts_at_the_left_side_bearing);
+    RUN_TEST(test_font_cff_asserts);
 
     /* Atlas geometry algorithms */
     RUN_TEST(test_alpha_trim_fully_transparent);

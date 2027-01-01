@@ -662,10 +662,47 @@ static void write_contour_data(const stbtt_vertex *verts, int nv, uint16_t conto
     }
 }
 
+/* --- Left side bearing --- */
+
+/* How far the outline moves in x: its box starts at the bearing of hmtx, wherever the glyf coordinates start.
+ * A composite with a USE_MY_METRICS component moves as that component does. */
+static int bearing_shift(const stbtt_fontinfo *font, int glyph) { // NOLINT(misc-no-recursion)
+    const uint8_t *loca = font->data + font->loca;
+    const bool wide = font->indexToLocFormat != 0;
+    const uint32_t start = wide ? rd_u32(loca + ((size_t)glyph * 4)) : rd_u16(loca + ((size_t)glyph * 2)) * 2U;
+    const uint32_t end = wide ? rd_u32(loca + ((size_t)glyph * 4) + 4) : rd_u16(loca + ((size_t)glyph * 2) + 2) * 2U;
+    if (start == end) {
+        return 0; /* no outline */
+    }
+    const uint8_t *glyf = font->data + font->glyf + start;
+    if (rd_s16(glyf) < 0) { /* composite */
+        const uint8_t *component = glyf + 10;
+        uint16_t flags = 0;
+        do {
+            flags = rd_u16(component);
+            if (flags & 0x0200U) { /* USE_MY_METRICS */
+                return bearing_shift(font, rd_u16(component + 2));
+            }
+            component += 4 + ((flags & 0x0001U) ? 4 : 2); /* offsets: words or bytes */
+            if (flags & 0x0008U) {                        /* one scale */
+                component += 2;
+            } else if (flags & 0x0040U) { /* x and y scale */
+                component += 4;
+            } else if (flags & 0x0080U) { /* 2x2 matrix */
+                component += 8;
+            }
+        } while (flags & 0x0020U); /* MORE_COMPONENTS */
+    }
+    int bearing = 0;
+    stbtt_GetGlyphHMetrics(font, glyph, NULL, &bearing);
+    return bearing - rd_s16(glyf + 2);
+}
+
 /* --- Per-glyph info (single-pass analysis) --- */
 
 typedef struct {
     int glyph_idx;
+    int x_shift; /* source font units */
     uint32_t total_segments;
     uint16_t contour_count;
     uint16_t kern_count;
@@ -695,7 +732,12 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
 
     stbtt_fontinfo font;
     int ok = stbtt_InitFont(&font, (const unsigned char *)file_data, stbtt_GetFontOffsetForIndex((const unsigned char *)file_data, 0));
-    NT_BUILD_ASSERT(ok && "decode_font: stbtt_InitFont failed");
+    if (!ok) {
+        NT_BUILD_FAIL("decode_font: stbtt_InitFont failed", "font builder: %s is not a font the builder can read", path);
+    }
+    if (font.cff.size != 0) {
+        NT_BUILD_FAIL("decode_font: CFF outlines are not supported", "font builder: %s has CFF (cubic) outlines -- use a TrueType version of the font", path);
+    }
     // #endregion
 
     // #region Extract font-level metrics
@@ -768,6 +810,13 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
     for (uint32_t i = 0; i < glyph_count; i++) {
         /* Analyze shape and cache vertices */
         vert_counts[i] = stbtt_GetGlyphShape(&font, ginfo[i].glyph_idx, (stbtt_vertex **)&vert_cache_raw[i]);
+
+        ginfo[i].x_shift = bearing_shift(&font, ginfo[i].glyph_idx);
+        stbtt_vertex *shape = (stbtt_vertex *)vert_cache_raw[i];
+        for (int k = 0; k < vert_counts[i]; k++) {
+            shape[k].x = (stbtt_vertex_type)(shape[k].x + ginfo[i].x_shift);
+            shape[k].cx = (stbtt_vertex_type)(shape[k].cx + ginfo[i].x_shift);
+        }
 
         // #region UPM normalize contour points
         /* Rescale ABSOLUTE vertex coords BEFORE size/delta-encode — never scale deltas (accumulates rounding). */
@@ -920,6 +969,8 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
         int bx1 = 0;
         int by1 = 0;
         if (stbtt_GetGlyphBox(&font, ginfo[i].glyph_idx, &bx0, &by0, &bx1, &by1)) {
+            bx0 += ginfo[i].x_shift;
+            bx1 += ginfo[i].x_shift;
             if (rescale) {
                 int32_t s_bx0 = upm_rescale(bx0, upm_num, upm_den);
                 int32_t s_by0 = upm_rescale(by0, upm_num, upm_den);
