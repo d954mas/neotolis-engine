@@ -163,6 +163,14 @@ Layout and decoding rules: `shared/include/nt_font_format.h`. What the font does
 - **Curve cap.** `NT_FONT_MAX_CURVES_PER_GLYPH` is 511, what one row of the
   [glyph cache](../render/font.md#bands) holds in the worst case. The builder asserts on a larger glyph and logs its codepoint.
 - Metrics are font units; `target_units_per_em` rescales all of them together with the outlines and the kerning.
+- **Kerning** holds the non-zero values for the pairs of the charset. The builder reads the `kern` feature of `GPOS`, in
+  the default language of each script:
+  - the first subtable of a lookup that has the pair decides it, also with 0;
+  - the lookups of one script add up, each applied once;
+  - the scripts do not add up: the first one with a non-zero value gives the pair.
+
+  Only the advance of the left glyph is read. A font without such a feature uses its `kern` table: horizontal pair
+  lists (format 0) with the OpenType or the Apple 1.0 header. Class subtables (format 2) are not read.
 - **Decoration metrics** come raw from the source tables: `post` (`underlinePosition` @8, `underlineThickness` @10) and
   `OS/2` (`yStrikeoutSize` @26, `yStrikeoutPosition` @28). A missing or truncated table gets a warning and its own fallback. Without
   `post`: an underline at half the descent, `units_per_em / 20` thick. Without `OS/2`: a strikeout as thick as the

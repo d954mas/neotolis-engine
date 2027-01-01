@@ -34,7 +34,6 @@ const char *__lsan_default_suppressions(void) { // NOLINT(bugprone-reserved-iden
 #include "cgltf.h"
 #include "meshwire/nt_meshwire.h"
 #include "nt_font_format.h"
-#include "stb_truetype.h"
 #include "nt_mesh_format.h"
 #include "nt_vertex_locations.h"
 #include "nt_pack_format.h"
@@ -7316,67 +7315,111 @@ static int16_t find_kern_value(const uint8_t *font_data, uint32_t left_cp, uint3
     return 0;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_font_kern_values(void) {
-    const char *ttf_path = find_test_ttf();
-    if (!ttf_path) {
-        TEST_IGNORE_MESSAGE("No TTF font found for testing");
-        return;
-    }
+    uint8_t *font = NULL;
+    uint32_t size = 0;
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_decode_font("tests/fixtures/Roboto-Regular.ttf", NT_CHARSET_ASCII, 0, &font, &size));
+    /* HarfBuzz gives these values. */
+    TEST_ASSERT_EQUAL_INT16(-87, find_kern_value(font, 'A', 'V'));
+    TEST_ASSERT_EQUAL_INT16(-99, find_kern_value(font, 'T', 'o'));
+    TEST_ASSERT_EQUAL_INT16(-69, find_kern_value(font, 'A', 'W'));
+    TEST_ASSERT_EQUAL_INT16(-46, find_kern_value(font, 'V', 'a'));
+    TEST_ASSERT_EQUAL_INT16(-275, find_kern_value(font, 'L', 'T'));
+    TEST_ASSERT_EQUAL_INT16(16, find_kern_value(font, 'T', 'T'));
+    free(font);
+}
 
-    const char *pack_path = TMP_DIR "/test_font_kern_values.ntpack";
-    NtBuilderContext *ctx = nt_builder_start_pack(pack_path);
-    nt_font_opts_t opts = {.charset = NT_CHARSET_ASCII, .resource_name = NULL};
-    nt_builder_add_font(ctx, ttf_path, &opts);
-    nt_build_result_t r = nt_builder_finish_pack(ctx);
-    TEST_ASSERT_EQUAL(NT_BUILD_OK, r);
-    nt_builder_free_pack(ctx);
+/* tests/fixtures/font_rules.py makes the font_rules fonts and states each expected value. */
+#define FONT_RULES_NBSP 0xA0U
+#define FONT_RULES_X_GRAVE 0xCCU
+#define FONT_RULES_EM_DASH 0x2014U
+#define FONT_RULES_GE 0x413U
+#define FONT_RULES_CHARSET " ALTVWYo.-x\xC2\xA0\xC3\x8C\xE2\x80\x94\xD0\x93"
 
-    uint32_t pack_size = 0;
-    char *pack_data = nt_builder_read_file(pack_path, &pack_size);
-    TEST_ASSERT_NOT_NULL(pack_data);
-    const NtAssetEntry *entry = (const NtAssetEntry *)(pack_data + sizeof(NtPackHeader));
-    const uint8_t *font_data = (const uint8_t *)pack_data + entry->offset;
-    const NtFontAssetHeader *fhdr = (const NtFontAssetHeader *)font_data;
+static uint8_t *decode_font_rules(const char *path) {
+    uint8_t *font = NULL;
+    uint32_t size = 0;
+    TEST_ASSERT_EQUAL(NT_BUILD_OK, nt_builder_decode_font(path, FONT_RULES_CHARSET, 0, &font, &size));
+    return font;
+}
 
-    /* Verify specific kern pairs match stb_truetype per-pair API.
-     * Reference values from fonttools for Roboto-Regular.ttf:
-     * AV=-87, To=-99, AW=-69, Va=-46, Ta=-113, LT=-275, TT=16 */
-    stbtt_fontinfo stb_font;
-    uint32_t ttf_size = 0;
-    char *ttf_data = nt_builder_read_file(ttf_path, &ttf_size);
-    TEST_ASSERT_NOT_NULL(ttf_data);
-    int ok = stbtt_InitFont(&stb_font, (const unsigned char *)ttf_data, stbtt_GetFontOffsetForIndex((const unsigned char *)ttf_data, 0));
-    TEST_ASSERT_TRUE(ok);
-
-    /* Check every kern pair in our pack against stb per-pair API */
-    const NtFontGlyphEntry *glyphs = (const NtFontGlyphEntry *)(font_data + sizeof(NtFontAssetHeader));
-    uint32_t total_checked = 0;
-    for (uint16_t i = 0; i < fhdr->glyph_count; i++) {
-        if (glyphs[i].kern_count == 0) {
-            continue;
-        }
-        const NtFontKernEntry *kerns = (const NtFontKernEntry *)(font_data + glyphs[i].data_offset);
-        int g1 = stbtt_FindGlyphIndex(&stb_font, (int)glyphs[i].codepoint);
-        for (uint16_t k = 0; k < glyphs[i].kern_count; k++) {
-            uint16_t ri = kerns[k].right_glyph_index;
-            int g2 = stbtt_FindGlyphIndex(&stb_font, (int)glyphs[ri].codepoint);
-            int stb_val = stbtt_GetGlyphKernAdvance(&stb_font, g1, g2);
-            TEST_ASSERT_EQUAL_INT16(stb_val, kerns[k].value);
-            total_checked++;
+static const NtFontGlyphEntry *find_font_glyph(const uint8_t *font, uint32_t codepoint) {
+    const NtFontGlyphEntry *glyphs = (const NtFontGlyphEntry *)(font + sizeof(NtFontAssetHeader));
+    for (uint16_t i = 0; i < ((const NtFontAssetHeader *)font)->glyph_count; i++) {
+        if (glyphs[i].codepoint == codepoint) {
+            return &glyphs[i];
         }
     }
+    TEST_FAIL_MESSAGE("codepoint is not in the font");
+    return NULL;
+}
 
-    /* Must have found some kern pairs */
-    TEST_ASSERT_TRUE(total_checked > 50);
+void test_font_kern_first_subtable_wins(void) {
+    uint8_t *font = decode_font_rules("tests/fixtures/font_rules.ttf");
+    TEST_ASSERT_EQUAL_INT16(0, find_kern_value(font, 'A', 'V'));
+    TEST_ASSERT_EQUAL_INT16(-30, find_kern_value(font, 'A', 'W'));
+    TEST_ASSERT_EQUAL_INT16(-100, find_kern_value(font, 'A', 'Y'));
+    /* Only W, Y and both spaces: a final 0 is not stored. */
+    TEST_ASSERT_EQUAL_UINT16(4, find_font_glyph(font, 'A')->kern_count);
+    free(font);
+}
 
-    /* Spot-check known pairs (non-zero kern expected for common pairs) */
-    TEST_ASSERT_TRUE(find_kern_value(font_data, 'A', 'V') != 0);
-    TEST_ASSERT_TRUE(find_kern_value(font_data, 'T', 'o') != 0);
-    TEST_ASSERT_TRUE(find_kern_value(font_data, 'L', 'T') != 0);
+void test_font_kern_value_formats(void) {
+    uint8_t *font = decode_font_rules("tests/fixtures/font_rules.ttf");
+    TEST_ASSERT_EQUAL_INT16(-70, find_kern_value(font, 'L', 'Y'));
+    TEST_ASSERT_EQUAL_INT16(-55, find_kern_value(font, 'L', 'T'));
+    TEST_ASSERT_EQUAL_INT16(-25, find_kern_value(font, 'L', 'x'));
+    free(font);
+}
 
-    free(ttf_data);
-    free(pack_data);
+void test_font_kern_lookups_of_the_kern_feature_add_up(void) {
+    uint8_t *font = decode_font_rules("tests/fixtures/font_rules.ttf");
+    TEST_ASSERT_EQUAL_INT16(-30, find_kern_value(font, 'T', 'o'));
+    TEST_ASSERT_EQUAL_INT16(0, find_kern_value(font, 'L', 'V')); /* another feature */
+    TEST_ASSERT_EQUAL_INT16(0, find_kern_value(font, 'L', 'W')); /* another language */
+    free(font);
+}
+
+void test_font_kern_scripts_do_not_add_up(void) {
+    uint8_t *font = decode_font_rules("tests/fixtures/font_rules.ttf");
+    TEST_ASSERT_EQUAL_INT16(-40, find_kern_value(font, 'T', '.'));
+    TEST_ASSERT_EQUAL_INT16(-60, find_kern_value(font, FONT_RULES_GE, '.'));
+    free(font);
+}
+
+void test_font_kern_codepoints_sharing_a_glyph(void) {
+    uint8_t *font = decode_font_rules("tests/fixtures/font_rules.ttf");
+    TEST_ASSERT_EQUAL_INT16(-15, find_kern_value(font, ' ', 'A'));
+    TEST_ASSERT_EQUAL_INT16(-15, find_kern_value(font, FONT_RULES_NBSP, 'A'));
+    TEST_ASSERT_EQUAL_INT16(-15, find_kern_value(font, 'A', ' '));
+    TEST_ASSERT_EQUAL_INT16(-15, find_kern_value(font, 'A', FONT_RULES_NBSP));
+    free(font);
+}
+
+static void check_kern_table_values(const char *path) {
+    uint8_t *font = decode_font_rules(path);
+    TEST_ASSERT_EQUAL_INT16(-77, find_kern_value(font, 'A', 'V'));
+    TEST_ASSERT_EQUAL_INT16(-11, find_kern_value(font, ' ', 'A'));
+    TEST_ASSERT_EQUAL_INT16(-11, find_kern_value(font, FONT_RULES_NBSP, 'A'));
+    TEST_ASSERT_EQUAL_INT16(0, find_kern_value(font, 'A', 'Y'));
+    free(font);
+}
+
+void test_font_kern_table_without_gpos(void) { check_kern_table_values("tests/fixtures/font_rules_apple_kern.ttf"); }
+
+/* A GPOS that has no 'kern' feature leaves the kerning to the 'kern' table. */
+void test_font_kern_table_when_gpos_has_no_kern_feature(void) {
+    uint32_t size = 0;
+    uint8_t *ttf = (uint8_t *)nt_builder_read_file("tests/fixtures/font_rules.ttf", &size);
+    TEST_ASSERT_NOT_NULL(ttf);
+    uint8_t *gpos = ttf + sfnt_be_u32(ttf + sfnt_entry_off(ttf, size, "GPOS") + 8);
+    uint8_t *features = gpos + sfnt_be_u16(gpos + 6);
+    for (uint16_t i = 0; i < sfnt_be_u16(features); i++) {
+        features[2 + ((size_t)i * 6)] = 'x'; /* 'kern' becomes 'xern' */
+    }
+    TEST_ASSERT_TRUE(write_blob(TMP_DIR "/test_font_no_kern_feature.ttf", ttf, size));
+    free(ttf);
+    check_kern_table_values(TMP_DIR "/test_font_no_kern_feature.ttf");
 }
 
 /* --- Atlas geometry algorithm tests --- */
@@ -11643,6 +11686,13 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_font_dump_pack);
     RUN_TEST(test_font_charset_dedup);
     RUN_TEST(test_font_kern_values);
+    RUN_TEST(test_font_kern_first_subtable_wins);
+    RUN_TEST(test_font_kern_value_formats);
+    RUN_TEST(test_font_kern_lookups_of_the_kern_feature_add_up);
+    RUN_TEST(test_font_kern_scripts_do_not_add_up);
+    RUN_TEST(test_font_kern_codepoints_sharing_a_glyph);
+    RUN_TEST(test_font_kern_table_without_gpos);
+    RUN_TEST(test_font_kern_table_when_gpos_has_no_kern_feature);
 
     /* Atlas geometry algorithms */
     RUN_TEST(test_alpha_trim_fully_transparent);

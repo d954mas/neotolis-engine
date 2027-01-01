@@ -128,26 +128,27 @@ static uint32_t parse_charset(const char *charset_utf8, uint32_t *out_codepoints
     return count;
 }
 
-/* --- Bulk GPOS kern pair extraction (replaces O(N^2) per-pair lookup) --- */
+/* --- Big-endian readers of font tables --- */
 
-/* Big-endian readers (same as stb_truetype internals) */
-static uint16_t gpos_u16(const uint8_t *p) { return (uint16_t)((p[0] << 8) | p[1]); }
-static int16_t gpos_s16(const uint8_t *p) { return (int16_t)gpos_u16(p); }
-static uint32_t gpos_u32(const uint8_t *p) { return (uint32_t)((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]); }
+static uint16_t rd_u16(const uint8_t *p) { return (uint16_t)(((uint16_t)p[0] << 8) | p[1]); }
+static int16_t rd_s16(const uint8_t *p) { return (int16_t)rd_u16(p); }
+static uint32_t rd_u32(const uint8_t *p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
+
+/* --- Kerning: GPOS, or the kern table --- */
 
 /* Get glyph class from ClassDef table (same logic as stbtt__GetGlyphClass) */
 static int gpos_get_class(const uint8_t *class_def, uint16_t glyph_id) {
-    uint16_t fmt = gpos_u16(class_def);
+    uint16_t fmt = rd_u16(class_def);
     if (fmt == 1) {
-        uint16_t start = gpos_u16(class_def + 2);
-        uint16_t count = gpos_u16(class_def + 4);
+        uint16_t start = rd_u16(class_def + 2);
+        uint16_t count = rd_u16(class_def + 4);
         if (glyph_id >= start && glyph_id < start + count) {
-            return gpos_u16(class_def + 6 + ((size_t)(glyph_id - start) * 2));
+            return rd_u16(class_def + 6 + ((size_t)(glyph_id - start) * 2));
         }
         return 0;
     }
     if (fmt == 2) {
-        uint16_t range_count = gpos_u16(class_def + 2);
+        uint16_t range_count = rd_u16(class_def + 2);
         const uint8_t *ranges = class_def + 4;
         /* Binary search over class ranges */
         int lo = 0;
@@ -155,14 +156,14 @@ static int gpos_get_class(const uint8_t *class_def, uint16_t glyph_id) {
         while (lo <= hi) {
             int mid = (lo + hi) / 2;
             const uint8_t *r = ranges + ((size_t)mid * 6);
-            uint16_t range_start = gpos_u16(r);
-            uint16_t range_end = gpos_u16(r + 2);
+            uint16_t range_start = rd_u16(r);
+            uint16_t range_end = rd_u16(r + 2);
             if (glyph_id < range_start) {
                 hi = mid - 1;
             } else if (glyph_id > range_end) {
                 lo = mid + 1;
             } else {
-                return gpos_u16(r + 4);
+                return rd_u16(r + 4);
             }
         }
         return 0;
@@ -172,15 +173,15 @@ static int gpos_get_class(const uint8_t *class_def, uint16_t glyph_id) {
 
 /* Check if glyph_id is in Coverage table. Returns coverage index or -1. */
 static int gpos_coverage_index(const uint8_t *cov, uint16_t glyph_id) {
-    uint16_t fmt = gpos_u16(cov);
+    uint16_t fmt = rd_u16(cov);
     if (fmt == 1) {
-        uint16_t count = gpos_u16(cov + 2);
+        uint16_t count = rd_u16(cov + 2);
         /* Binary search */
         int lo = 0;
         int hi = count - 1;
         while (lo <= hi) {
             int mid = (lo + hi) / 2;
-            uint16_t g = gpos_u16(cov + 4 + ((size_t)mid * 2));
+            uint16_t g = rd_u16(cov + 4 + ((size_t)mid * 2));
             if (glyph_id < g) {
                 hi = mid - 1;
             } else if (glyph_id > g) {
@@ -192,20 +193,20 @@ static int gpos_coverage_index(const uint8_t *cov, uint16_t glyph_id) {
         return -1;
     }
     if (fmt == 2) {
-        uint16_t range_count = gpos_u16(cov + 2);
+        uint16_t range_count = rd_u16(cov + 2);
         int lo = 0;
         int hi = range_count - 1;
         while (lo <= hi) {
             int mid = (lo + hi) / 2;
             const uint8_t *r = cov + 4 + ((size_t)mid * 6);
-            uint16_t range_start = gpos_u16(r);
-            uint16_t range_end = gpos_u16(r + 2);
+            uint16_t range_start = rd_u16(r);
+            uint16_t range_end = rd_u16(r + 2);
             if (glyph_id < range_start) {
                 hi = mid - 1;
             } else if (glyph_id > range_end) {
                 lo = mid + 1;
             } else {
-                return gpos_u16(r + 4) + (glyph_id - range_start);
+                return rd_u16(r + 4) + (glyph_id - range_start);
             }
         }
         return -1;
@@ -213,267 +214,185 @@ static int gpos_coverage_index(const uint8_t *cov, uint16_t glyph_id) {
     return -1;
 }
 
-/* Bulk kern triple: (left_charset_index, right_charset_index, value) */
+/* Kerning after one left glyph: value[i] belongs to the codepoint i of the charset. Codepoints may share a glyph. */
 typedef struct {
-    uint16_t left;
-    uint16_t right;
-    int16_t value;
-} KernTriple;
+    const int *glyph_ids;
+    uint32_t count;
+    int32_t *value;
+    int32_t *script_value;
+    bool *decided;
+} KernRow;
 
-/* Grow triples array if needed */
-static void kern_triples_push(KernTriple **triples, uint32_t *capacity, uint32_t *count, uint16_t left, uint16_t right, int16_t value) {
-    if (*count >= *capacity) {
-        *capacity = *capacity > 0 ? (*capacity) * 2 : 1024;
-        KernTriple *grown = (KernTriple *)realloc(*triples, (size_t)(*capacity) * sizeof(KernTriple));
-        NT_BUILD_ASSERT(grown && "kern_triples_push: realloc failed");
-        *triples = grown;
+/* Finds `right` in records sorted by their first field, the right glyph. Returns what follows it, or NULL. */
+static const uint8_t *find_pair_value(const uint8_t *records, uint32_t count, uint32_t stride, uint16_t right) {
+    uint32_t lo = 0;
+    uint32_t hi = count;
+    while (lo < hi) {
+        uint32_t mid = (lo + hi) / 2;
+        const uint8_t *record = records + ((size_t)mid * stride);
+        uint16_t glyph = rd_u16(record);
+        if (glyph == right) {
+            return record + 2;
+        }
+        if (glyph < right) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
     }
-    (*triples)[*count].left = left;
-    (*triples)[*count].right = right;
-    (*triples)[*count].value = value;
-    (*count)++;
+    return NULL;
 }
 
-/* Extract all kern pairs from GPOS PairPos tables (Format 1 + 2).
- * charset_glyph_ids: array of stb glyph indices for each charset position.
- * out_triples/out_capacity: caller-owned dynamic array (realloc'd as needed).
- * Returns total pair count. O(K) for Format 1, O(N^2) with O(1) lookup for Format 2. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static uint32_t extract_gpos_kern_pairs(const stbtt_fontinfo *font, const int *charset_glyph_ids, uint32_t charset_count, KernTriple **out_triples, uint32_t *out_capacity) {
-    if (!font->gpos) {
-        return 0;
+/* A value record holds one 16-bit field per format bit. */
+static uint32_t gpos_value_size(uint32_t format) {
+    uint32_t size = 0;
+    for (; format != 0; format >>= 1U) {
+        size += (format & 1U) * 2U;
     }
-
-    const uint8_t *gpos = font->data + font->gpos;
-    if (gpos_u16(gpos) != 1) {
-        return 0; /* only GPOS major version 1 */
-    }
-
-    /* Build glyph_id -> charset_index lookup (for filtering).
-     * glyph_ids can be up to ~65535, use a flat lookup if small enough. */
-    uint16_t max_gid = 0;
-    for (uint32_t i = 0; i < charset_count; i++) {
-        if (charset_glyph_ids[i] > max_gid) {
-            max_gid = (uint16_t)charset_glyph_ids[i];
-        }
-    }
-
-    /* gid_to_index[gid] = charset index + 1 (0 = not in charset) */
-    uint16_t *gid_to_index = (uint16_t *)calloc((size_t)max_gid + 1, sizeof(uint16_t));
-    NT_BUILD_ASSERT(gid_to_index && "extract_gpos: gid lookup alloc failed");
-    for (uint32_t i = 0; i < charset_count; i++) {
-        gid_to_index[charset_glyph_ids[i]] = (uint16_t)(i + 1);
-    }
-
-    uint32_t pair_count = 0;
-    KernTriple *triples = *out_triples;
-    uint32_t capacity = *out_capacity;
-
-    const uint8_t *lookup_list = gpos + gpos_u16(gpos + 8);
-    uint16_t lookup_count = gpos_u16(lookup_list);
-
-    for (uint16_t li = 0; li < lookup_count; li++) {
-        const uint8_t *lookup = lookup_list + gpos_u16(lookup_list + 2 + ((size_t)li * 2));
-        uint16_t lookup_type = gpos_u16(lookup);
-        uint16_t sub_count = gpos_u16(lookup + 4);
-
-        if (lookup_type != 2 && lookup_type != 9) {
-            continue;
-        }
-
-        for (uint16_t si = 0; si < sub_count; si++) {
-            const uint8_t *table = lookup + gpos_u16(lookup + 6 + ((size_t)si * 2));
-
-            /* Unwrap Extension */
-            if (lookup_type == 9) {
-                uint16_t ext_type = gpos_u16(table + 2);
-                if (ext_type != 2) {
-                    continue;
-                }
-                table = table + gpos_u32(table + 4);
-            }
-
-            uint16_t pos_format = gpos_u16(table);
-            uint16_t vf1 = gpos_u16(table + 4);
-            uint16_t vf2 = gpos_u16(table + 6);
-            if (vf1 != 4 || vf2 != 0) {
-                continue; /* only xAdvance for first glyph */
-            }
-
-            // #region Format 1: iterate all PairSets -> O(K)
-            if (pos_format == 1) {
-                uint16_t pair_set_count = gpos_u16(table + 8);
-                const uint8_t *cov = table + gpos_u16(table + 2);
-
-                for (uint16_t ps = 0; ps < pair_set_count; ps++) {
-                    /* Get first glyph from coverage */
-                    uint16_t cov_fmt = gpos_u16(cov);
-                    uint16_t g1 = 0;
-                    if (cov_fmt == 1) {
-                        g1 = gpos_u16(cov + 4 + ((size_t)ps * 2));
-                    } else {
-                        /* Coverage Format 2: find glyph at coverage index ps */
-                        uint16_t rc = gpos_u16(cov + 2);
-                        for (uint16_t ri = 0; ri < rc; ri++) {
-                            const uint8_t *rr = cov + 4 + ((size_t)ri * 6);
-                            uint16_t rs = gpos_u16(rr);
-                            uint16_t re = gpos_u16(rr + 2);
-                            uint16_t start_idx = gpos_u16(rr + 4);
-                            uint16_t range_size = re - rs + 1;
-                            if (ps >= start_idx && ps < start_idx + range_size) {
-                                g1 = rs + (ps - start_idx);
-                                break;
-                            }
-                        }
-                    }
-
-                    if (g1 > max_gid || gid_to_index[g1] == 0) {
-                        continue; /* first glyph not in charset */
-                    }
-                    uint16_t left_idx = gid_to_index[g1] - 1;
-
-                    const uint8_t *pair_set = table + gpos_u16(table + 10 + ((size_t)ps * 2));
-                    uint16_t pv_count = gpos_u16(pair_set);
-
-                    for (uint16_t pv = 0; pv < pv_count; pv++) {
-                        const uint8_t *entry = pair_set + 2 + ((size_t)pv * 4); /* secondGlyph(2) + xAdvance(2) */
-                        uint16_t g2 = gpos_u16(entry);
-                        int16_t val = gpos_s16(entry + 2);
-                        if (val == 0 || g2 > max_gid || gid_to_index[g2] == 0) {
-                            continue;
-                        }
-                        uint16_t right_idx = gid_to_index[g2] - 1;
-                        kern_triples_push(&triples, &capacity, &pair_count, left_idx, right_idx, val);
-                    }
-                }
-            }
-            // #endregion
-
-            // #region Format 2: iterate charset x charset with class matrix -> O(N^2) but O(1) per pair
-            if (pos_format == 2) {
-                const uint8_t *class_def1 = table + gpos_u16(table + 8);
-                const uint8_t *class_def2 = table + gpos_u16(table + 10);
-                uint16_t class1_count = gpos_u16(table + 12);
-                uint16_t class2_count = gpos_u16(table + 14);
-                const uint8_t *class_records = table + 16;
-
-                for (uint32_t gi = 0; gi < charset_count; gi++) {
-                    int c1 = gpos_get_class(class_def1, (uint16_t)charset_glyph_ids[gi]);
-                    if (c1 < 0 || c1 >= class1_count) {
-                        continue;
-                    }
-                    /* Check coverage */
-                    if (gpos_coverage_index(table + gpos_u16(table + 2), (uint16_t)charset_glyph_ids[gi]) < 0) {
-                        continue;
-                    }
-
-                    for (uint32_t gj = 0; gj < charset_count; gj++) {
-                        int c2 = gpos_get_class(class_def2, (uint16_t)charset_glyph_ids[gj]);
-                        if (c2 < 0 || c2 >= class2_count) {
-                            continue;
-                        }
-                        int16_t val = gpos_s16(class_records + ((size_t)((c1 * class2_count) + c2) * 2));
-                        if (val == 0) {
-                            continue;
-                        }
-                        kern_triples_push(&triples, &capacity, &pair_count, (uint16_t)gi, (uint16_t)gj, val);
-                    }
-                }
-            }
-            // #endregion
-        }
-    }
-
-    free(gid_to_index);
-    *out_triples = triples;
-    *out_capacity = capacity;
-    return pair_count;
+    return size;
 }
 
-/* Extract kern pairs from legacy 'kern' table (fonts without GPOS).
- * Format 0 only: sorted array of (glyph1<<16 | glyph2, value) pairs.
- * Returns total pair count. */
-static uint32_t extract_legacy_kern_pairs(const stbtt_fontinfo *font, const int *charset_glyph_ids, uint32_t charset_count, KernTriple **out_triples, uint32_t *out_capacity) {
-    if (!font->kern) {
-        return 0;
+/* Adds one PairPos subtable to script_value. The first subtable of a lookup that has the pair decides it, also with 0. */
+static void kern_add_subtable(const uint8_t *table, uint16_t left, KernRow *row) {
+    int coverage = gpos_coverage_index(table + rd_u16(table + 2), left);
+    if (coverage < 0) {
+        return;
     }
+    const uint16_t format1 = rd_u16(table + 4);
+    const uint32_t stride = gpos_value_size(format1) + gpos_value_size(rd_u16(table + 6));
+    const uint32_t advance_offset = gpos_value_size(format1 & 0x3U); /* X and Y placement come first */
+    const bool has_advance = (format1 & 0x4U) != 0;
+    const bool by_class = rd_u16(table) == 2;
 
-    const uint8_t *data = font->data + font->kern;
-
-    /* Must have at least 1 subtable */
-    if (gpos_u16(data + 2) < 1) {
-        return 0;
-    }
-    /* Subtable coverage field (offset 8 in kern subtable header):
-     * bit 0 = horizontal (must be 1), bits 1-7 = format/flags (must be 0 for Format 0).
-     * Checking == 1 accepts only horizontal Format 0 with no cross-stream or override. */
-    if (gpos_u16(data + 8) != 1) {
-        return 0;
-    }
-
-    uint16_t n_pairs = gpos_u16(data + 10);
-    const uint8_t *pairs_data = data + 18;
-
-    /* Build glyph_id -> charset_index lookup */
-    uint16_t max_gid = 0;
-    for (uint32_t i = 0; i < charset_count; i++) {
-        if (charset_glyph_ids[i] > max_gid) {
-            max_gid = (uint16_t)charset_glyph_ids[i];
+    const uint8_t *pair_set = NULL;
+    const uint8_t *class_def2 = NULL;
+    const uint8_t *class_values = NULL;
+    int class2_count = 0;
+    if (by_class) {
+        const int class1 = gpos_get_class(table + rd_u16(table + 8), left);
+        if (class1 >= rd_u16(table + 12)) {
+            return;
         }
-    }
-    uint16_t *gid_to_index = (uint16_t *)calloc((size_t)max_gid + 1, sizeof(uint16_t));
-    NT_BUILD_ASSERT(gid_to_index && "extract_legacy_kern: gid lookup alloc failed");
-    for (uint32_t i = 0; i < charset_count; i++) {
-        gid_to_index[charset_glyph_ids[i]] = (uint16_t)(i + 1);
+        class_def2 = table + rd_u16(table + 10);
+        class2_count = rd_u16(table + 14);
+        class_values = table + 16 + ((size_t)class1 * (size_t)class2_count * stride);
+    } else {
+        pair_set = table + rd_u16(table + 10 + ((size_t)coverage * 2));
     }
 
-    uint32_t pair_count = 0;
-    KernTriple *triples = *out_triples;
-    uint32_t capacity = *out_capacity;
-
-    /* Linear scan of all kern pairs, filter by charset membership */
-    for (uint16_t pi = 0; pi < n_pairs; pi++) {
-        const uint8_t *pe = pairs_data + ((size_t)pi * 6);
-        uint16_t g1 = gpos_u16(pe);
-        uint16_t g2 = gpos_u16(pe + 2);
-        int16_t val = gpos_s16(pe + 4);
-        if (val == 0) {
+    for (uint32_t i = 0; i < row->count; i++) {
+        if (row->decided[i]) {
             continue;
         }
-        if (g1 > max_gid || gid_to_index[g1] == 0) {
-            continue;
+        const uint16_t right = (uint16_t)row->glyph_ids[i];
+        const uint8_t *value = NULL;
+        if (by_class) {
+            const int class2 = gpos_get_class(class_def2, right);
+            value = class2 < class2_count ? class_values + ((size_t)class2 * stride) : NULL;
+        } else {
+            value = find_pair_value(pair_set + 2, rd_u16(pair_set), 2 + stride, right);
         }
-        if (g2 > max_gid || gid_to_index[g2] == 0) {
-            continue;
+        if (value) {
+            row->decided[i] = true;
+            row->script_value[i] += has_advance ? rd_s16(value + advance_offset) : 0;
         }
-        uint16_t left_idx = gid_to_index[g1] - 1;
-        uint16_t right_idx = gid_to_index[g2] - 1;
-        kern_triples_push(&triples, &capacity, &pair_count, left_idx, right_idx, val);
     }
-
-    free(gid_to_index);
-    *out_triples = triples;
-    *out_capacity = capacity;
-    return pair_count;
 }
 
-/* Sort kern triples by (left, right) for grouping into per-glyph arrays */
-static int kern_triple_compare(const void *a, const void *b) {
-    const KernTriple *ta = (const KernTriple *)a;
-    const KernTriple *tb = (const KernTriple *)b;
-    if (ta->left < tb->left) {
-        return -1;
+static void kern_add_lookup(const uint8_t *lookup, uint16_t left, KernRow *row) {
+    memset(row->decided, 0, row->count * sizeof(bool));
+    const uint16_t subtable_count = rd_u16(lookup + 4);
+    for (uint16_t i = 0; i < subtable_count; i++) {
+        uint16_t type = rd_u16(lookup);
+        const uint8_t *table = lookup + rd_u16(lookup + 6 + ((size_t)i * 2));
+        if (type == 9) { /* Extension: the real type and a 32-bit offset */
+            type = rd_u16(table + 2);
+            table += rd_u32(table + 4);
+        }
+        if (type == 2) {
+            kern_add_subtable(table, left, row);
+        }
     }
-    if (ta->left > tb->left) {
-        return 1;
+}
+
+/* Whether a 'kern' feature of the language names the lookup. */
+static bool language_kerns_with(const uint8_t *feature_list, const uint8_t *language, uint16_t lookup) {
+    for (uint16_t f = 0; f < rd_u16(language + 4); f++) {
+        const uint8_t *record = feature_list + 2 + ((size_t)rd_u16(language + 6 + ((size_t)f * 2)) * 6);
+        if (memcmp(record, "kern", 4) != 0) {
+            continue;
+        }
+        const uint8_t *feature = feature_list + rd_u16(record + 4);
+        for (uint16_t i = 0; i < rd_u16(feature + 2); i++) {
+            if (rd_u16(feature + 4 + ((size_t)i * 2)) == lookup) {
+                return true;
+            }
+        }
     }
-    if (ta->right < tb->right) {
-        return -1;
+    return false;
+}
+
+/* Fills the row from the 'kern' feature of each script's default language. Returns false if there is none.
+ * Lookups of a script add up. Scripts do not: fonts repeat the punctuation pairs in each, so the first
+ * script with a value gives the pair. */
+static bool kern_row_from_gpos(const uint8_t *gpos, uint16_t left, KernRow *row) {
+    const uint8_t *script_list = gpos + rd_u16(gpos + 4);
+    const uint8_t *feature_list = gpos + rd_u16(gpos + 6);
+    const uint8_t *lookup_list = gpos + rd_u16(gpos + 8);
+    bool found = false;
+    for (uint16_t s = 0; s < rd_u16(script_list); s++) {
+        const uint8_t *script = script_list + rd_u16(script_list + 2 + ((size_t)s * 6) + 4);
+        if (rd_u16(script) == 0) {
+            continue; /* no default language */
+        }
+        const uint8_t *language = script + rd_u16(script);
+        memset(row->script_value, 0, row->count * sizeof(int32_t));
+        for (uint16_t l = 0; l < rd_u16(lookup_list); l++) {
+            if (language_kerns_with(feature_list, language, l)) {
+                found = true;
+                kern_add_lookup(lookup_list + rd_u16(lookup_list + 2 + ((size_t)l * 2)), left, row);
+            }
+        }
+        for (uint32_t i = 0; i < row->count; i++) {
+            if (row->value[i] == 0) {
+                row->value[i] = row->script_value[i];
+            }
+        }
     }
-    if (ta->right > tb->right) {
-        return 1;
+    return found;
+}
+
+/* Adds a format 0 subtable of a 'kern' table: pairs sorted by the left glyph, then by the right one. */
+static void kern_add_pair_list(const uint8_t *list, uint16_t left, KernRow *row) {
+    const uint8_t *pairs = list + 8; /* left, right, value */
+    const uint32_t pair_count = rd_u16(list);
+    uint32_t first = 0;
+    while (first < pair_count && rd_u16(pairs + ((size_t)first * 6)) != left) {
+        first++;
     }
-    return 0;
+    uint32_t end = first;
+    while (end < pair_count && rd_u16(pairs + ((size_t)end * 6)) == left) {
+        end++;
+    }
+    for (uint32_t i = 0; i < row->count && first < end; i++) {
+        const uint8_t *value = find_pair_value(pairs + ((size_t)first * 6) + 2, end - first, 6, (uint16_t)row->glyph_ids[i]);
+        row->value[i] += value ? rd_s16(value) : 0;
+    }
+}
+
+/* Fills the row from a 'kern' table with the OpenType or the Apple 1.0 header. Its subtables add up. */
+static void kern_row_from_kern_table(const uint8_t *kern, uint16_t left, KernRow *row) {
+    const bool apple = rd_u16(kern) == 1;
+    const uint32_t subtable_count = apple ? rd_u32(kern + 4) : rd_u16(kern + 2);
+    size_t offset = apple ? 8 : 4;
+    for (uint32_t s = 0; s < subtable_count; s++) {
+        const uint8_t *subtable = kern + offset;
+        /* Horizontal format 0 and no other flag: bit 0 says horizontal in OpenType, all bits clear in Apple. */
+        if (rd_u16(subtable + 4) == (apple ? 0 : 1)) {
+            kern_add_pair_list(subtable + (apple ? 8 : 6), left, row);
+        }
+        offset += apple ? rd_u32(subtable) : rd_u16(subtable + 2);
+    }
 }
 
 /* --- Point-based contour encoding (implicit midpoints, like TrueType) --- */
@@ -507,11 +426,7 @@ static int32_t upm_rescale(int v, uint32_t num, uint32_t den) {
 
 // #region sfnt table read (decoration metrics)
 /* stbtt__find_table is static/unlinkable in this TU, so read the sfnt directory locally.
- * TTF/OTF is big-endian; all reads are bounds-checked against the blob size (untrusted font). */
-static uint16_t rd_u16(const uint8_t *p) { return (uint16_t)(((uint16_t)p[0] << 8) | p[1]); }
-static int16_t rd_s16(const uint8_t *p) { return (int16_t)rd_u16(p); }
-static uint32_t rd_u32(const uint8_t *p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
-
+ * All reads are bounds-checked against the blob size (untrusted font). */
 /* Return the blob-absolute offset of table `tag`, or 0 if absent/truncated. */
 static uint32_t find_table(const uint8_t *data, uint32_t fontstart, uint32_t size, const char tag[4]) {
     if ((uint64_t)fontstart + 12U > size) {
@@ -757,13 +672,6 @@ typedef struct {
     uint32_t curve_data_size;
 } GlyphInfo;
 
-/* --- Stored kern pair (per-glyph, used for writing to pack) --- */
-
-typedef struct {
-    uint16_t right_glyph_index;
-    int16_t value;
-} KernPair;
-
 /* --- nt_builder_decode_font: TTF -> final NT_ASSET_FONT binary --- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -889,70 +797,48 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
     }
     // #endregion
 
-    // #region Bulk kern extraction (GPOS or legacy kern table)
-    KernTriple *triples = NULL;
-    uint32_t triple_capacity = 0;
-    uint32_t triple_count = 0;
+    // #region Kerning
+    NT_BUILD_ASSERT((uint32_t)font.gpos < file_size && "GPOS table offset exceeds font file bounds");
+    NT_BUILD_ASSERT((uint32_t)font.kern < file_size && "kern table offset exceeds font file bounds");
+    KernRow row = {
+        .glyph_ids = charset_glyph_ids,
+        .count = glyph_count,
+        .value = (int32_t *)malloc((size_t)glyph_count * sizeof(int32_t)),
+        .script_value = (int32_t *)malloc((size_t)glyph_count * sizeof(int32_t)),
+        .decided = (bool *)malloc((size_t)glyph_count * sizeof(bool)),
+    };
+    NT_BUILD_ASSERT(row.value && row.script_value && row.decided && "decode_font: kern row alloc failed");
 
-    if (font.gpos) {
-        NT_BUILD_ASSERT((uint32_t)font.gpos < file_size && "GPOS table offset exceeds font file bounds");
-        triple_count = extract_gpos_kern_pairs(&font, charset_glyph_ids, glyph_count, &triples, &triple_capacity);
-    } else if (font.kern) {
-        NT_BUILD_ASSERT((uint32_t)font.kern < file_size && "kern table offset exceeds font file bounds");
-        triple_count = extract_legacy_kern_pairs(&font, charset_glyph_ids, glyph_count, &triples, &triple_capacity);
-    }
-
-    /* Sort triples by (left, right) for grouping */
-    if (triple_count > 1) {
-        qsort(triples, triple_count, sizeof(KernTriple), kern_triple_compare);
-    }
-
-    /* Group into per-glyph kern counts + flat KernPair array */
-    KernPair *kern_pairs = NULL;
-    uint32_t *kern_offsets = (uint32_t *)calloc(glyph_count, sizeof(uint32_t));
-    NT_BUILD_ASSERT(kern_offsets && "decode_font: kern_offsets alloc failed");
-
-    if (triple_count > 0) {
-        kern_pairs = (KernPair *)malloc((size_t)triple_count * sizeof(KernPair));
-        NT_BUILD_ASSERT(kern_pairs && "decode_font: kern_pairs alloc failed");
-    }
-
+    NtFontKernEntry *kern_pairs = NULL; /* of all glyphs, in glyph order */
+    uint32_t kern_capacity = 0;
     uint32_t total_kerns = 0;
-    {
-        uint32_t ti = 0;
-        for (uint32_t gi = 0; gi < glyph_count; gi++) {
-            kern_offsets[gi] = total_kerns;
-            uint32_t kc = 0;
-            while (ti < triple_count && triples[ti].left == gi) {
-                /* Deduplicate: skip if same (left, right) as previous -- keep first occurrence */
-                if (kc > 0 && kern_pairs[total_kerns + kc - 1].right_glyph_index == triples[ti].right) {
-                    ti++;
-                    continue;
-                }
-                kern_pairs[total_kerns + kc].right_glyph_index = triples[ti].right;
-                int32_t kv = triples[ti].value;
-                if (rescale) {
-                    /* Kern is in font units like advance/bbox — must scale with UPM or it desyncs. */
-                    kv = upm_rescale(triples[ti].value, upm_num, upm_den);
-                    NT_BUILD_ASSERT(kv >= INT16_MIN && kv <= INT16_MAX && "UPM rescale: kern value overflows int16");
-                }
-                kern_pairs[total_kerns + kc].value = (int16_t)kv;
-                kc++;
-                ti++;
+    for (uint32_t gi = 0; gi < glyph_count; gi++) {
+        const uint16_t left = (uint16_t)charset_glyph_ids[gi];
+        memset(row.value, 0, (size_t)glyph_count * sizeof(int32_t));
+        const bool from_gpos = font.gpos != 0 && kern_row_from_gpos(font.data + font.gpos, left, &row);
+        if (!from_gpos && font.kern != 0) {
+            kern_row_from_kern_table(font.data + font.kern, left, &row);
+        }
+        for (uint32_t i = 0; i < glyph_count; i++) {
+            /* Kern is in font units like advance/bbox — must scale with UPM or it desyncs. */
+            const int32_t value = upm_rescale(row.value[i], upm_num, upm_den);
+            if (value == 0) {
+                continue;
             }
-            if (kc > UINT16_MAX) {
-                kc = UINT16_MAX;
+            NT_BUILD_ASSERT(value >= INT16_MIN && value <= INT16_MAX && "kern value overflows int16");
+            if (total_kerns == kern_capacity) {
+                kern_capacity = kern_capacity > 0 ? kern_capacity * 2 : 1024;
+                NtFontKernEntry *grown = (NtFontKernEntry *)realloc(kern_pairs, (size_t)kern_capacity * sizeof(NtFontKernEntry));
+                NT_BUILD_ASSERT(grown && "decode_font: kern pairs realloc failed");
+                kern_pairs = grown;
             }
-            ginfo[gi].kern_count = (uint16_t)kc;
-            /* Kern pairs are sorted by right_glyph_index because triples were sorted by (left, right).
-             * Assert this invariant -- bsearch at runtime depends on it. */
-            for (uint32_t k = 1; k < kc; k++) {
-                NT_BUILD_ASSERT(kern_pairs[total_kerns + k].right_glyph_index > kern_pairs[total_kerns + k - 1].right_glyph_index && "kern pairs must be sorted by right_glyph_index");
-            }
-            total_kerns += kc;
+            kern_pairs[total_kerns++] = (NtFontKernEntry){.right_glyph_index = (uint16_t)i, .value = (int16_t)value};
+            ginfo[gi].kern_count++;
         }
     }
-    free(triples);
+    free(row.value);
+    free(row.script_value);
+    free(row.decided);
     free(charset_glyph_ids);
     // #endregion
 
@@ -1008,6 +894,7 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
     // #region Build glyph entries and data blocks (no re-parsing)
     NtFontGlyphEntry *entries = (NtFontGlyphEntry *)(buffer + header_size);
     uint32_t data_offset = header_size + glyph_table_size;
+    const NtFontKernEntry *kern_src = kern_pairs;
 
     for (uint32_t i = 0; i < glyph_count; i++) {
         NtFontGlyphEntry *ge = &entries[i];
@@ -1051,13 +938,12 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
             ge->bbox_y1 = (int16_t)by1;
         }
 
-        /* Write cached kern pairs */
-        NtFontKernEntry *kern_dst = (NtFontKernEntry *)(buffer + data_offset);
-        for (uint16_t k = 0; k < ginfo[i].kern_count; k++) {
-            kern_dst[k].right_glyph_index = kern_pairs[kern_offsets[i] + k].right_glyph_index;
-            kern_dst[k].value = kern_pairs[kern_offsets[i] + k].value;
+        const size_t kern_size = (size_t)ginfo[i].kern_count * sizeof(NtFontKernEntry);
+        if (kern_size > 0) {
+            memcpy(buffer + data_offset, kern_src, kern_size);
+            kern_src += ginfo[i].kern_count;
         }
-        data_offset += (uint32_t)(ginfo[i].kern_count * sizeof(NtFontKernEntry));
+        data_offset += (uint32_t)kern_size;
 
         /* Write contour data from cached vertices */
         if (ginfo[i].total_segments > 0) {
@@ -1089,7 +975,6 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
     free(vert_cache_raw); /* NOLINT(bugprone-multi-level-implicit-pointer-conversion) */
     free(vert_counts);
     free(kern_pairs);
-    free(kern_offsets);
     free(codepoints);
     free(ginfo);
     free(file_data);
