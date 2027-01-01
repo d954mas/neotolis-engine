@@ -251,30 +251,6 @@ static void test_font_fill_overlap_preserves_existing_data(void) {
     nt_font_destroy(font);
 }
 
-static void test_second_fill_adds_kerning(void) {
-    nt_font_t font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 8, .measure_cache_size = 16});
-    uint32_t size = 0;
-    uint8_t *base = build_test_font_blob(&size);
-    nt_font_fill(font, base, size);
-    free(base);
-    TEST_ASSERT_TRUE(fabsf(nt_font_measure(font, "DE", 20.0F, 0.0F).width - 20.0F) < 0.001F);
-    enum { OUTLINES = sizeof(NtFontAssetHeader) + (2U * sizeof(NtFontGlyphEntry)) + sizeof(int16_t) };
-    const struct {
-        NtFontAssetHeader header;
-        NtFontGlyphEntry glyphs[2];
-        int16_t kerning[1][1];
-    } payload = {
-        .header = {.magic = NT_FONT_MAGIC, .version = NT_FONT_VERSION, .glyph_count = 2, .units_per_em = 1000, .ascent = 800, .descent = -200, .kern_rows = 1, .kern_columns = 1},
-        .glyphs = {{.codepoint = 'D', .advance = 700, .kern_row = 1, .data_offset = OUTLINES}, {.codepoint = 'E', .advance = 300, .kern_column = 1, .data_offset = OUTLINES}},
-        .kerning = {{-100}},
-    };
-    nt_font_fill(font, (const uint8_t *)&payload, sizeof payload);
-    TEST_ASSERT_EQUAL_INT16(-100, nt_font_get_kern(font, 'D', 'E'));
-    TEST_ASSERT_EQUAL_INT16(0, nt_font_get_kern(font, 'A', 'E'));
-    TEST_ASSERT_TRUE(fabsf(nt_font_measure(font, "DE", 20.0F, 0.0F).width - 18.0F) < 0.001F);
-    nt_font_destroy(font);
-}
-
 static void test_fill_merge_keeps_the_kerning_of_each_fill(void) {
     nt_font_t font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 8, .measure_cache_size = 16});
     enum { OUTLINES = sizeof(NtFontAssetHeader) + (3U * sizeof(NtFontGlyphEntry)) + (2U * sizeof(int16_t)) };
@@ -302,13 +278,13 @@ static void test_fill_merge_keeps_the_kerning_of_each_fill(void) {
     first.header.kern_columns = 2;
     second.header.kern_rows = 2;
     second.header.kern_columns = 1;
-    nt_font_fill(font, (const uint8_t *)&first, sizeof first);
-    nt_font_fill(font, (const uint8_t *)&second, sizeof second);
-    const uint32_t tail[] = {'G'}; /* without kerning; merges the merged copy again */
+    const uint32_t unkerned[] = {'G'};
     uint32_t size = 0;
-    uint8_t *blob = build_font_blob_codepoints(1000, 800, -200, 0, tail, 1, 500, &size);
+    uint8_t *blob = build_font_blob_codepoints(1000, 800, -200, 0, unkerned, 1, 500, &size);
     nt_font_fill(font, blob, size);
     free(blob);
+    nt_font_fill(font, (const uint8_t *)&first, sizeof first);
+    nt_font_fill(font, (const uint8_t *)&second, sizeof second); /* merges the merged copy again */
     const int16_t expected[7][7] = {
         [0] = {[2] = -40},             /* A before C */
         [1] = {[3] = -100, [5] = -30}, /* B before D and F */
@@ -2390,7 +2366,7 @@ static int at_parse_contours(const stbtt_vertex *v, int nv, at_contour_t *cs, in
     return nc + 1;
 }
 
-/* Encode parsed contours into the v5 contour blob decode_contours expects. */
+/* Encode parsed contours into the contour blob decode_contours expects. */
 static uint32_t at_encode_blob(const at_contour_t *cs, int nc, uint8_t *buf) {
     uint8_t *wp = buf;
     uint16_t cc = (uint16_t)nc;
@@ -2615,7 +2591,6 @@ int main(void) {
     RUN_TEST(test_font_pool_exhaustion_asserts);
     RUN_TEST(test_font_fill_preserves_glyphs_and_refreshes_measurement);
     RUN_TEST(test_font_fill_overlap_preserves_existing_data);
-    RUN_TEST(test_second_fill_adds_kerning);
     RUN_TEST(test_fill_merge_keeps_the_kerning_of_each_fill);
     RUN_TEST(test_fill_merge_asserts_past_16_bit_glyph_indices);
     RUN_TEST(test_font_fill_rejects_header_and_metrics_before_mutation);

@@ -165,10 +165,12 @@ Layout and decoding rules: `shared/include/nt_font_format.h`. What the font does
   [glyph cache](../render/font.md#bands) holds in the worst case. The builder asserts on a larger glyph and logs its codepoint.
 - Metrics are font units; `target_units_per_em` rescales all of them together with the outlines and the kerning.
 - **Kerning** is a matrix: glyphs that kern alike share a row as the left glyph and a column as the right one, so a lookup
-  reads one cell. It holds the advance of the left glyph only. The values come from the `kern` feature of `GPOS`, in the
-  default language of each script. In a lookup the first subtable with the pair decides it, also with 0. Lookups of one
-  script add up; between scripts the first non-zero value wins. A font without such a feature uses its `kern` table:
-  horizontal pair lists (format 0) with the OpenType or the Apple 1.0 header, not class subtables (format 2).
+  reads one cell. The values come from the `kern` feature of `GPOS`, in the default language of each script. Only pair
+  lookups count, contextual ones are ignored; of a pair only the advance of the left glyph is kept. In a lookup the first
+  subtable with the pair decides it, also with 0; a class subtable has a pair of each left glyph with every glyph. Lookups
+  of one script add up; between scripts the first non-zero value wins. A font without such a feature uses its `kern`
+  table: the horizontal pair lists (format 0) with the OpenType or the Apple 1.0 header add up, class subtables (format 2)
+  are not read.
 - **Decoration metrics** come raw from the source tables: `post` (`underlinePosition` @8, `underlineThickness` @10) and
   `OS/2` (`yStrikeoutSize` @26, `yStrikeoutPosition` @28). Both positions are the top edge of the line. A missing or
   truncated table gets a warning and its own fallback. Without `post`: an underline at half the descent,

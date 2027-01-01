@@ -1,7 +1,7 @@
 """Makes the font_rules*.ttf/otf fixtures of tests/unit/test_builder.c. Needs fontTools 4.69.1.
 
 Run from this directory: python font_rules.py. The expected kerning stands next to each rule.
-Every glyph is a box, 1000 units per em.
+Every glyph but 'o' is a box, 1000 units per em.
 """
 
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
@@ -32,13 +32,17 @@ FEATURES = """
 lookup Latin {
   # The exceptions come first: AV is 0, AW is -30, only AY keeps the class value -100.
   pos A V 0; pos A W -30; pos T o -10; pos T period -40;
+  pos L period -5;  # L and T make a range in the coverage
   pos space A -15; pos A space -15;  # both spaces share a glyph
   pos [A] [V W Y] -100;
   pos [L T V W Y o] [hyphen] -35;
+  subtable;
+  pos [A] [o] -50;  # Ao is 0: the class subtable above has every pair of A
 } Latin;
 lookup Formats useExtension {
   # Value formats 68 and 5, the latter with a value of the right glyph too. To adds up with Latin to -30.
   pos L <0 0 -70 0 <device NULL> <device NULL> <device 12 1> <device NULL>> Y <0 0 0 0>;
+  pos L <0 0 -20 0 <device NULL> <device NULL> <device 12 1> <device NULL>> o <0 0 0 0>;
   pos L <7 0 -55 0> T <3 0 0 0>; pos L <7 0 -25 0> x <3 0 0 0>; pos T <7 0 -20 0> o <3 0 0 0>;
 } Formats;
 lookup Alternate { pos L V -500; } Alternate;  # not of the kern feature: LV is 0
@@ -54,12 +58,19 @@ feature ss01 { script latn; lookup Alternate; } ss01;
 
 
 def kern(apple):
-    sub = KernTable_format_0(apple)
-    sub.coverage, sub.tupleIndex = (0, 0) if apple else (1, None)
-    sub.kernTable = {("A", "V"): -77, ("space", "A"): -11}
+    horizontal, vertical = (0, 0x80) if apple else (1, 0)
     result = newTable("kern")
     result.version = 1.0 if apple else 0
-    result.kernTables = [sub]
+    result.kernTables = []
+    # AV is -77: the horizontal lists add up, the vertical one does not count
+    for coverage, pairs in (
+        (horizontal, {("A", "V"): -70, ("A", "W"): -20, ("space", "A"): -11}),
+        (vertical, {("A", "V"): -900}),
+        (horizontal, {("A", "V"): -7}),
+    ):
+        sub = KernTable_format_0(apple)
+        sub.coverage, sub.tupleIndex, sub.kernTable = coverage, 0 if apple else None, pairs
+        result.kernTables.append(sub)
     return result
 
 
@@ -73,6 +84,7 @@ def base(ttf):
     metrics["emdash"] = (420, 90)
     metrics["x"] = (600, 80)  # the outline starts at 50: it moves by 30
     metrics["xgrave"] = (600, 50)  # takes the metrics of x, so it moves by 30 too
+    metrics["o"] = (600, 60)  # moves by 10
     boxes = {name: (50, 0, 550, 700) for name in NAMES if name not in ("space", "emdash", "xgrave")}
     boxes["hyphen"] = (50, 200, 250, 300)
     if ttf:
@@ -81,6 +93,16 @@ def base(ttf):
             pen = TTGlyphPen(None)
             box(pen, *corners)
             glyphs[name] = pen.glyph()
+        pen = TTGlyphPen(None)
+        pen.moveTo((50, 200))
+        pen.qCurveTo((50, 400), (450, 400), (450, 200))
+        pen.lineTo((250, 0))
+        pen.closePath()
+        pen.moveTo((200, 200))
+        pen.lineTo((328, 200))
+        pen.lineTo((200, 300))
+        pen.closePath()
+        glyphs["o"] = pen.glyph()
         pen = TTGlyphPen(glyphs)
         pen.addComponent("hyphen", (1.5, 0, 0, 1, 15, 0))  # x: 50..250 * 1.5 + 15 = 90..390
         glyphs["emdash"] = pen.glyph()
@@ -90,6 +112,8 @@ def base(ttf):
         glyphs["xgrave"] = pen.glyph()
         glyphs["xgrave"].components[1].flags |= USE_MY_METRICS
         fb.setupGlyf(glyphs)
+        glyphs["o"].xMax = 400  # some fonts have a box that cuts the outline
+        fb.font.recalcBBoxes = False
     else:
         strings = {}
         for name in NAMES:
@@ -101,8 +125,8 @@ def base(ttf):
     fb.setupHorizontalMetrics(metrics)
     fb.setupHorizontalHeader(ascent=800, descent=-200)
     fb.setupNameTable({"familyName": "Font Rules", "styleName": "Regular"})
-    fb.setupOS2(sTypoAscender=800, sTypoDescender=-200, usWinAscent=800, usWinDescent=200)
-    fb.setupPost()
+    fb.setupOS2(sTypoAscender=800, sTypoDescender=-200, usWinAscent=800, usWinDescent=200, yStrikeoutPosition=300, yStrikeoutSize=40)
+    fb.setupPost(underlinePosition=-100, underlineThickness=50)
     fb.setupHead(unitsPerEm=1000, created=0, modified=0)
     fb.font.recalcTimestamp = False
     return fb.font

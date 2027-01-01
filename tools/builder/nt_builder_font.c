@@ -669,6 +669,9 @@ static int bearing_shift(const stbtt_fontinfo *font, int glyph) { // NOLINT(misc
     return bearing - x0;
 }
 
+static int16_t min_i16(int16_t a, int16_t b) { return a < b ? a : b; }
+static int16_t max_i16(int16_t a, int16_t b) { return a > b ? a : b; }
+
 /* --- nt_builder_decode_font: TTF -> final NT_ASSET_FONT binary --- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -783,24 +786,24 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
         entry->advance = to_pack_units(advance, units);
 
         const int shift = bearing_shift(&font, glyph);
-        int x0 = 0;
-        int y0 = 0;
-        int x1 = 0;
-        int y1 = 0;
-        if (stbtt_GetGlyphBox(&font, glyph, &x0, &y0, &x1, &y1)) {
-            entry->bbox_x0 = to_pack_units(x0 + shift, units);
-            entry->bbox_y0 = to_pack_units(y0, units);
-            entry->bbox_x1 = to_pack_units(x1 + shift, units);
-            entry->bbox_y1 = to_pack_units(y1, units);
-        }
-
         stbtt_vertex *shape = NULL;
         const int vertex_count = stbtt_GetGlyphShape(&font, glyph, &shape);
         for (int k = 0; k < vertex_count; k++) { /* absolute coordinates: scaled deltas would add up their rounding */
-            shape[k].x = to_pack_units(shape[k].x + shift, units);
-            shape[k].y = to_pack_units(shape[k].y, units);
-            shape[k].cx = to_pack_units(shape[k].cx + shift, units);
-            shape[k].cy = to_pack_units(shape[k].cy, units);
+            stbtt_vertex *v = &shape[k];
+            const bool curve = v->type == STBTT_vcurve;
+            v->x = to_pack_units(v->x + shift, units);
+            v->y = to_pack_units(v->y, units);
+            v->cx = curve ? to_pack_units(v->cx + shift, units) : v->x;
+            v->cy = curve ? to_pack_units(v->cy, units) : v->y;
+            /* The box of the glyf header is not used: in some fonts it cuts the outline. */
+            if (k == 0) {
+                entry->bbox_x0 = entry->bbox_x1 = v->x;
+                entry->bbox_y0 = entry->bbox_y1 = v->y;
+            }
+            entry->bbox_x0 = min_i16(entry->bbox_x0, min_i16(v->x, v->cx));
+            entry->bbox_y0 = min_i16(entry->bbox_y0, min_i16(v->y, v->cy));
+            entry->bbox_x1 = max_i16(entry->bbox_x1, max_i16(v->x, v->cx));
+            entry->bbox_y1 = max_i16(entry->bbox_y1, max_i16(v->y, v->cy));
         }
         const uint32_t curves = put_outline(&out, shape, vertex_count);
         if (curves > NT_FONT_MAX_CURVES_PER_GLYPH) {
