@@ -1,5 +1,5 @@
 # Size Report: bunnymark (wasm-analysis-paired)
-# Commit: 97adb0e
+# Commit: 48c89a3
 
 ## WASM Section Sizes
 
@@ -7,29 +7,29 @@ Section                Size
 ---------------- ----------
 Type                 291 B
 Import               675 B
-Function             166 B
+Function             164 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                35 B
-Elem                  82 B
-Code              218940 B
+Elem                  80 B
+Code              218740 B
 Data              207473 B
-Custom             10721 B
+Custom             10690 B
 ---------------- ----------
-TOTAL             438404 B
+TOTAL             438169 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-36540 B   frame
+36624 B   frame
 31532 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27190 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
 17171 B   nt_gfx_activate_texture
  5755 B   basist::unpack_uastc(basist::uastc_block const&, basist::unpacked_uastc_block&, bool, bool)
  5294 B   main
- 4665 B   upload_glyph
+ 4685 B   upload_glyph
  4554 B   nt_window_web_on_input
  4538 B   basist::transcode_uastc_to_etc1(basist::unpacked_uastc_block&, basist::color32 (*) [4], void*)
  3977 B   nt_gfx_make_texture
@@ -42,7 +42,7 @@ TOTAL             438404 B
  2490 B   void std::__2::__introsort[abi:nqn230103]<std::__2::_ClassicAlgPolicy, std::__2::ranges::less, unsigned int*, true>(unsigned int*, unsigned int*, std::__2::ranges::less, std::__2::iterator_traits<unsigned int*>::difference_type, bool)
  2424 B   printf_core
  2316 B   basist::unpack_uastc(unsigned int, unsigned int, basist::color32 const&, basist::astc_block_desc const&, basist::color32*, bool)
- 2255 B   nt_font_lookup_glyph_offset
+ 2305 B   nt_font_lookup_glyph_offset
  2079 B   nt_hash64
  1704 B   nt_gfx_make_pipeline
  1630 B   basist::bitwise_decoder::read_huffman_table(basist::huffman_decoding_table&)
@@ -54,8 +54,8 @@ TOTAL             438404 B
  1099 B   nt_hash32_str
  1094 B   apply_buttons_mask
 
-Total functions: 164
-Total code size: 218665 B
+Total functions: 162
+Total code size: 218468 B
 
 ## Built Engine Archives
 
@@ -78,7 +78,7 @@ libnt_crash.a              17112 B
 libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
-libnt_font.a               63862 B
+libnt_font.a               63350 B
 libnt_gfx.a               116254 B
 libnt_gfx_stub.a            6620 B
 libnt_hash.a                6038 B
@@ -112,7 +112,7 @@ libnt_skeletal_gpu.a        6586 B
 libnt_sort.a                 484 B
 libnt_sprite_comp.a         6772 B
 libnt_sprite_renderer.a    15446 B
-libnt_text_renderer.a       7544 B
+libnt_text_renderer.a       7528 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
 libnt_ui.a                352458 B
@@ -124,7 +124,7 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2515944 B
+TOTAL (archives)         2515416 B
 
 ## Data Segments Summary
 

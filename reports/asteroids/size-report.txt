@@ -1,5 +1,5 @@
 # Size Report: asteroids (wasm-analysis-paired)
-# Commit: 97adb0e
+# Commit: 48c89a3
 
 ## WASM Section Sizes
 
@@ -7,34 +7,34 @@ Section                Size
 ---------------- ----------
 Type                 416 B
 Import               738 B
-Function             244 B
+Function             243 B
 Table                  5 B
 Memory                 7 B
 Global                 9 B
 Export                47 B
-Elem                  56 B
-Code              405381 B
+Elem                  54 B
+Code              405137 B
 Data              218378 B
-Custom             12999 B
+Custom             12978 B
 ---------------- ----------
-TOTAL             638280 B
+TOTAL             638012 B
 
 ## Top 30 Functions by Size
 
     Size  Name
 --------  ----
-97596 B   frame
+97661 B   frame
 31604 B   basist::basisu_lowlevel_etc1s_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, bool, unsigned int, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, bool, void*, unsigned int, unsigned int)
 27271 B   basist::basisu_lowlevel_uastc_ldr_4x4_transcoder::transcode_slice(void*, unsigned int, unsigned int, unsigned char const*, unsigned int, basist::block_format, unsigned int, bool, bool, unsigned int, unsigned int, unsigned int, basist::basisu_transcoder_state*, unsigned int, int, int, unsigned int)
 20147 B   ui_panel
 17259 B   nt_gfx_activate_texture
-16502 B   walk_command
+16515 B   walk_command
 10342 B   main
  8770 B   Clay__ConfigureOpenElementPtr
  6042 B   Clay__SizeContainersAlongAxis
  5769 B   basist::unpack_uastc(basist::uastc_block const&, basist::unpacked_uastc_block&, bool, bool)
  5644 B   Clay__InitializeEphemeralMemory
- 4682 B   upload_glyph
+ 4702 B   upload_glyph
  4569 B   nt_window_web_on_input
  4543 B   basist::transcode_uastc_to_etc1(basist::unpacked_uastc_block&, basist::color32 (*) [4], void*)
  4130 B   nt_gfx_end_frame
@@ -54,8 +54,8 @@ TOTAL             638280 B
  2412 B   select_level
  2325 B   basist::unpack_uastc(unsigned int, unsigned int, basist::color32 const&, basist::astc_block_desc const&, basist::color32*, bool)
 
-Total functions: 242
-Total code size: 404956 B
+Total functions: 241
+Total code size: 404714 B
 
 ## Built Engine Archives
 
@@ -78,7 +78,7 @@ libnt_crash.a              17112 B
 libnt_debug_overlay.a       2224 B
 libnt_drawable_comp.a       3224 B
 libnt_entity.a              6334 B
-libnt_font.a               63862 B
+libnt_font.a               63350 B
 libnt_gfx.a               116254 B
 libnt_gfx_stub.a            6620 B
 libnt_hash.a                6038 B
@@ -112,7 +112,7 @@ libnt_skeletal_gpu.a        6586 B
 libnt_sort.a                 484 B
 libnt_sprite_comp.a         6772 B
 libnt_sprite_renderer.a    15446 B
-libnt_text_renderer.a       7544 B
+libnt_text_renderer.a       7528 B
 libnt_time.a                 914 B
 libnt_transform_comp.a      5350 B
 libnt_ui.a                352458 B
@@ -124,7 +124,7 @@ libnt_version.a              652 B
 libnt_window.a             19178 B
 libnt_window_stub.a         2344 B
 ------------------------ ----------
-TOTAL (archives)         2515944 B
+TOTAL (archives)         2515416 B
 
 ## Data Segments Summary
 
