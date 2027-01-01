@@ -638,7 +638,7 @@ static uint32_t put_outline(ByteBuffer *out, const stbtt_vertex *verts, int coun
 /* --- Left side bearing --- */
 
 /* How far the outline moves in x: its box starts at the bearing of hmtx, wherever the glyf coordinates start.
- * A composite with a USE_MY_METRICS component moves as that component does. */
+ * A composite moves as its last USE_MY_METRICS component does; its advance stays its own, as in browsers. */
 static int bearing_shift(const stbtt_fontinfo *font, int glyph) { // NOLINT(misc-no-recursion)
     int x0 = 0;
     if (!stbtt_GetGlyphBox(font, glyph, &x0, NULL, NULL, NULL)) {
@@ -649,10 +649,11 @@ static int bearing_shift(const stbtt_fontinfo *font, int glyph) { // NOLINT(misc
     if (rd_s16(glyf) < 0) { /* composite */
         const uint8_t *component = glyf + 10;
         uint16_t flags = 0;
+        int metrics_glyph = -1;
         do {
             flags = rd_u16(component);
             if (flags & 0x0200U) { /* USE_MY_METRICS */
-                return bearing_shift(font, rd_u16(component + 2));
+                metrics_glyph = rd_u16(component + 2);
             }
             component += 4 + ((flags & 0x0001U) ? 4 : 2); /* offsets: words or bytes */
             if (flags & 0x0008U) {                        /* one scale */
@@ -663,6 +664,9 @@ static int bearing_shift(const stbtt_fontinfo *font, int glyph) { // NOLINT(misc
                 component += 8;
             }
         } while (flags & 0x0020U); /* MORE_COMPONENTS */
+        if (metrics_glyph >= 0) {
+            return bearing_shift(font, metrics_glyph);
+        }
     }
     int bearing = 0;
     stbtt_GetGlyphHMetrics(font, glyph, NULL, &bearing);

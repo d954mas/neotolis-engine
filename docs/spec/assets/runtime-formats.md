@@ -159,8 +159,8 @@ Layout and decoding rules: `shared/include/nt_font_format.h`. What the font does
 
 - The payload holds outlines as points on and off the curve, not curves or bitmaps. The builder makes it from fonts with
   TrueType (quadratic) outlines. A font with CFF outlines (most `.otf` files) fails the build. An outline starts at the
-  left side bearing of `hmtx`, also where its `glyf` coordinates start elsewhere. A composite that takes the metrics of a
-  component (`USE_MY_METRICS`) moves with that component.
+  left side bearing of `hmtx`, also where its `glyf` coordinates start elsewhere. A composite moves with its last
+  `USE_MY_METRICS` component. The advance always comes from `hmtx`, the flag does not change it: browsers do the same.
 - **Curve cap.** `NT_FONT_MAX_CURVES_PER_GLYPH` is 511, what one row of the
   [glyph cache](../render/font.md#bands) holds in the worst case. The builder asserts on a larger glyph and logs its codepoint.
 - Metrics are font units; `target_units_per_em` rescales all of them together with the outlines and the kerning.

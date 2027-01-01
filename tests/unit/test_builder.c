@@ -7174,7 +7174,7 @@ void test_font_kern_table_when_gpos_has_no_kern_feature(void) {
 }
 
 /* In the font 'A' and 'x' start at 50 and the dash, a scaled composite, at 90. 'x' moves to its bearing of 80, and so
- * does the composite that takes its metrics. */
+ * does the composite whose last USE_MY_METRICS component it is. The advance of that composite stays its own. */
 void test_font_position_and_units(void) {
     uint8_t *font = decode_font_rules("tests/fixtures/font_rules.ttf", 1500);
     const struct {
@@ -7187,7 +7187,8 @@ void test_font_position_and_units(void) {
         TEST_ASSERT_EQUAL_INT16(expected[i].x0, glyph->bbox_x0);
         TEST_ASSERT_EQUAL_INT16(expected[i].x1, glyph->bbox_x1);
     }
-    TEST_ASSERT_EQUAL_INT16(900, find_font_glyph(font, 'A')->advance);
+    TEST_ASSERT_EQUAL_INT16(900, find_font_glyph(font, 'x')->advance);
+    TEST_ASSERT_EQUAL_INT16(960, find_font_glyph(font, FONT_RULES_X_GRAVE)->advance);
     TEST_ASSERT_EQUAL_INT16(-53, find_kern_value(font, 'V', '-')); /* -52.5 */
     const NtFontAssetHeader *hdr = (const NtFontAssetHeader *)font;
     TEST_ASSERT_EQUAL_UINT16(1500, hdr->units_per_em);

@@ -83,7 +83,7 @@ def base(ttf):
     metrics["hyphen"] = (300, 50)
     metrics["emdash"] = (420, 90)
     metrics["x"] = (600, 80)  # the outline starts at 50: it moves by 30
-    metrics["xgrave"] = (600, 50)  # takes the metrics of x, so it moves by 30 too
+    metrics["xgrave"] = (640, 50)  # moves by 30 as x, its last USE_MY_METRICS component; the advance is its own
     metrics["o"] = (600, 60)  # moves by 10
     boxes = {name: (50, 0, 550, 700) for name in NAMES if name not in ("space", "emdash", "xgrave")}
     boxes["hyphen"] = (50, 200, 250, 300)
@@ -110,7 +110,8 @@ def base(ttf):
         pen.addComponent("hyphen", (1.5, 0, 0, 1, -25, 0))
         pen.addComponent("x", (1, 0, 0, 1, 0, 0))
         glyphs["xgrave"] = pen.glyph()
-        glyphs["xgrave"].components[1].flags |= USE_MY_METRICS
+        for component in glyphs["xgrave"].components:
+            component.flags |= USE_MY_METRICS
         fb.setupGlyf(glyphs)
         glyphs["o"].xMax = 400  # some fonts have a box that cuts the outline
         fb.font.recalcBBoxes = False
