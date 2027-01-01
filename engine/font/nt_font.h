@@ -43,7 +43,7 @@ typedef struct {
     int16_t line_height;         /* ascent - descent + line_gap */
     int16_t underline_position;  /* top edge of the underline (font units), negative below the baseline */
     int16_t underline_thickness; /* font units */
-    int16_t strikeout_position;  /* bottom edge of the strikeout, above the baseline (font units) */
+    int16_t strikeout_position;  /* top edge of the strikeout, above the baseline (font units) */
     int16_t strikeout_size;      /* strikeout thickness (font units) */
 } nt_font_metrics_t;
 

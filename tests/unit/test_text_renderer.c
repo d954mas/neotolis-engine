@@ -1017,6 +1017,27 @@ void test_underline_one_quad_per_segment(void) {
     }
 }
 
+/* The font names the top edge of both lines: the blob has the underline at -100 (50 thick) and the strikeout at
+ * 250 (40 thick), 1000 units per em. */
+void test_decoration_lines_hang_from_their_position(void) {
+    nt_text_style_t style = plain();
+    style.size = 100.0F;
+    style.underline = true;
+    style.strikethrough = true;
+    nt_text_renderer_draw(&style, s_identity, "A");
+    TEST_ASSERT_EQUAL_UINT32(3U, text_quad_count());
+    const float expected[2][2] = {{-15.0F, -10.0F}, {21.0F, 25.0F}}; /* bottom, top of underline and strikeout */
+    for (uint32_t line = 0; line < 2U; line++) {
+        float bottom_left[3];
+        float top_right[3];
+        const uint8_t *quad = text_vertices() + ((size_t)(1U + line) * 4U * TEXT_VERTEX_BYTES);
+        memcpy(bottom_left, quad, sizeof bottom_left);
+        memcpy(top_right, quad + ((size_t)2U * TEXT_VERTEX_BYTES), sizeof top_right);
+        TEST_ASSERT_TRUE(fabsf(bottom_left[1] - expected[line][0]) < 0.001F);
+        TEST_ASSERT_TRUE(fabsf(top_right[1] - expected[line][1]) < 0.001F);
+    }
+}
+
 /* One decoration quad PER LINE: two lines → two underline quads (continuous per same-style segment). */
 void test_underline_quad_per_line(void) {
     nt_text_style_t style = plain();
@@ -1150,6 +1171,7 @@ int main(void) {
 #endif
     RUN_TEST(test_passes_grouped_not_interleaved);
     RUN_TEST(test_underline_one_quad_per_segment);
+    RUN_TEST(test_decoration_lines_hang_from_their_position);
     RUN_TEST(test_underline_quad_per_line);
 #if NT_ASSERT_MODE == NT_ASSERT_FULL
     RUN_TEST(test_nonfinite_shadow_offset_asserts_at_draw);

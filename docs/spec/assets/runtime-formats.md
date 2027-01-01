@@ -173,7 +173,7 @@ Layout and decoding rules: `shared/include/nt_font_format.h`. What the font does
   Only the advance of the left glyph is read. A font without such a feature uses its `kern` table: horizontal pair
   lists (format 0) with the OpenType or the Apple 1.0 header. Class subtables (format 2) are not read.
 - **Decoration metrics** come raw from the source tables: `post` (`underlinePosition` @8, `underlineThickness` @10) and
-  `OS/2` (`yStrikeoutSize` @26, `yStrikeoutPosition` @28). A missing or truncated table gets a warning and its own fallback. Without
+  `OS/2` (`yStrikeoutSize` @26, `yStrikeoutPosition` @28). Both positions are the top edge of the line. A missing or truncated table gets a warning and its own fallback. Without
   `post`: an underline at half the descent, `units_per_em / 20` thick. Without `OS/2`: a strikeout as thick as the
   underline, at 0.3 of the ascent. Values of a present table are not checked.
 

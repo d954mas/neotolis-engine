@@ -297,8 +297,8 @@ static void emit_line_deco_quads(const nt_text_style_t *style, const float model
         emit_decoration_quad(model, 0.0F, bot, x1, top, style->color);
     }
     if (style->strikethrough) {
-        float bot = pen_y + ((float)metrics.strikeout_position * scale); /* strikeout_position = above baseline */
-        float top = pen_y + ((float)(metrics.strikeout_position + metrics.strikeout_size) * scale);
+        float top = pen_y + ((float)metrics.strikeout_position * scale); /* strikeout_position = top edge, above baseline */
+        float bot = pen_y + ((float)(metrics.strikeout_position - metrics.strikeout_size) * scale);
         emit_decoration_quad(model, 0.0F, bot, x1, top, style->color);
     }
 }

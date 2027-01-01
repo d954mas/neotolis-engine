@@ -72,7 +72,7 @@ typedef struct {
     int16_t line_gap;            /* 14: hhea line gap in font units */
     int16_t underline_position;  /* 16: post.underlinePosition (top of underline, below baseline) */
     int16_t underline_thickness; /* 18: post.underlineThickness */
-    int16_t strikeout_position;  /* 20: OS/2.yStrikeoutPosition (above baseline) */
+    int16_t strikeout_position;  /* 20: OS/2.yStrikeoutPosition (top edge, above baseline) */
     int16_t strikeout_size;      /* 22: OS/2.yStrikeoutSize (thickness) */
 } NtFontAssetHeader;             /* 24 bytes total */
 #pragma pack(pop)
