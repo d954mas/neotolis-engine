@@ -393,6 +393,90 @@ static int16_t to_pack_units(int value, UnitScale scale) {
     return (int16_t)result;
 }
 
+/* --- Kerning matrix --- */
+
+static bool same_column(const int16_t *rows, uint32_t row_count, size_t width, uint32_t a, uint32_t b) {
+    for (uint32_t r = 0; r < row_count; r++) {
+        if (rows[(r * width) + a] != rows[(r * width) + b]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Writes the kerning matrix and gives each glyph its row and column. Glyphs that kern alike share them. */
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+static void put_kerning(ByteBuffer *out, const stbtt_fontinfo *font, const int *glyph_ids, UnitScale units, NtFontAssetHeader *header, NtFontGlyphEntry *entries) {
+    static PairTables all_tables;
+    static PairTables tables; /* those for the left glyph */
+    all_tables = (PairTables){0};
+    if (font->gpos != 0) {
+        add_gpos_tables(&all_tables, font->data + font->gpos);
+    }
+    if (!all_tables.from_gpos && font->kern != 0) {
+        add_kern_lists(&all_tables, font->data + font->kern);
+    }
+
+    // #region Distinct rows
+    /* Row 0 and element 0 of each row stay zero, for glyphs without kerning. Element 1 + i is for the glyph i. */
+    const size_t width = (size_t)header->glyph_count + 1;
+    uint32_t row_count = 1;
+    uint32_t row_capacity = 64;
+    int16_t *rows = (int16_t *)malloc(row_capacity * width * sizeof(int16_t));
+    NT_BUILD_ASSERT(rows && "font: kerning rows alloc failed");
+    memset(rows, 0, width * sizeof(int16_t));
+    for (uint32_t gi = 0; gi < header->glyph_count; gi++) {
+        select_pair_tables(&all_tables, (uint16_t)glyph_ids[gi], &tables);
+        if (tables.count == 0) {
+            continue;
+        }
+        if (row_count == row_capacity) {
+            row_capacity *= 2;
+            int16_t *grown = (int16_t *)realloc(rows, row_capacity * width * sizeof(int16_t));
+            NT_BUILD_ASSERT(grown && "font: kerning rows alloc failed");
+            rows = grown;
+        }
+        int16_t *row = rows + (row_count * width);
+        row[0] = 0;
+        for (uint32_t i = 0; i < header->glyph_count; i++) {
+            row[1 + i] = to_pack_units(pair_kerning(&tables, (uint16_t)glyph_ids[gi], (uint16_t)glyph_ids[i]), units);
+        }
+        uint32_t same = 0; /* stops at the new row itself */
+        while (memcmp(rows + (same * width), row, width * sizeof(int16_t)) != 0) {
+            same++;
+        }
+        entries[gi].kern_row = (uint16_t)same;
+        row_count += same == row_count;
+    }
+    // #endregion
+
+    // #region Distinct columns
+    uint32_t *columns = (uint32_t *)malloc(width * sizeof(uint32_t)); /* an element of a row that has each column */
+    NT_BUILD_ASSERT(columns && "font: kerning columns alloc failed");
+    columns[0] = 0;
+    uint32_t column_count = 1;
+    for (uint32_t i = 0; i < header->glyph_count; i++) {
+        columns[column_count] = 1 + i;
+        uint32_t same = 0; /* stops at the new column itself */
+        while (!same_column(rows, row_count, width, columns[same], 1 + i)) {
+            same++;
+        }
+        entries[i].kern_column = (uint16_t)same;
+        column_count += same == column_count;
+    }
+    // #endregion
+
+    header->kern_rows = (uint16_t)(row_count - 1);
+    header->kern_columns = (uint16_t)(column_count - 1);
+    for (uint32_t r = 1; r < row_count; r++) {
+        for (uint32_t c = 1; c < column_count; c++) {
+            put(out, &rows[(r * width) + columns[c]], sizeof(int16_t));
+        }
+    }
+    free(columns);
+    free(rows);
+}
+
 // #region sfnt table read (decoration metrics)
 /* stbtt__find_table is static/unlinkable in this TU, so read the sfnt directory locally.
  * All reads are bounds-checked against the blob size (untrusted font). */
@@ -660,7 +744,7 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
     // #endregion
 
     // #region Header
-    const NtFontAssetHeader header = {
+    NtFontAssetHeader header = {
         .magic = NT_FONT_MAGIC,
         .version = NT_FONT_VERSION,
         .glyph_count = (uint16_t)glyph_count,
@@ -673,44 +757,30 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
         .strikeout_position = to_pack_units(so_pos, units),
         .strikeout_size = to_pack_units(so_sz, units),
     };
-    ByteBuffer out = {0};
-    put(&out, &header, sizeof(header));
-    for (uint32_t i = 0; i < glyph_count; i++) {
-        put(&out, &(NtFontGlyphEntry){0}, sizeof(NtFontGlyphEntry)); /* filled below, glyph by glyph */
-    }
     // #endregion
 
-    // #region Glyphs: kerning, then the outline
+    // #region Glyphs
+    NtFontGlyphEntry *entries = (NtFontGlyphEntry *)calloc(glyph_count, sizeof(NtFontGlyphEntry));
+    NT_BUILD_ASSERT(entries && "decode_font: glyph table alloc failed");
+    const uint32_t table_size = glyph_count * (uint32_t)sizeof(NtFontGlyphEntry);
+    ByteBuffer out = {0};
+    put(&out, &header, sizeof(header)); /* this and the table are written again below, complete */
+    put(&out, entries, table_size);
+
     NT_BUILD_ASSERT((uint32_t)font.gpos < file_size && "GPOS table offset exceeds font file bounds");
     NT_BUILD_ASSERT((uint32_t)font.kern < file_size && "kern table offset exceeds font file bounds");
-    static PairTables all_tables;
-    static PairTables tables; /* those for the left glyph */
-    all_tables = (PairTables){0};
-    if (font.gpos != 0) {
-        add_gpos_tables(&all_tables, font.data + font.gpos);
-    }
-    if (!all_tables.from_gpos && font.kern != 0) {
-        add_kern_lists(&all_tables, font.data + font.kern);
-    }
-    uint32_t total_kerns = 0;
+    put_kerning(&out, &font, charset_glyph_ids, units, &header, entries);
+    const uint32_t outlines_offset = out.size;
+
     for (uint32_t gi = 0; gi < glyph_count; gi++) {
         const int glyph = charset_glyph_ids[gi];
-        NtFontGlyphEntry entry = {.codepoint = codepoints[gi], .data_offset = out.size};
-
-        select_pair_tables(&all_tables, (uint16_t)glyph, &tables);
-        for (uint32_t i = 0; i < glyph_count && tables.count > 0; i++) {
-            const int value = pair_kerning(&tables, (uint16_t)glyph, (uint16_t)charset_glyph_ids[i]);
-            const NtFontKernEntry kern = {.right_glyph_index = (uint16_t)i, .value = to_pack_units(value, units)};
-            if (kern.value != 0) {
-                put(&out, &kern, sizeof(kern));
-                entry.kern_count++;
-            }
-        }
-        total_kerns += entry.kern_count;
+        NtFontGlyphEntry *entry = &entries[gi];
+        entry->codepoint = codepoints[gi];
+        entry->data_offset = out.size;
 
         int advance = 0;
         stbtt_GetGlyphHMetrics(&font, glyph, &advance, NULL);
-        entry.advance = to_pack_units(advance, units);
+        entry->advance = to_pack_units(advance, units);
 
         const int shift = bearing_shift(&font, glyph);
         int x0 = 0;
@@ -718,10 +788,10 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
         int x1 = 0;
         int y1 = 0;
         if (stbtt_GetGlyphBox(&font, glyph, &x0, &y0, &x1, &y1)) {
-            entry.bbox_x0 = to_pack_units(x0 + shift, units);
-            entry.bbox_y0 = to_pack_units(y0, units);
-            entry.bbox_x1 = to_pack_units(x1 + shift, units);
-            entry.bbox_y1 = to_pack_units(y1, units);
+            entry->bbox_x0 = to_pack_units(x0 + shift, units);
+            entry->bbox_y0 = to_pack_units(y0, units);
+            entry->bbox_x1 = to_pack_units(x1 + shift, units);
+            entry->bbox_y1 = to_pack_units(y1, units);
         }
 
         stbtt_vertex *shape = NULL;
@@ -737,10 +807,11 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
             NT_BUILD_FAIL("decode_font: glyph has more curves than a runtime glyph slot holds", "font %s: U+%04X has %u curves, a runtime glyph slot holds %u -- remove it from the charset", path,
                           codepoints[gi], curves, NT_FONT_MAX_CURVES_PER_GLYPH);
         }
-        entry.curve_count = (uint16_t)curves;
+        entry->curve_count = (uint16_t)curves;
         stbtt_FreeShape(&font, shape);
-        memcpy(out.data + sizeof(header) + ((size_t)gi * sizeof(entry)), &entry, sizeof(entry));
     }
+    memcpy(out.data, &header, sizeof(header));
+    memcpy(out.data + sizeof(header), entries, table_size);
     // #endregion
 
     // #region Build log
@@ -750,11 +821,12 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
         char kern_str[16];
         nt_format_size(out.size, packed_str, sizeof(packed_str));
         nt_format_size(file_size, ttf_str, sizeof(ttf_str));
-        nt_format_size(total_kerns * (uint32_t)sizeof(NtFontKernEntry), kern_str, sizeof(kern_str));
-        NT_LOG_INFO("  FONT %s: %u glyphs, %s packed (TTF %s) | kerns: %u (%s)", path, glyph_count, packed_str, ttf_str, total_kerns, kern_str);
+        nt_format_size(outlines_offset - (uint32_t)sizeof(header) - table_size, kern_str, sizeof(kern_str));
+        NT_LOG_INFO("  FONT %s: %u glyphs, %s packed (TTF %s) | kerning: %ux%u (%s)", path, glyph_count, packed_str, ttf_str, header.kern_rows, header.kern_columns, kern_str);
     }
     // #endregion
 
+    free(entries);
     free(charset_glyph_ids);
     free(codepoints);
     free(file_data);

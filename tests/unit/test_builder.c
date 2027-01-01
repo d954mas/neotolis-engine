@@ -6856,9 +6856,9 @@ static char *bake_font_pack(const char *ttf_path, const char *pack_path, const N
     return data;
 }
 
-void test_font_v5_header_size(void) {
-    TEST_ASSERT_EQUAL_UINT(24, sizeof(NtFontAssetHeader));
-    TEST_ASSERT_EQUAL_UINT(5, NT_FONT_VERSION);
+void test_font_header_size(void) {
+    TEST_ASSERT_EQUAL_UINT(28, sizeof(NtFontAssetHeader));
+    TEST_ASSERT_EQUAL_UINT(6, NT_FONT_VERSION);
 }
 
 /* Builder reads post/OS-2 raw and bakes them verbatim (natural UPM = no rescale). */
@@ -6987,7 +6987,7 @@ void test_font_decoration_truncated_table_no_oob(void) {
 /* Read the first absolute contour point (x,y) of glyph `g` into out_x/out_y.
  * Layout: [contour_count u16][point_count u16][flags][first x i16][first y i16]... */
 static void read_first_contour_point(const NtFontAssetHeader *hdr, const NtFontGlyphEntry *g, int16_t *out_x, int16_t *out_y) {
-    const uint8_t *p = (const uint8_t *)hdr + g->data_offset + ((size_t)g->kern_count * sizeof(NtFontKernEntry));
+    const uint8_t *p = (const uint8_t *)hdr + g->data_offset;
     p += 2; /* contour_count */
     uint16_t point_count = 0;
     memcpy(&point_count, p, 2);
@@ -7155,15 +7155,14 @@ static const NtFontGlyphEntry *find_font_glyph(const uint8_t *font, uint32_t cod
 }
 
 static int16_t find_kern_value(const uint8_t *font, uint32_t left_cp, uint32_t right_cp) {
-    const NtFontGlyphEntry *left = find_font_glyph(font, left_cp);
-    const ptrdiff_t right = find_font_glyph(font, right_cp) - (const NtFontGlyphEntry *)(font + sizeof(NtFontAssetHeader));
-    const NtFontKernEntry *kerns = (const NtFontKernEntry *)(font + left->data_offset);
-    for (uint16_t k = 0; k < left->kern_count; k++) {
-        if (kerns[k].right_glyph_index == right) {
-            return kerns[k].value;
-        }
+    const NtFontAssetHeader *hdr = (const NtFontAssetHeader *)font;
+    const uint16_t row = find_font_glyph(font, left_cp)->kern_row;
+    const uint16_t column = find_font_glyph(font, right_cp)->kern_column;
+    if (row == 0 || column == 0) {
+        return 0;
     }
-    return 0;
+    const int16_t *matrix = (const int16_t *)(font + sizeof(*hdr) + (hdr->glyph_count * sizeof(NtFontGlyphEntry)));
+    return matrix[((size_t)(row - 1) * hdr->kern_columns) + (column - 1)];
 }
 
 void test_font_kern_values(void) {
@@ -7200,6 +7199,18 @@ void test_font_kern_first_subtable_wins(void) {
     TEST_ASSERT_EQUAL_INT16(-30, find_kern_value(font, 'A', 'W'));
     TEST_ASSERT_EQUAL_INT16(-100, find_kern_value(font, 'A', 'Y'));
     TEST_ASSERT_EQUAL_INT16(-35, find_kern_value(font, 'V', '-'));
+    free(font);
+}
+
+void test_font_glyphs_that_kern_alike_share_the_matrix(void) {
+    uint8_t *font = decode_font_rules("tests/fixtures/font_rules.ttf", 0);
+    const NtFontAssetHeader *hdr = (const NtFontAssetHeader *)font;
+    /* Left: space, A, L, T, Ge, and V W Y o together. Right: space, A, T, W, Y, o, '.', '-', x; V only follows with 0. */
+    TEST_ASSERT_EQUAL_UINT16(6, hdr->kern_rows);
+    TEST_ASSERT_EQUAL_UINT16(9, hdr->kern_columns);
+    TEST_ASSERT_EQUAL_UINT16(find_font_glyph(font, 'V')->kern_row, find_font_glyph(font, 'o')->kern_row);
+    TEST_ASSERT_EQUAL_UINT16(0, find_font_glyph(font, '-')->kern_row);
+    TEST_ASSERT_EQUAL_UINT16(0, find_font_glyph(font, 'V')->kern_column);
     free(font);
 }
 
@@ -11548,7 +11559,7 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_font_missing_codepoint_asserts);
     RUN_TEST(test_font_null_charset_asserts);
     RUN_TEST(test_font_glyph_over_curve_limit_asserts);
-    RUN_TEST(test_font_v5_header_size);
+    RUN_TEST(test_font_header_size);
     RUN_TEST(test_font_bakes_decoration_metrics_from_tables);
     RUN_TEST(test_font_decoration_heuristic_when_tables_absent);
     RUN_TEST(test_font_decoration_truncated_table_no_oob);
@@ -11558,6 +11569,7 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_font_charset_dedup);
     RUN_TEST(test_font_kern_values);
     RUN_TEST(test_font_kern_first_subtable_wins);
+    RUN_TEST(test_font_glyphs_that_kern_alike_share_the_matrix);
     RUN_TEST(test_font_kern_value_formats);
     RUN_TEST(test_font_kern_lookups_of_the_kern_feature_add_up);
     RUN_TEST(test_font_kern_scripts_do_not_add_up);

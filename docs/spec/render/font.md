@@ -25,9 +25,9 @@ copy:
 - its decoration metrics are ignored;
 - glyphs of different fills have no kerning between them.
 
-Every fill asserts the header, that the glyph table and the kern lists lie inside the payload, and that kern indices name
-its glyphs. Contour bytes, coordinates and metric values are trusted builder output. Glyphs cannot be replaced or removed;
-destroy and shutdown free the copy.
+Every fill asserts the header, that the glyph table, the kerning matrix and the outlines lie inside the payload, and that
+each glyph's row and column lie inside the matrix. Contour bytes, coordinates and metric values are trusted builder
+output. Glyphs cannot be replaced or removed; destroy and shutdown free the copy.
 
 A first fill or a fill that adds glyphs advances the global `nt_font_content_epoch` and clears the font's
 measurement cache; a later empty fill changes nothing.

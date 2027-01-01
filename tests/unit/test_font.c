@@ -79,7 +79,6 @@ static uint8_t *build_test_font_blob_with_metrics(uint16_t units_per_em, int16_t
         entry.bbox_x1 = 400;
         entry.bbox_y1 = 800;
         entry.curve_count = 3;
-        entry.kern_count = 0;
         memcpy(blob + header_size + ((size_t)g * sizeof(NtFontGlyphEntry)), &entry, sizeof(entry));
     }
 
@@ -127,7 +126,6 @@ static uint8_t *build_font_blob_codepoints(uint16_t units_per_em, int16_t ascent
         entry.bbox_x1 = 400;
         entry.bbox_y1 = 800;
         entry.curve_count = 3;
-        entry.kern_count = 0;
         memcpy(blob + header_size + ((size_t)g * sizeof(NtFontGlyphEntry)), &entry, sizeof(entry));
     }
 
@@ -260,15 +258,15 @@ static void test_second_fill_adds_kerning(void) {
     nt_font_fill(font, base, size);
     free(base);
     TEST_ASSERT_TRUE(fabsf(nt_font_measure(font, "DE", 20.0F, 0.0F).width - 20.0F) < 0.001F);
+    enum { OUTLINES = sizeof(NtFontAssetHeader) + (2U * sizeof(NtFontGlyphEntry)) + sizeof(int16_t) };
     const struct {
         NtFontAssetHeader header;
         NtFontGlyphEntry glyphs[2];
-        NtFontKernEntry kern;
+        int16_t kerning[1][1];
     } payload = {
-        .header = {.magic = NT_FONT_MAGIC, .version = NT_FONT_VERSION, .glyph_count = 2, .units_per_em = 1000, .ascent = 800, .descent = -200},
-        .glyphs = {{.codepoint = 'D', .advance = 700, .kern_count = 1, .data_offset = sizeof(NtFontAssetHeader) + (2U * sizeof(NtFontGlyphEntry))},
-                   {.codepoint = 'E', .advance = 300, .data_offset = sizeof(NtFontAssetHeader) + (2U * sizeof(NtFontGlyphEntry)) + sizeof(NtFontKernEntry)}},
-        .kern = {.right_glyph_index = 1, .value = -100},
+        .header = {.magic = NT_FONT_MAGIC, .version = NT_FONT_VERSION, .glyph_count = 2, .units_per_em = 1000, .ascent = 800, .descent = -200, .kern_rows = 1, .kern_columns = 1},
+        .glyphs = {{.codepoint = 'D', .advance = 700, .kern_row = 1, .data_offset = OUTLINES}, {.codepoint = 'E', .advance = 300, .kern_column = 1, .data_offset = OUTLINES}},
+        .kerning = {{-100}},
     };
     nt_font_fill(font, (const uint8_t *)&payload, sizeof payload);
     TEST_ASSERT_EQUAL_INT16(-100, nt_font_get_kern(font, 'D', 'E'));
@@ -277,39 +275,53 @@ static void test_second_fill_adds_kerning(void) {
     nt_font_destroy(font);
 }
 
-static void test_fill_merge_remaps_existing_kerning(void) {
+static void test_fill_merge_keeps_the_kerning_of_each_fill(void) {
     nt_font_t font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 8, .measure_cache_size = 16});
-    enum { TABLE = sizeof(NtFontAssetHeader) + (3U * sizeof(NtFontGlyphEntry)) };
-    /* B and F share one data block: kern to D, then no contours. D's empty block follows it. */
-    const struct {
+    enum { OUTLINES = sizeof(NtFontAssetHeader) + (3U * sizeof(NtFontGlyphEntry)) + (2U * sizeof(int16_t)) };
+    const NtFontAssetHeader header = {.magic = NT_FONT_MAGIC, .version = NT_FONT_VERSION, .glyph_count = 3, .units_per_em = 1000, .ascent = 800, .descent = -200};
+    struct {
         NtFontAssetHeader header;
         NtFontGlyphEntry glyphs[3];
-        NtFontKernEntry kern;
-    } first = {
-        .header = {.magic = NT_FONT_MAGIC, .version = NT_FONT_VERSION, .glyph_count = 3, .units_per_em = 1000, .ascent = 800, .descent = -200},
-        .glyphs = {{.codepoint = 'B', .advance = 500, .kern_count = 1, .data_offset = TABLE},
-                   {.codepoint = 'D', .advance = 500, .data_offset = TABLE + sizeof(NtFontKernEntry)},
-                   {.codepoint = 'F', .advance = 500, .kern_count = 1, .data_offset = TABLE}},
-        .kern = {.right_glyph_index = 1, .value = -100},
-    };
+        int16_t kerning[2];
+    } first =
+        {
+            .header = header,
+            .glyphs = {{.codepoint = 'B', .advance = 500, .kern_row = 1, .data_offset = OUTLINES},
+                       {.codepoint = 'D', .advance = 500, .kern_column = 1, .data_offset = OUTLINES},
+                       {.codepoint = 'F', .advance = 500, .kern_row = 1, .kern_column = 2, .data_offset = OUTLINES}},
+            .kerning = {-100, -30}, /* one row: before D, before F */
+        },
+      second = {
+          .header = header,
+          .glyphs = {{.codepoint = 'A', .advance = 500, .kern_row = 1, .data_offset = OUTLINES},
+                     {.codepoint = 'C', .advance = 500, .kern_column = 1, .data_offset = OUTLINES},
+                     {.codepoint = 'E', .advance = 500, .kern_row = 2, .data_offset = OUTLINES}},
+          .kerning = {-40, -60}, /* one column: after A, after E */
+      };
+    first.header.kern_rows = 1;
+    first.header.kern_columns = 2;
+    second.header.kern_rows = 2;
+    second.header.kern_columns = 1;
     nt_font_fill(font, (const uint8_t *)&first, sizeof first);
-    TEST_ASSERT_EQUAL_INT16(-100, nt_font_get_kern(font, 'B', 'D'));
-    /* Interleaved codepoints move D from index 1 to 3; a third fill merges the merged copy again. */
-    const uint32_t interleaved[] = {'A', 'C', 'E'};
-    const uint32_t tail[] = {'G'};
-    for (uint32_t fill = 0; fill < 2; fill++) {
-        uint32_t size = 0;
-        uint8_t *blob = fill == 0 ? build_font_blob_codepoints(1000, 800, -200, 0, interleaved, 3, 500, &size) : build_font_blob_codepoints(1000, 800, -200, 0, tail, 1, 500, &size);
-        nt_font_fill(font, blob, size);
-        free(blob);
-        TEST_ASSERT_EQUAL_INT16(-100, nt_font_get_kern(font, 'B', 'D'));
-        TEST_ASSERT_EQUAL_INT16(-100, nt_font_get_kern(font, 'F', 'D'));
-        TEST_ASSERT_EQUAL_INT16(0, nt_font_get_kern(font, 'B', 'B'));
-        TEST_ASSERT_EQUAL_INT16(0, nt_font_get_kern(font, 'B', 'C'));
-        TEST_ASSERT_EQUAL_INT16(0, nt_font_get_kern(font, 'A', 'D'));
-        TEST_ASSERT_TRUE(fabsf(nt_font_measure(font, "BD", 20.0F, 0.0F).width - 18.0F) < 0.001F);
-        TEST_ASSERT_TRUE(fabsf(nt_font_measure(font, "CD", 20.0F, 0.0F).width - 20.0F) < 0.001F);
+    nt_font_fill(font, (const uint8_t *)&second, sizeof second);
+    const uint32_t tail[] = {'G'}; /* without kerning; merges the merged copy again */
+    uint32_t size = 0;
+    uint8_t *blob = build_font_blob_codepoints(1000, 800, -200, 0, tail, 1, 500, &size);
+    nt_font_fill(font, blob, size);
+    free(blob);
+    const int16_t expected[7][7] = {
+        [0] = {[2] = -40},             /* A before C */
+        [1] = {[3] = -100, [5] = -30}, /* B before D and F */
+        [4] = {[2] = -60},             /* E before C */
+        [5] = {[3] = -100, [5] = -30}, /* F shares the row of B */
+    };
+    for (uint32_t left = 0; left < 7; left++) {
+        for (uint32_t right = 0; right < 7; right++) {
+            TEST_ASSERT_EQUAL_INT16(expected[left][right], nt_font_get_kern(font, 'A' + left, 'A' + right));
+        }
     }
+    TEST_ASSERT_TRUE(fabsf(nt_font_measure(font, "BD", 20.0F, 0.0F).width - 18.0F) < 0.001F);
+    TEST_ASSERT_TRUE(fabsf(nt_font_measure(font, "CD", 20.0F, 0.0F).width - 20.0F) < 0.001F);
     nt_font_destroy(font);
 }
 
@@ -352,16 +364,9 @@ static void test_font_fill_rejects_header_and_metrics_before_mutation(void) {
     glyphs[0].data_offset = sizeof(*header); /* inside the glyph table */
     NT_TEST_EXPECT_ASSERT(nt_font_fill(font, blob, size));
     glyphs[0].data_offset = offset;
-    const struct {
-        NtFontAssetHeader header;
-        NtFontGlyphEntry glyph;
-        NtFontKernEntry kern;
-    } bad_kern = {
-        .header = {.magic = NT_FONT_MAGIC, .version = NT_FONT_VERSION, .glyph_count = 1, .units_per_em = 1000, .ascent = 800, .descent = -200},
-        .glyph = {.codepoint = 'Q', .kern_count = 1, .data_offset = sizeof(NtFontAssetHeader) + sizeof(NtFontGlyphEntry)},
-        .kern = {.right_glyph_index = 1},
-    };
-    NT_TEST_EXPECT_ASSERT(nt_font_fill(font, (const uint8_t *)&bad_kern, sizeof bad_kern));
+    glyphs[0].kern_row = 1; /* the font has no kerning matrix */
+    NT_TEST_EXPECT_ASSERT(nt_font_fill(font, blob, size));
+    glyphs[0].kern_row = 0;
     TEST_ASSERT_EQUAL_UINT32(epoch, nt_font_content_epoch());
     nt_font_fill(font, blob, size);
     NtFontAssetHeader other = *header;
@@ -751,7 +756,6 @@ void test_font_lru_eviction(void) {
     entry_d.bbox_x1 = 450;
     entry_d.bbox_y1 = 800;
     entry_d.curve_count = 3;
-    entry_d.kern_count = 0;
     memcpy(blob2 + hdr_sz, &entry_d, sizeof(entry_d));
 
     const uint8_t contour_d[] = {1, 0, 3, 0, 7, 0, 0, 0, 0, 0, 0, NT_FONT_DELTA_SENTINEL, 0x20, 3, NT_FONT_DELTA_SENTINEL, 0xC2, 1, 0};
@@ -2274,9 +2278,9 @@ void test_quantize_weight_saturates(void) {
 }
 #endif
 
-/* ================= underline/strike metrics from v5 header ================= */
+/* ================= underline/strike metrics from the header ================= */
 
-/* nt_font_get_metrics surfaces the v5 header's underline/strike decoration fields;
+/* nt_font_get_metrics surfaces the header's underline/strike decoration fields;
  * a font with no resolved resource returns zeros (no UB). */
 void test_font_decoration_metrics_from_header(void) {
     nt_font_create_desc_t desc = test_font_desc();
@@ -2291,7 +2295,7 @@ void test_font_decoration_metrics_from_header(void) {
 
     uint32_t blob_size = 0;
     uint8_t *blob = build_test_font_blob(&blob_size);
-    /* Poke known v5 decoration values into the header (calloc'd buffer is aligned). */
+    /* Poke known decoration values into the header (calloc'd buffer is aligned). */
     NtFontAssetHeader *h = (NtFontAssetHeader *)blob;
     h->underline_position = -100;
     h->underline_thickness = 60;
@@ -2612,7 +2616,7 @@ int main(void) {
     RUN_TEST(test_font_fill_preserves_glyphs_and_refreshes_measurement);
     RUN_TEST(test_font_fill_overlap_preserves_existing_data);
     RUN_TEST(test_second_fill_adds_kerning);
-    RUN_TEST(test_fill_merge_remaps_existing_kerning);
+    RUN_TEST(test_fill_merge_keeps_the_kerning_of_each_fill);
     RUN_TEST(test_fill_merge_asserts_past_16_bit_glyph_indices);
     RUN_TEST(test_font_fill_rejects_header_and_metrics_before_mutation);
     RUN_TEST(test_font_blob_valid);
@@ -2677,7 +2681,7 @@ int main(void) {
     RUN_TEST(test_font_weight_over_curve_cap_draws_regular);
     RUN_TEST(test_quantize_weight_saturates);
 #endif
-    /* underline/strike metrics from v5 header */
+    /* underline/strike metrics from the header */
     RUN_TEST(test_font_decoration_metrics_from_header);
     return UNITY_END();
 }

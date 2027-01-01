@@ -49,9 +49,6 @@ struct nt_font_slot_s {
     uint32_t measure_cache_size;
     uint32_t measure_cache_mask;
 
-    /* Fast-path gate: most Latin fonts have no kern table. */
-    bool has_any_kern;
-
     /* For codepoint < 128, ascii_glyph_idx[cp] is the glyph position in data. NONE = absent. */
     uint16_t ascii_glyph_idx[128];
 
