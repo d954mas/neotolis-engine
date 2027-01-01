@@ -1,7 +1,7 @@
 """Makes the font_rules*.ttf/otf fixtures of tests/unit/test_builder.c. Needs fontTools 4.69.1.
 
 Run from this directory: python font_rules.py. The expected kerning stands next to each rule.
-Every glyph but 'o' is a box, 1000 units per em.
+1000 units per em. Glyphs are boxes, but for 'o' and the empty space.
 """
 
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
@@ -32,7 +32,7 @@ FEATURES = """
 lookup Latin {
   # The exceptions come first: AV is 0, AW is -30, only AY keeps the class value -100.
   pos A V 0; pos A W -30; pos T o -10; pos T period -40;
-  pos L period -5;  # L and T make a range in the coverage
+  pos L period -5;  # space, A, L and T make a range in the coverage
   pos space A -15; pos A space -15;  # both spaces share a glyph
   pos [A] [V W Y] -100;
   pos [L T V W Y o] [hyphen] -35;
@@ -40,14 +40,14 @@ lookup Latin {
   pos [A] [o] -50;  # Ao is 0: the class subtable above has every pair of A
 } Latin;
 lookup Formats useExtension {
-  # Value formats 68 and 5, the latter with a value of the right glyph too. To adds up with Latin to -30.
+  # Value formats 68 and 7, each with a value of the right glyph too. To adds up with Latin to -30.
   pos L <0 0 -70 0 <device NULL> <device NULL> <device 12 1> <device NULL>> Y <0 0 0 0>;
   pos L <0 0 -20 0 <device NULL> <device NULL> <device 12 1> <device NULL>> o <0 0 0 0>;
-  pos L <7 0 -55 0> T <3 0 0 0>; pos L <7 0 -25 0> x <3 0 0 0>; pos T <7 0 -20 0> o <3 0 0 0>;
+  pos L <7 9 -55 0> T <3 0 0 0>; pos L <7 9 -25 0> x <3 0 0 0>; pos T <7 9 -20 0> o <3 0 0 0>;
 } Formats;
 lookup Alternate { pos L V -500; } Alternate;  # not of the kern feature: LV is 0
 lookup Turkish { pos L W -500; } Turkish;  # not of the default language: LW is 0
-lookup Cyrillic { pos T period -40; pos Ge period -60; } Cyrillic;  # "T." of latn again must not add up
+lookup Cyrillic { pos T period -40; pos Ge period -60; pos T o 0; } Cyrillic;  # "T." of latn again must not add up, a 0 leaves To to latn
 feature kern {
   script cyrl; lookup Cyrillic;
   script latn; lookup Latin; lookup Formats;
@@ -95,12 +95,12 @@ def base(ttf):
             glyphs[name] = pen.glyph()
         pen = TTGlyphPen(None)
         pen.moveTo((50, 200))
-        pen.qCurveTo((50, 400), (450, 400), (450, 200))
+        pen.qCurveTo((50, 400), (450, 500), (450, 200))  # a control point is the top of the box
         pen.lineTo((250, 0))
         pen.closePath()
         pen.moveTo((200, 200))
-        pen.lineTo((328, 200))
-        pen.lineTo((200, 300))
+        pen.lineTo((285, 200))
+        pen.lineTo((200, 250))
         pen.closePath()
         glyphs["o"] = pen.glyph()
         pen = TTGlyphPen(glyphs)

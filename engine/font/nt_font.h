@@ -59,14 +59,14 @@ typedef struct {
     uint16_t curve_count; /* summed over all bands: a curve counts once in each band it touches */
     uint16_t band_row;
     uint8_t band_count; /* NT_FONT_MAX_BANDS, halved until the glyph fits its row */
-    int16_t advance;    /* font units */
+    bool is_tofu;
+    int16_t advance; /* font units */
     int16_t bbox_x0;
     int16_t bbox_y0;
     int16_t bbox_x1;
     int16_t bbox_y1;
     uint16_t kern_row;    /* as in NtFontGlyphEntry */
     uint16_t kern_column; /* as in NtFontGlyphEntry */
-    bool is_tofu;
 } nt_glyph_cache_entry_t;
 
 typedef struct {

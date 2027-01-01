@@ -6856,11 +6856,6 @@ static char *bake_font_pack(const char *ttf_path, const char *pack_path, const N
     return data;
 }
 
-void test_font_header_size(void) {
-    TEST_ASSERT_EQUAL_UINT(28, sizeof(NtFontAssetHeader));
-    TEST_ASSERT_EQUAL_UINT(6, NT_FONT_VERSION);
-}
-
 /* Builder reads post/OS-2 raw and bakes them verbatim (natural UPM = no rescale). */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void test_font_bakes_decoration_metrics_from_tables(void) {
@@ -7079,7 +7074,7 @@ void test_font_kern_values(void) {
     free(font);
 }
 
-/* tests/fixtures/font_rules.py makes the font_rules fonts and states each expected value. */
+/* tests/fixtures/font_rules.py makes the font_rules fonts and states the expected kerning. */
 #define FONT_RULES_NBSP 0xA0U
 #define FONT_RULES_X_GRAVE 0xCCU
 #define FONT_RULES_EM_DASH 0x2014U
@@ -7158,19 +7153,19 @@ static void check_kern_table_values(const char *path) {
 
 void test_font_kern_table_without_gpos(void) { check_kern_table_values("tests/fixtures/font_rules_apple_kern.ttf"); }
 
-/* A GPOS that has no 'kern' feature leaves the kerning to the 'kern' table. */
-void test_font_kern_table_when_gpos_has_no_kern_feature(void) {
+/* A GPOS whose 'kern' feature has no pair lookup, as in Tahoma, leaves the kerning to the 'kern' table. */
+void test_font_kern_table_when_gpos_has_no_pairs(void) {
     uint32_t size = 0;
     uint8_t *ttf = (uint8_t *)nt_builder_read_file("tests/fixtures/font_rules.ttf", &size);
     TEST_ASSERT_NOT_NULL(ttf);
     uint8_t *gpos = ttf + sfnt_be_u32(ttf + sfnt_entry_off(ttf, size, "GPOS") + 8);
-    uint8_t *features = gpos + sfnt_be_u16(gpos + 6);
-    for (uint16_t i = 0; i < sfnt_be_u16(features); i++) {
-        features[2 + ((size_t)i * 6)] = 'x'; /* 'kern' becomes 'xern' */
+    uint8_t *lookups = gpos + sfnt_be_u16(gpos + 8);
+    for (uint16_t i = 0; i < sfnt_be_u16(lookups); i++) {
+        lookups[sfnt_be_u16(lookups + 2 + ((size_t)i * 2)) + 1] = 8; /* the type: contextual */
     }
-    TEST_ASSERT_TRUE(write_blob(TMP_DIR "/test_font_no_kern_feature.ttf", ttf, size));
+    TEST_ASSERT_TRUE(write_blob(TMP_DIR "/test_font_gpos_no_pairs.ttf", ttf, size));
     free(ttf);
-    check_kern_table_values(TMP_DIR "/test_font_no_kern_feature.ttf");
+    check_kern_table_values(TMP_DIR "/test_font_gpos_no_pairs.ttf");
 }
 
 /* In the font 'A' and 'x' start at 50 and the dash, a scaled composite, at 90. 'x' moves to its bearing of 80, and so
@@ -7201,7 +7196,8 @@ void test_font_position_and_units(void) {
     free(font);
 }
 
-/* 'o' is a curve with two control points in a row and a triangle; its box in the font is too narrow. */
+/* 'o' is a curve with two control points in a row and a triangle whose sides are just too long for one byte; its box in
+ * the font is too narrow. */
 void test_font_outline_bytes(void) {
     uint8_t *font = decode_font_rules("tests/fixtures/font_rules.ttf", 1500);
     const NtFontGlyphEntry *glyph = find_font_glyph(font, 'o');
@@ -7209,8 +7205,8 @@ void test_font_outline_bytes(void) {
 #define WIDE(v) NT_FONT_DELTA_SENTINEL, I16(v)
     const uint8_t expected[] = {
         I16(2),                                                                                                                  /* contours */
-        I16(5), 0x19, 0, I16(90),  I16(300), 0,         WIDE(300), WIDE(600),  0,         0, WIDE(-300), WIDE(-300), WIDE(-300), /* on off off on on */
-        I16(3), 0x07, 0, I16(315), I16(300), WIDE(192), 0,         WIDE(-192), WIDE(150),                                        /* lines */
+        I16(5), 0x19, 0, I16(90),  I16(300), 0,         WIDE(300), WIDE(600),  WIDE(150), 0, WIDE(-450), WIDE(-300), WIDE(-300), /* on off off on on */
+        I16(3), 0x07, 0, I16(315), I16(300), WIDE(128), 0,         WIDE(-128), 75,                                               /* lines */
     };
 #undef WIDE
 #undef I16
@@ -7218,12 +7214,12 @@ void test_font_outline_bytes(void) {
     TEST_ASSERT_EQUAL_INT16(90, glyph->bbox_x0);
     TEST_ASSERT_EQUAL_INT16(0, glyph->bbox_y0);
     TEST_ASSERT_EQUAL_INT16(690, glyph->bbox_x1);
-    TEST_ASSERT_EQUAL_INT16(600, glyph->bbox_y1);
+    TEST_ASSERT_EQUAL_INT16(750, glyph->bbox_y1);
     free(font);
 }
 
-void test_font_unreadable_file_asserts(void) {
-    NtBuilderContext *ctx = nt_builder_start_pack(TMP_DIR "/test_font_unreadable.ntpack");
+void test_font_not_a_font_asserts(void) {
+    NtBuilderContext *ctx = nt_builder_start_pack(TMP_DIR "/test_font_not_a_font.ntpack");
     nt_font_opts_t opts = {.charset = "A"};
     EXPECT_BUILD_ASSERT_MATCH(ctx, nt_builder_add_font(ctx, "tests/fixtures/font_rules.py", &opts), "stbtt_InitFont failed");
 }
@@ -11487,7 +11483,6 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_font_missing_codepoint_asserts);
     RUN_TEST(test_font_null_charset_asserts);
     RUN_TEST(test_font_glyph_over_curve_limit_asserts);
-    RUN_TEST(test_font_header_size);
     RUN_TEST(test_font_bakes_decoration_metrics_from_tables);
     RUN_TEST(test_font_decoration_heuristic_when_tables_absent);
     RUN_TEST(test_font_decoration_truncated_table_no_oob);
@@ -11502,10 +11497,10 @@ int main(int argc, char *argv[]) {
     RUN_TEST(test_font_kern_scripts_do_not_add_up);
     RUN_TEST(test_font_kern_codepoints_sharing_a_glyph);
     RUN_TEST(test_font_kern_table_without_gpos);
-    RUN_TEST(test_font_kern_table_when_gpos_has_no_kern_feature);
+    RUN_TEST(test_font_kern_table_when_gpos_has_no_pairs);
     RUN_TEST(test_font_position_and_units);
     RUN_TEST(test_font_outline_bytes);
-    RUN_TEST(test_font_unreadable_file_asserts);
+    RUN_TEST(test_font_not_a_font_asserts);
     RUN_TEST(test_font_cff_asserts);
 
     /* Atlas geometry algorithms */

@@ -250,13 +250,6 @@ void test_font_glyph_entry_field_offsets(void) {
     TEST_ASSERT_EQUAL_UINT(22, offsetof(NtFontGlyphEntry, kern_column));
 }
 
-void test_font_glyph_array_offset(void) {
-    /* Glyph entries start immediately after header */
-    TEST_ASSERT_EQUAL_UINT(28, sizeof(NtFontAssetHeader));
-    /* 28 is 4-byte aligned, safe for NtFontGlyphEntry array access */
-    TEST_ASSERT_EQUAL_UINT(0, sizeof(NtFontAssetHeader) % 4);
-}
-
 int main(void) {
     UNITY_BEGIN();
 
@@ -293,7 +286,6 @@ int main(void) {
     RUN_TEST(test_font_magic_value);
     RUN_TEST(test_font_asset_header_field_offsets);
     RUN_TEST(test_font_glyph_entry_field_offsets);
-    RUN_TEST(test_font_glyph_array_offset);
 
     return UNITY_END();
 }

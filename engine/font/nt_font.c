@@ -165,11 +165,11 @@ static uint64_t outlines_offset(const NtFontAssetHeader *hdr) {
     return sizeof(*hdr) + ((uint64_t)hdr->glyph_count * sizeof(NtFontGlyphEntry)) + ((uint64_t)hdr->kern_rows * hdr->kern_columns * sizeof(int16_t));
 }
 
-static int16_t kern_value(const uint8_t *data, uint16_t row, uint16_t column) {
+int16_t nt_font_get_kern_in_slot(const nt_font_slot_t *slot, uint16_t row, uint16_t column) {
     if (row == 0 || column == 0) {
         return 0;
     }
-    const NtFontAssetHeader *hdr = (const NtFontAssetHeader *)data;
+    const NtFontAssetHeader *hdr = (const NtFontAssetHeader *)slot->data;
     return kern_matrix(hdr)[((size_t)(row - 1U) * hdr->kern_columns) + (column - 1U)];
 }
 
@@ -1659,10 +1659,6 @@ nt_texture_t nt_font_get_curve_texture(nt_font_t font) {
     return get_slot(font)->curve_texture;
 }
 
-int16_t nt_font_get_kern_in_slot(const nt_font_slot_t *slot, const nt_glyph_cache_entry_t *left, const nt_glyph_cache_entry_t *right) {
-    return kern_value(slot->data, left->kern_row, right->kern_column);
-}
-
 // #region Metrics-only lookup (pure CPU, no GPU, no cache)
 nt_glyph_metrics_t nt_font_lookup_metrics(nt_font_t font, uint32_t codepoint) {
     NT_ASSERT(s_font.initialized);
@@ -1762,7 +1758,7 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
 
     uint32_t state = NT_UTF8_ACCEPT;
     uint32_t codepoint = 0;
-    const NtFontGlyphEntry *prev = NULL;
+    uint16_t prev_row = 0;
     float pen_x = 0.0F;
     float min_y = 0.0F;
     float max_y = 0.0F;
@@ -1780,11 +1776,11 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
         }
 
         /* Match renderer: \r adds no width AND breaks the kerning chain
-         * (nt_text_renderer_draw_n resets prev on \r). Keep had_glyph
+         * (nt_text_renderer_draw_n resets prev_row on \r). Keep had_glyph
          * so letter_tracking still applies on the next glyph. Clay splits
          * on \n so multi-line slices may carry \r from CRLF. */
         if (codepoint == '\r') {
-            prev = NULL;
+            prev_row = 0;
             continue;
         }
 
@@ -1794,9 +1790,8 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
 
         const NtFontGlyphEntry *g = lookup_glyph_entry_in_slot(slot, codepoint);
         if (g != NULL) {
-            if (prev != NULL) {
-                pen_x += (float)kern_value(slot->data, prev->kern_row, g->kern_column) * scale;
-            }
+            pen_x += (float)nt_font_get_kern_in_slot(slot, prev_row, g->kern_column) * scale;
+            prev_row = g->kern_row;
             const float gy0 = (float)g->bbox_y0 * scale;
             const float gy1 = (float)g->bbox_y1 * scale;
             if (gy0 < min_y) {
@@ -1815,9 +1810,9 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
                 max_y = tofu_max_y_px;
             }
             pen_x += tofu_advance_px;
+            prev_row = 0;
         }
 
-        prev = g;
         had_glyph = true;
     }
 

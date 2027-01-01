@@ -246,7 +246,6 @@ static void add_gpos_tables(PairTables *tables, const uint8_t *gpos) {
         }
         for (uint16_t l = 0; l < rd_u16(lookup_list); l++) {
             if (language_kerns_with(feature_list, script + rd_u16(script), l)) {
-                tables->from_gpos = true;
                 add_gpos_lookup(tables, lookup_list, s, l);
             }
         }
@@ -413,6 +412,7 @@ static void put_kerning(ByteBuffer *out, const stbtt_fontinfo *font, const int *
     if (font->gpos != 0) {
         add_gpos_tables(&all_tables, font->data + font->gpos);
     }
+    all_tables.from_gpos = all_tables.count > 0;
     if (!all_tables.from_gpos && font->kern != 0) {
         add_kern_lists(&all_tables, font->data + font->kern);
     }
@@ -596,7 +596,7 @@ static uint16_t vertices_to_points(const stbtt_vertex *verts, int start, int end
     return np;
 }
 
-/* Writes the outline as points. Returns its segment count, 0 when nothing is written. */
+/* Writes the outline as points, unless its segment count is 0 or over the cap. Returns that count. */
 static uint32_t put_outline(ByteBuffer *out, const stbtt_vertex *verts, int count) {
     uint32_t segments = 0;
     for (int i = 0; i < count; i++) {
@@ -637,7 +637,7 @@ static uint32_t put_outline(ByteBuffer *out, const stbtt_vertex *verts, int coun
 
 /* --- Left side bearing --- */
 
-/* How far the outline moves in x: its box starts at the bearing of hmtx, wherever the glyf coordinates start.
+/* How far the outline moves in x: the xMin of its glyf header goes to the bearing of hmtx.
  * A composite moves as its last USE_MY_METRICS component does; its advance stays its own, as in browsers. */
 static int bearing_shift(const stbtt_fontinfo *font, int glyph) { // NOLINT(misc-no-recursion)
     int x0 = 0;

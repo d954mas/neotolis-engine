@@ -282,6 +282,8 @@ static void test_fill_merge_keeps_the_kerning_of_each_fill(void) {
     uint32_t size = 0;
     uint8_t *blob = build_font_blob_codepoints(1000, 800, -200, 0, unkerned, 1, 500, &size);
     nt_font_fill(font, blob, size);
+    nt_font_t alone = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 8});
+    nt_font_fill(alone, blob, size);
     free(blob);
     nt_font_fill(font, (const uint8_t *)&first, sizeof first);
     nt_font_fill(font, (const uint8_t *)&second, sizeof second); /* merges the merged copy again */
@@ -297,10 +299,12 @@ static void test_fill_merge_keeps_the_kerning_of_each_fill(void) {
             TEST_ASSERT_TRUE(nt_font_measure(font, pair, 1000.0F, 0.0F).width == 1000.0F + (float)expected[left][right]);
         }
     }
+    TEST_ASSERT_EQUAL_UINT16(nt_font_lookup_glyph(alone, 'G')->curve_count, nt_font_lookup_glyph(font, 'G')->curve_count); /* read from its moved outline */
+    nt_font_destroy(alone);
     nt_font_destroy(font);
 }
 
-static void test_fill_merge_asserts_past_16_bit_glyph_indices(void) {
+static void test_fill_merge_asserts_past_16_bit_glyph_count(void) {
     nt_font_t font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 8});
     enum { COUNT = 40000 };
     const uint32_t size = (uint32_t)(sizeof(NtFontAssetHeader) + (COUNT * sizeof(NtFontGlyphEntry)));
@@ -2591,7 +2595,7 @@ int main(void) {
     RUN_TEST(test_font_fill_preserves_glyphs_and_refreshes_measurement);
     RUN_TEST(test_font_fill_overlap_preserves_existing_data);
     RUN_TEST(test_fill_merge_keeps_the_kerning_of_each_fill);
-    RUN_TEST(test_fill_merge_asserts_past_16_bit_glyph_indices);
+    RUN_TEST(test_fill_merge_asserts_past_16_bit_glyph_count);
     RUN_TEST(test_font_fill_rejects_header_and_metrics_before_mutation);
     RUN_TEST(test_font_blob_valid);
     RUN_TEST(test_font_shared_contours_padding_and_empty_glyph_remain_valid);

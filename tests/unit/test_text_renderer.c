@@ -1038,7 +1038,7 @@ void test_decoration_lines_hang_from_their_position(void) {
     }
 }
 
-/* Glyphs and lines are drawn as wide as measured. */
+/* Glyphs and lines are drawn as wide as measured, and a later fill does not change the kerning of cached glyphs. */
 void test_draw_applies_kerning(void) {
     enum { TABLE_END = sizeof(NtFontAssetHeader) + (2U * sizeof(NtFontGlyphEntry)), CELL = sizeof(int16_t) };
     uint32_t size = 0;
@@ -1070,6 +1070,15 @@ void test_draw_applies_kerning(void) {
     TEST_ASSERT_TRUE(fabsf(glyph_left - 40.0F) < 0.001F); /* advance 50, kerning -10 */
     TEST_ASSERT_TRUE(fabsf(line_right - 90.0F) < 0.001F);
     TEST_ASSERT_TRUE(fabsf(nt_font_measure(s_font, "DE", 100.0F, 0.0F).width - 90.0F) < 0.001F);
+
+    glyphs[0].codepoint = 'F';
+    glyphs[1].codepoint = 'G';
+    memcpy(blob + TABLE_END, &(int16_t){-200}, CELL);
+    nt_font_fill(s_font, blob, size + CELL);
+    next_frame();
+    nt_text_renderer_draw(&style, s_identity, "DE");
+    memcpy(&glyph_left, text_vertices() + ((size_t)4U * TEXT_VERTEX_BYTES), sizeof glyph_left);
+    TEST_ASSERT_TRUE(fabsf(glyph_left - 40.0F) < 0.001F);
     free(flat);
     free(blob);
 }
