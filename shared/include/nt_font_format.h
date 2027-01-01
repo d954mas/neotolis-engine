@@ -18,8 +18,7 @@
  *   Glyphs that kern alike share a row of the kerning matrix (as the left glyph) and a column (as the right
  *   one). An entry counts both from 1; 0 is a glyph without kerning on that side.
  *
- *   Outlines are not aligned. Glyphs may share one, and padding may follow the last one. data_offset is
- *   relative to the start of NtFontAssetHeader.
+ *   Outlines are not aligned. data_offset is relative to the start of NtFontAssetHeader.
  *
  *   Outline of a glyph (points, as in TrueType); none at all when curve_count is 0:
  *

@@ -348,7 +348,6 @@ static int pair_kerning(const PairTables *tables, uint16_t left, uint16_t right)
 
 /* --- Output --- */
 
-/* Grows as the glyphs are written. */
 typedef struct {
     uint8_t *data;
     uint32_t size;
@@ -451,7 +450,7 @@ static void put_kerning(ByteBuffer *out, const stbtt_fontinfo *font, const int *
     // #endregion
 
     // #region Distinct columns
-    uint32_t *columns = (uint32_t *)malloc(width * sizeof(uint32_t)); /* an element of a row that has each column */
+    uint32_t *columns = (uint32_t *)malloc(width * sizeof(uint32_t)); /* for each distinct column, an element of a row that has it */
     NT_BUILD_ASSERT(columns && "font: kerning columns alloc failed");
     columns[0] = 0;
     uint32_t column_count = 1;
@@ -479,7 +478,7 @@ static void put_kerning(ByteBuffer *out, const stbtt_fontinfo *font, const int *
 
 // #region sfnt table read (decoration metrics)
 /* stbtt__find_table is static/unlinkable in this TU, so read the sfnt directory locally.
- * All reads are bounds-checked against the blob size (untrusted font). */
+ * All reads are bounds-checked against the blob size. */
 /* Return the blob-absolute offset of table `tag`, or 0 if absent/truncated. */
 static uint32_t find_table(const uint8_t *data, uint32_t fontstart, uint32_t size, const char tag[4]) {
     if ((uint64_t)fontstart + 12U > size) {

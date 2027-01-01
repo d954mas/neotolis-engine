@@ -1775,10 +1775,8 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
             continue;
         }
 
-        /* Match renderer: \r adds no width AND breaks the kerning chain
-         * (nt_text_renderer_draw_n resets prev_row on \r). Keep had_glyph
-         * so letter_tracking still applies on the next glyph. Clay splits
-         * on \n so multi-line slices may carry \r from CRLF. */
+        /* As in the text renderer, \r has no width and ends the kerning, and the next glyph still gets its tracking.
+         * Clay splits on \n, so a slice may carry the \r of a CRLF. */
         if (codepoint == '\r') {
             prev_row = 0;
             continue;

@@ -7196,8 +7196,8 @@ void test_font_position_and_units(void) {
     free(font);
 }
 
-/* 'o' is a curve with two control points in a row and a triangle whose sides are just too long for one byte; its box in
- * the font is too narrow. */
+/* 'o' is a curve with two control points in a row and a triangle with steps of 128, just too long for one byte; its box
+ * in the font is too narrow. */
 void test_font_outline_bytes(void) {
     uint8_t *font = decode_font_rules("tests/fixtures/font_rules.ttf", 1500);
     const NtFontGlyphEntry *glyph = find_font_glyph(font, 'o');
