@@ -634,28 +634,28 @@ void test_glyph_cache_keeps_fonts_apart(void) {
         blobs[i] = build_font_blob_codepoints(1000, 800, -200, 0, cps, 2, (int16_t)(500 + (i * 100)), &sizes[i]);
     }
     nt_font_t fonts[2] = {nt_font_create(), nt_font_create()}; /* consecutive handles */
-    const nt_glyph_cache_entry_t *glyphs[6];
+    nt_glyph_cache_entry_t glyphs[6];
     for (size_t i = 0; i < 4; i++) {
         if (i % 2U == 0U) {
             nt_font_fill(fonts[i / 2U], blobs[i / 2U], sizes[i / 2U]);
         }
-        glyphs[i] = nt_font_lookup_glyph(fonts[i / 2U], cps[i % 2U], 0);
-        assert_glyph_uploaded_to_its_row(glyphs[i]);
+        glyphs[i] = *nt_font_lookup_glyph(fonts[i / 2U], cps[i % 2U], 0);
+        assert_glyph_uploaded_to_its_row(&glyphs[i]);
     }
     /* The same pool slot in the same frame: the destroyed font's rows may sit in recorded draws. */
     nt_font_destroy(fonts[1]);
     fonts[1] = nt_font_create();
     nt_font_fill(fonts[1], blobs[2], sizes[2]);
-    glyphs[4] = nt_font_lookup_glyph(fonts[1], 'A', 0);
-    glyphs[5] = nt_font_lookup_glyph(fonts[1], 'B', 0);
+    glyphs[4] = *nt_font_lookup_glyph(fonts[1], 'A', 0);
+    glyphs[5] = *nt_font_lookup_glyph(fonts[1], 'B', 0);
     for (size_t i = 0; i < 6; i++) {
-        TEST_ASSERT_EQUAL_INT16(500 + (100 * (int)(i / 2U)), glyphs[i]->advance);
+        TEST_ASSERT_EQUAL_INT16(500 + (100 * (int)(i / 2U)), glyphs[i].advance);
         for (size_t k = 0; k < i; k++) {
-            TEST_ASSERT_TRUE(glyphs[i]->band_row != glyphs[k]->band_row);
+            TEST_ASSERT_TRUE(glyphs[i].band_row != glyphs[k].band_row);
         }
     }
-    TEST_ASSERT_EQUAL_PTR(glyphs[0], nt_font_lookup_glyph(fonts[0], 'A', 0));
-    TEST_ASSERT_EQUAL_PTR(glyphs[4], nt_font_lookup_glyph(fonts[1], 'A', 0));
+    TEST_ASSERT_EQUAL_UINT16(glyphs[0].band_row, nt_font_lookup_glyph(fonts[0], 'A', 0)->band_row);
+    TEST_ASSERT_EQUAL_UINT16(glyphs[4].band_row, nt_font_lookup_glyph(fonts[1], 'A', 0)->band_row);
     for (int i = 0; i < 3; i++) {
         free(blobs[i]);
     }
@@ -908,8 +908,8 @@ void test_measure_cache_keeps_fonts_and_sizes_apart(void) {
         }
         nt_font_test_reset_measure_counters();
         for (uint32_t i = 0; i < 8; i++) {
-            const uint32_t f = (i / 2U) % 2U; /* each measure differs from the last one in the font or in the size, not both */
-            const float size = ((i + 1U) / 2U) % 2U == 0U ? 16.0F : 32.0F;
+            const uint32_t f = (i / 2U) % 2U;                              /* each measure differs from the last one in the font or in the size, not both */
+            const float size = ((i + 1U) / 2U) % 2U == 0U ? 12.0F : 48.0F; /* they differ only in the float exponent */
             TEST_ASSERT_TRUE(fabsf(nt_font_measure(fonts[f], "A", size, 0.0F).width - ((f == 0U ? 0.5F : 0.75F) * size)) < 0.001F);
         }
         TEST_ASSERT_EQUAL_UINT32(hits[c], nt_font_test_measure_cache_hits());

@@ -1611,8 +1611,9 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
     nt_font_measure_entry_t key = {0};
     if (cache_enabled) {
         key = (nt_font_measure_entry_t){.text_hash = nt_hash64((const void *)utf8, (uint32_t)len).value, .font_id = font.id, .size_bits = measure_size_bits(size)};
-        uint32_t h = (uint32_t)key.text_hash ^ (key.font_id * 0x85EBCA6BU) ^ (key.size_bits * 0x9E3779B1U);
-        h ^= h >> 16; /* whole sizes differ only in high float bits */
+        /* Whole sizes differ only in high float bits, so those go down before the multiply and after it. */
+        uint32_t h = (uint32_t)key.text_hash ^ (key.font_id * 0x85EBCA6BU) ^ ((key.size_bits ^ (key.size_bits >> 16)) * 0x9E3779B1U);
+        h ^= h >> 16;
         cached = &s_font.measure_cache[h & (s_font.measure_cache_size - 1U)];
         if (cached->text_hash == key.text_hash && cached->font_id == key.font_id && cached->size_bits == key.size_bits) {
 #ifdef NT_TEST_ACCESS
