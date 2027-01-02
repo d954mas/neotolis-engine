@@ -1048,5 +1048,47 @@
       "raw": 856170,
       "gzip": 149220
     }
+  },
+  {
+    "commit": "6879c10",
+    "date": "2027-01-02T12:28:24Z",
+    "files": {
+      "index.html": {
+        "raw": 1770,
+        "gzip": 1000
+      },
+      "index_simd.wasm": {
+        "raw": 284555,
+        "gzip": 110459
+      },
+      "index.wasm": {
+        "raw": 281760,
+        "gzip": 111402
+      },
+      "index_simd.js": {
+        "raw": 24274,
+        "gzip": 9835
+      },
+      "index.js": {
+        "raw": 24274,
+        "gzip": 9830
+      },
+      "assets/gamepad_showcase.ntpack": {
+        "raw": 545448,
+        "gzip": 27868
+      }
+    },
+    "engine": {
+      "raw": 310599,
+      "gzip": 121294
+    },
+    "resources": {
+      "raw": 545448,
+      "gzip": 27868
+    },
+    "total": {
+      "raw": 856047,
+      "gzip": 149162
+    }
   }
 ]
