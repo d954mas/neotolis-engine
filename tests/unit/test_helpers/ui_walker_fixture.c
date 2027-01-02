@@ -67,7 +67,8 @@ void ui_walker_fixture_init(ui_walker_fixture_t *fx, void *arena, size_t arena_s
     nt_gfx_begin_frame(800, 600);
     nt_resource_init();
     nt_atlas_init(8);
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 16}); /* rich multi-face tests create up to 6 distinct fonts */
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 16, .max_glyphs = 256, .glyph_texels = 1024});
+    nt_font_step();
     nt_material_init(&(nt_material_desc_t){.max_materials = 32});
 
     nt_ui_module_init();
@@ -96,10 +97,7 @@ void ui_walker_fixture_init(ui_walker_fixture_t *fx, void *arena, size_t arena_s
     /* Stub font: valid pool slot, no resource attached. nt_font_valid() is
      * true so walker's contract assert passes, but units_per_em stays 0 so
      * nt_text_renderer_draw_n early-returns before any glyph work. */
-    fx->stub_font = nt_font_create(&(nt_font_create_desc_t){
-        .max_glyphs = 16,
-        .measure_cache_size = 0,
-    });
+    fx->stub_font = nt_font_create();
 
     const nt_ui_create_desc_t desc = nt_ui_create_desc_defaults();
     fx->ctx = nt_ui_create_context(arena, arena_size, &desc);
@@ -175,9 +173,8 @@ nt_font_t ui_walker_fixture_make_real_font(ui_walker_fixture_t *fx) {
     if (fx->real_font_blob == NULL) {
         fx->real_font_blob = nt_test_font_blob(32U, 126U, &fx->real_font_blob_size);
     }
-    const nt_font_t font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 16});
+    const nt_font_t font = nt_font_create();
     nt_font_fill(font, fx->real_font_blob, fx->real_font_blob_size);
-    nt_font_step();
     return font;
 }
 

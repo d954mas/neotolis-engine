@@ -161,8 +161,8 @@ Layout and decoding rules: `shared/include/nt_font_format.h`. What the font does
   TrueType (quadratic) outlines. A font with CFF outlines (most `.otf` files) fails the build. An outline moves in x
   so that the `xMin` of its `glyf` header is the left side bearing of `hmtx`. A composite moves with its last
   `USE_MY_METRICS` component, but keeps its own advance from `hmtx`, as in Chromium and Firefox.
-- **Curve cap.** `NT_FONT_MAX_CURVES_PER_GLYPH` is 511, what one row of the
-  [glyph cache](../render/font.md#bands) holds in the worst case. The builder asserts on a larger glyph and logs its codepoint.
+- **Curve cap.** `NT_FONT_MAX_CURVES_PER_GLYPH` is 511, what the widest row of the
+  [glyph cache](../render/font.md#cache-size) holds in the worst case. The builder asserts on a larger glyph and logs its codepoint.
 - Metrics are font units; `target_units_per_em` rescales all of them together with the outlines and the kerning.
 - **Kerning** comes from the `kern` feature of `GPOS`, in the default language of each script. Only pair lookups count,
   contextual ones are ignored; of a pair only the advance of the left glyph is kept. In a lookup the first subtable with

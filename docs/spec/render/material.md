@@ -111,7 +111,7 @@ A texture whose value is the draw's, not the material's, is a draw texture: the
 caller passes it to `nt_material_apply` next to the material's declarations, and
 the material never declares it. Each renderer owns one fixed name and always uses
 the texture's default sampler (filter is a property of the texture): the sprite
-renderer's atlas page is `u_texture`, the text renderer's font curve texture is
+renderer's atlas page is `u_texture`, the text renderer's curve texture of all fonts is
 `u_curve_texture`, and the skinned mesh draws bind the deformation texture as
 `u_skin_matrices` ([Mesh draws](architecture.md#mesh-draws)). A game drawing its own
 pass with a material passes its per-draw textures (a render target, for instance)

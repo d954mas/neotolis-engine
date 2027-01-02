@@ -2,7 +2,6 @@
 
 #include "core/nt_assert.h"
 #include "font/nt_font.h"
-#include "font/nt_font_hot.h"
 #include "graphics/nt_gfx.h"
 #include "log/nt_log.h"
 #include "material/nt_material.h"
@@ -202,15 +201,15 @@ static void emit_decoration_quad(const float model[16], float x0, float y0, floa
 // #endregion
 
 // #region Record
-/* The font's curve texture is a draw texture. */
-static void record_state(nt_font_t font) {
-    const nt_gfx_texture_binding_t curve = {.name = s_text.curve_name, .texture = nt_font_get_curve_texture(font), .sampler = NT_SAMPLER_DEFAULT};
+/* The curve texture of all fonts is a draw texture. */
+static void record_state(void) {
+    const nt_gfx_texture_binding_t curve = {.name = s_text.curve_name, .texture = nt_font_get_curve_texture(), .sampler = NT_SAMPLER_DEFAULT};
     nt_material_apply(s_text.current.material, &curve, 1);
     nt_gfx_bind_vertex_input(s_text.vertex_input);
 }
 
 /* Indices are written once the quad count is known; a run that emitted nothing records nothing. */
-static void draw_run(nt_font_t font) {
+static void draw_run(void) {
     const uint32_t quads = s_text.run.quads;
     if (quads == 0) {
         return;
@@ -229,7 +228,7 @@ static void draw_run(nt_font_t font) {
         idx[5] = v;
         idx += 6;
     }
-    record_state(font);
+    record_state();
     nt_gfx_draw_indexed(offset / 4U, quads * 6U, quads * 4U);
 }
 // #endregion
@@ -239,8 +238,8 @@ static void draw_run(nt_font_t font) {
  * once per active pass (shadow, outline, fill), grouped and never interleaved: per-glyph interleave
  * breaks premultiplied-alpha compositing when glyphs overlap. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void emit_glyph_pass(const nt_text_style_t *style, const uint8_t *p, const uint8_t *end, const float model[16], float scale, float line_advance, nt_font_slot_t *slot, int16_t key_offset,
-                            uint32_t color, float off_x, float off_y) {
+static void emit_glyph_pass(const nt_text_style_t *style, const uint8_t *p, const uint8_t *end, const float model[16], float scale, float line_advance, int16_t key_offset, uint32_t color, float off_x,
+                            float off_y) {
     uint32_t state = NT_UTF8_ACCEPT;
     uint32_t codepoint = 0;
     uint16_t prev_row = 0;
@@ -269,8 +268,8 @@ static void emit_glyph_pass(const nt_text_style_t *style, const uint8_t *p, cons
         if (had_glyph_on_line) {
             pen_x += style->letter_tracking;
         }
-        const nt_glyph_cache_entry_t *g = nt_font_lookup_glyph_offset(slot, codepoint, key_offset);
-        pen_x += (float)nt_font_get_kern_in_slot(slot, prev_row, g->kern_column) * scale;
+        const nt_glyph_cache_entry_t *g = nt_font_lookup_glyph(style->font, codepoint, key_offset);
+        pen_x += (float)nt_font_get_kern(style->font, prev_row, g->kern_column) * scale;
         if (g->bbox_x1 > g->bbox_x0) {
             emit_quad(g, model, scale, pen_x + off_x, pen_y + off_y, color);
         }
@@ -297,8 +296,8 @@ static void emit_line_deco_quads(const nt_text_style_t *style, const float model
 }
 
 /* Walk the run once (advance only) to find each line's pixel extent, then emit its decoration quads. */
-static void emit_line_decorations(const nt_text_style_t *style, const uint8_t *p, const uint8_t *end, const float model[16], float scale, float line_advance, nt_font_slot_t *slot,
-                                  nt_font_metrics_t metrics, int16_t key_offset) {
+static void emit_line_decorations(const nt_text_style_t *style, const uint8_t *p, const uint8_t *end, const float model[16], float scale, float line_advance, nt_font_metrics_t metrics,
+                                  int16_t key_offset) {
     uint32_t state = NT_UTF8_ACCEPT;
     uint32_t codepoint = 0;
     uint16_t prev_row = 0;
@@ -331,8 +330,8 @@ static void emit_line_decorations(const nt_text_style_t *style, const uint8_t *p
             pen_x += style->letter_tracking;
         }
         /* advance is weight-independent; reuse the fill variant (resident from the fill pass) so no extra variant is warmed */
-        const nt_glyph_cache_entry_t *g = nt_font_lookup_glyph_offset(slot, codepoint, key_offset);
-        pen_x += (float)nt_font_get_kern_in_slot(slot, prev_row, g->kern_column) * scale;
+        const nt_glyph_cache_entry_t *g = nt_font_lookup_glyph(style->font, codepoint, key_offset);
+        pen_x += (float)nt_font_get_kern(style->font, prev_row, g->kern_column) * scale;
         pen_x += (float)g->advance * scale;
         prev_row = g->kern_row;
         had_glyph_on_line = true;
@@ -372,16 +371,13 @@ void nt_text_renderer_draw_n(const nt_text_style_t *style, const float model[16]
         NT_GFX_NOTE("text", NT_NOTE_STR("material", s_text.current.info->label), NT_NOTE_U32("font", style->font.id), NT_NOTE_STR("drop", "font not loaded"));
         return; /* the font was never filled */
     }
-    if (!nt_gfx_texture_ready(nt_font_get_curve_texture(style->font))) {
+    if (!nt_gfx_texture_ready(nt_font_get_curve_texture())) {
         NT_GFX_NOTE("text", NT_NOTE_STR("material", s_text.current.info->label), NT_NOTE_U32("font", style->font.id), NT_NOTE_STR("drop", "font texture not ready"));
         return;
     }
     NT_GFX_NOTE("text", NT_NOTE_STR("material", s_text.current.info->label), NT_NOTE_U32("font", style->font.id));
     const float size = style->size;
     float scale = size / (float)metrics.units_per_em;
-
-    nt_font_slot_t *slot = nt_font_get_slot(style->font);
-    NT_ASSERT(slot != NULL);
 
     /* Fold synthetic-oblique into the model once (constant for the whole call): col0/col1 of the already
      * Y-flipped model ARE the text-local axes, so out.col1 += oblique*col0 leans x by oblique*y about the
@@ -429,20 +425,20 @@ void nt_text_renderer_draw_n(const nt_text_style_t *style, const float model[16]
      * keeps it: triangles of a draw blend in index order. */
     s_text.run.quads = 0;
     if (shadow_active) {
-        emit_glyph_pass(style, p, end, m, scale, line_advance, slot, outline_key, style->shadow_color, style->shadow_dx * size, style->shadow_dy * size);
+        emit_glyph_pass(style, p, end, m, scale, line_advance, outline_key, style->shadow_color, style->shadow_dx * size, style->shadow_dy * size);
     }
 #if NT_FONT_EMBOLDEN_ENABLED
     if (outline_active) {
-        emit_glyph_pass(style, p, end, m, scale, line_advance, slot, outline_key, style->outline_color, 0.0F, 0.0F);
+        emit_glyph_pass(style, p, end, m, scale, line_advance, outline_key, style->outline_color, 0.0F, 0.0F);
     }
 #endif
-    emit_glyph_pass(style, p, end, m, scale, line_advance, slot, fill_key, style->color, 0.0F, 0.0F);
+    emit_glyph_pass(style, p, end, m, scale, line_advance, fill_key, style->color, 0.0F, 0.0F);
 
     /* Underline/strike sentinel quads last (on top of fill), one continuous quad per line. */
     if (style->underline || style->strikethrough) {
-        emit_line_decorations(style, p, end, m, scale, line_advance, slot, metrics, fill_key);
+        emit_line_decorations(style, p, end, m, scale, line_advance, metrics, fill_key);
     }
-    draw_run(style->font);
+    draw_run();
 }
 
 void nt_text_renderer_draw(const nt_text_style_t *style, const float model[16], const char *utf8) { nt_text_renderer_draw_n(style, model, utf8, utf8 ? strlen(utf8) : 0U); }

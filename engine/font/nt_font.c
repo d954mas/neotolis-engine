@@ -1,6 +1,4 @@
 #include "font/nt_font.h"
-#include "font/nt_font_hot.h"
-#include "font/nt_font_internal.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -18,14 +16,62 @@
 
 /* ---- Module state ---- */
 
+/* Sentinel for ascii_glyph_idx[] — codepoint absent from the font. */
+#define NT_FONT_ASCII_IDX_NONE ((uint16_t)0xFFFFU)
+
+typedef struct {
+    uint32_t font_id; /* the key: font_id, codepoint, key_offset */
+    uint32_t codepoint;
+    uint32_t lru_frame;
+    int16_t key_offset;
+    nt_glyph_cache_entry_t entry;
+} nt_font_cache_slot_t;
+_Static_assert(sizeof(nt_font_cache_slot_t) == 32, "two cache slots per 64-byte cache line");
+
+typedef struct {
+    uint64_t text_hash;
+    uint32_t font_id; /* 0 = empty */
+    uint32_t size_bits;
+    nt_text_size_t value;
+} nt_font_measure_entry_t;
+
+typedef struct {
+    nt_font_metrics_t metrics;
+    nt_glyph_cache_entry_t tofu; /* made by the first fill */
+
+    uint8_t *data; /* one owned payload; each fill merges into its sorted glyph table */
+    uint32_t data_size;
+
+    /* For codepoint < 128, ascii_glyph_idx[cp] is the glyph position in data. NONE = absent. */
+    uint16_t ascii_glyph_idx[128];
+} nt_font_slot_t;
+
+typedef struct {
+    nt_pool_t pool;
+    nt_font_slot_t *slots; /* [capacity+1], index 0 reserved */
+
+    /* One glyph cache for all fonts. */
+    nt_font_cache_slot_t *cache; /* [max_glyphs] */
+    uint16_t *hash_table;        /* key → cache slot+1 (0 = empty), POT */
+    uint16_t hash_table_size;
+    uint16_t max_glyphs;
+    uint16_t glyph_texels;
+    uint16_t fill;              /* slots [0, fill) were taken since the last clear; later ones are unused */
+    nt_texture_t curve_texture; /* RGBA16F, glyph_texels x max_glyphs: row i = cache slot i */
+
+    nt_font_measure_entry_t *measure_cache; /* [measure_cache_size], direct-mapped; NULL when the size is 0 */
+    uint16_t measure_cache_size;
+
+    bool initialized;
+#ifdef NT_TEST_ACCESS
+    uint32_t test_measure_cache_hits;
+    uint32_t test_measure_cache_misses;
+#endif
+} nt_font_state_t;
+
 static nt_font_state_t s_font;
 /* Outside s_font so init/shutdown never repeat an epoch a UI context already saw. */
 static uint32_t s_font_epoch;
-
-/* Forward declarations for internal helpers used before their definitions. */
-static void measure_cache_clear(nt_font_slot_t *slot);
-static void clear_glyph_cache(nt_font_slot_t *slot);
-static void generate_tofu(nt_font_slot_t *slot);
 
 /* ---- Internal helpers ---- */
 
@@ -34,7 +80,10 @@ static nt_font_slot_t *get_slot(nt_font_t font) {
     return &s_font.slots[idx];
 }
 
-/* ---- Codepoint hash table (open addressing) ---- */
+/* Curves of a glyph that fit a row at one band: 1 header texel, then at most 4 per curve. */
+static uint16_t max_curves(void) { return (uint16_t)((s_font.glyph_texels - 1U) / 4U); }
+
+/* ---- Glyph hash table (open addressing) ---- */
 
 /* Round up to next power of two */
 static uint16_t next_pot16(uint16_t v) {
@@ -46,81 +95,62 @@ static uint16_t next_pot16(uint16_t v) {
     return (uint16_t)(v + 1);
 }
 
-/* fmix32(cp ^ off*golden) & mask. MUST be identical in lookup/insert/remove
- * (incl. the backshift home recompute) or probe chains corrupt on eviction. */
-static inline uint16_t key_home(uint16_t mask, uint32_t cp, int16_t off) {
-    uint32_t h = cp ^ ((uint32_t)(int32_t)off * 0x9E3779B1U);
-    h ^= h >> 16;
-    h *= 0x7FEB352DU;
-    h ^= h >> 15;
-    return (uint16_t)(h & mask);
+/* Where a key's probe chain starts. Each part has its own multiplier, or the same letters of several fonts share cells. */
+static uint16_t key_home(uint32_t font_id, uint32_t codepoint, int16_t key_offset) {
+    const uint32_t h = (codepoint * 0x9E3779B1U) + (font_id * 0x85EBCA6BU) + ((uint32_t)key_offset * 0xC2B2AE35U);
+    return (uint16_t)((h ^ (h >> 16)) & (s_font.hash_table_size - 1U));
 }
 
-/* Lookup: returns pointer to cache entry for (codepoint, key_offset), or NULL on miss */
-static nt_font_cache_slot_t *hash_lookup(nt_font_slot_t *slot, uint32_t codepoint, int16_t key_offset) {
-    uint16_t mask = (uint16_t)(slot->hash_table_size - 1);
-    uint16_t pos = key_home(mask, codepoint, key_offset);
-    for (;;) {
-        uint16_t val = slot->hash_table[pos];
+static uint16_t slot_home(const nt_font_cache_slot_t *cs) { return key_home(cs->font_id, cs->codepoint, cs->key_offset); }
+
+static uint16_t next_cell(uint16_t pos) { return (uint16_t)((pos + 1U) & (s_font.hash_table_size - 1U)); }
+
+/* NULL on a miss. */
+static nt_font_cache_slot_t *hash_lookup(uint32_t font_id, uint32_t codepoint, int16_t key_offset) {
+    for (uint16_t pos = key_home(font_id, codepoint, key_offset);; pos = next_cell(pos)) {
+        const uint16_t val = s_font.hash_table[pos];
         if (val == 0) {
             return NULL;
         }
-        nt_font_cache_slot_t *cs = &slot->cache[val - 1];
-        if (cs->entry.codepoint == codepoint && cs->key_offset == key_offset) {
+        nt_font_cache_slot_t *cs = &s_font.cache[val - 1];
+        if (cs->codepoint == codepoint && cs->font_id == font_id && cs->key_offset == key_offset) {
             return cs;
         }
-        pos = (uint16_t)((pos + 1) & mask);
     }
 }
 
-/* Insert: slot_idx is index into cache[]; the slot's entry.codepoint + key_offset are already set */
-static void hash_insert(nt_font_slot_t *slot, uint32_t codepoint, int16_t key_offset, uint16_t slot_idx) {
-    uint16_t mask = (uint16_t)(slot->hash_table_size - 1);
-    uint16_t pos = key_home(mask, codepoint, key_offset);
-    for (;;) {
-        if (slot->hash_table[pos] == 0) {
-            slot->hash_table[pos] = (uint16_t)(slot_idx + 1);
-            return;
-        }
-        pos = (uint16_t)((pos + 1) & mask);
+/* The cache slot already holds its key. */
+static void hash_insert(uint16_t cache_idx) {
+    uint16_t pos = slot_home(&s_font.cache[cache_idx]);
+    while (s_font.hash_table[pos] != 0) {
+        pos = next_cell(pos);
     }
+    s_font.hash_table[pos] = (uint16_t)(cache_idx + 1);
 }
 
-/* Remove one (codepoint, key_offset) entry with backshift to keep probe chains intact.
- * Called by take_slot before clearing the cache slot — O(cluster) instead of O(N) rebuild. */
-static void hash_remove(nt_font_slot_t *slot, uint32_t codepoint, int16_t key_offset) {
-    uint16_t mask = (uint16_t)(slot->hash_table_size - 1);
-    uint16_t pos = key_home(mask, codepoint, key_offset);
-
-    /* Find the entry */
-    for (;;) {
-        if (slot->hash_table[pos] == 0) {
-            return; /* not found — nothing to remove */
-        }
-        uint16_t idx = (uint16_t)(slot->hash_table[pos] - 1);
-        if (slot->cache[idx].entry.codepoint == codepoint && slot->cache[idx].key_offset == key_offset) {
-            break;
-        }
-        pos = (uint16_t)((pos + 1) & mask);
+/* Called before the cache slot is overwritten. Backshift keeps probe chains intact: O(cluster) instead of an O(N) rebuild. */
+static void hash_remove(uint16_t cache_idx) {
+    uint16_t pos = slot_home(&s_font.cache[cache_idx]);
+    while (s_font.hash_table[pos] != cache_idx + 1) {
+        NT_ASSERT(s_font.hash_table[pos] != 0 && "a taken cache slot is always in the hash table");
+        pos = next_cell(pos);
     }
 
-    /* Backshift: move subsequent entries back to fill the gap */
     uint16_t empty = pos;
     for (;;) {
-        pos = (uint16_t)((pos + 1) & mask);
-        if (slot->hash_table[pos] == 0) {
+        pos = next_cell(pos);
+        if (s_font.hash_table[pos] == 0) {
             break; /* end of cluster */
         }
-        uint16_t idx = (uint16_t)(slot->hash_table[pos] - 1);
-        uint16_t home = key_home(mask, slot->cache[idx].entry.codepoint, slot->cache[idx].key_offset);
+        const uint16_t home = slot_home(&s_font.cache[s_font.hash_table[pos] - 1]);
         /* Check if this entry's home is at or before the empty slot (wrapping) */
         bool should_move = (empty <= pos) ? (home <= empty || home > pos) : (home <= empty && home > pos);
         if (should_move) {
-            slot->hash_table[empty] = slot->hash_table[pos];
+            s_font.hash_table[empty] = s_font.hash_table[pos];
             empty = pos;
         }
     }
-    slot->hash_table[empty] = 0;
+    s_font.hash_table[empty] = 0;
 }
 
 /* ---- Glyph bsearch comparator ---- */
@@ -165,11 +195,11 @@ static uint64_t outlines_offset(const NtFontAssetHeader *hdr) {
     return sizeof(*hdr) + ((uint64_t)hdr->glyph_count * sizeof(NtFontGlyphEntry)) + ((uint64_t)hdr->kern_rows * hdr->kern_columns * sizeof(int16_t));
 }
 
-int16_t nt_font_get_kern_in_slot(const nt_font_slot_t *slot, uint16_t row, uint16_t column) {
+int16_t nt_font_get_kern(nt_font_t font, uint16_t row, uint16_t column) {
     if (row == 0 || column == 0) {
         return 0;
     }
-    const NtFontAssetHeader *hdr = (const NtFontAssetHeader *)slot->data;
+    const NtFontAssetHeader *hdr = (const NtFontAssetHeader *)get_slot(font)->data;
     return kern_matrix(hdr)[((size_t)(row - 1U) * hdr->kern_columns) + (column - 1U)];
 }
 
@@ -180,40 +210,27 @@ static uint32_t frame_now(void) { return (uint32_t)g_nt_gfx.counters.frame_seque
 
 /* A never-used slot, else the least recently used one not looked up this gfx frame: this frame's recorded
  * draws still sample those rows. UINT16_MAX when all are in use. */
-static uint16_t take_slot(nt_font_slot_t *slot) {
-    if (slot->fill < slot->max_glyphs) {
-        return slot->fill++; /* a taken slot is always filled: upload cannot fail */
+static uint16_t take_slot(void) {
+    if (s_font.fill < s_font.max_glyphs) {
+        return s_font.fill++; /* a taken slot is always filled: upload cannot fail */
     }
     uint16_t victim = UINT16_MAX;
     uint32_t max_age = 0;
-    for (uint16_t i = 1; i < slot->max_glyphs; i++) {          /* slot 0 is tofu */
-        uint32_t age = frame_now() - slot->cache[i].lru_frame; /* unsigned wrap-safe */
+    for (uint16_t i = 0; i < s_font.max_glyphs; i++) {
+        uint32_t age = frame_now() - s_font.cache[i].lru_frame; /* unsigned wrap-safe */
         if (age > max_age) {
             max_age = age;
             victim = i;
         }
     }
     if (victim != UINT16_MAX) {
-        hash_remove(slot, slot->cache[victim].entry.codepoint, slot->cache[victim].key_offset);
-        memset(&slot->cache[victim], 0, sizeof(nt_font_cache_slot_t));
+        hash_remove(victim);
     }
     return victim;
 }
 
 /* One glyph's curve row for upload (no CPU mirror). RGBA16F: 4 uint16 per texel. */
 static uint16_t s_curve_upload[(size_t)NT_FONT_GLYPH_TEXELS * 4];
-
-/* Only nt_font_step calls this, before any text, so no recorded draw references the wiped slots. */
-static void clear_glyph_cache(nt_font_slot_t *slot) {
-    memset(slot->cache, 0, (size_t)slot->max_glyphs * sizeof(nt_font_cache_slot_t));
-    memset(slot->hash_table, 0, (size_t)slot->hash_table_size * sizeof(uint16_t));
-    slot->fill = 1;
-}
-
-/* ---- Tofu ---- */
-
-/* NULL until fill or texture recovery generates tofu from metrics and a ready texture. */
-static const nt_glyph_cache_entry_t *tofu_entry(const nt_font_slot_t *slot) { return slot->cache[0].entry.is_tofu ? &slot->cache[0].entry : NULL; }
 
 /* ---- Decode contours and upload glyph to GPU ---- */
 
@@ -255,7 +272,7 @@ static inline int16_t clamp_i16(float v) {
 }
 
 /* Emit one quadratic curve to the output buffer */
-/* Set when emit_curve drops a curve: only an emboldened outline can outgrow the builder's curve cap. */
+/* Set when emit_curve drops a curve: only an emboldened outline can outgrow the row. */
 static bool s_decode_truncated;
 
 static inline void emit_curve(nt_curve_t *curves, uint16_t *total, uint16_t max_c, float p0x, float p0y, float p1x, float p1y, float p2x, float p2y) {
@@ -976,7 +993,7 @@ static uint16_t decode_contours(const uint8_t *contour_data, nt_curve_t *curves,
 /* Upload a glyph into row cache_idx of the curve texture and fill the entry. The row starts with one header
  * texel per band, (y_start, y_count, x_start, x_count) in texels/curves, then the band-sorted curves. */
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-static void upload_glyph(nt_font_slot_t *slot, uint16_t cache_idx, const NtFontGlyphEntry *glyph, const nt_curve_t *curves, uint16_t curve_count, int16_t key_offset) {
+static void upload_glyph(uint32_t font_id, uint16_t cache_idx, const NtFontGlyphEntry *glyph, const nt_curve_t *curves, uint16_t curve_count, int16_t key_offset) {
     float bbox_y0 = (float)glyph->bbox_y0;
     float bbox_y1 = (float)glyph->bbox_y1;
     float bbox_x0 = (float)glyph->bbox_x0;
@@ -1024,8 +1041,7 @@ static void upload_glyph(nt_font_slot_t *slot, uint16_t cache_idx, const NtFontG
     }
     // #region Count Y-band and X-band curve pairs, dropping bands until the glyph fits its row
     /* More bands mean fewer curves per pixel and cost only texels of the already reserved row, so a glyph
-     * starts at the maximum. With one band it needs 1 header texel plus at most 4 per curve, and the
-     * builder caps curves at (NT_FONT_GLYPH_TEXELS - 1) / 4, so the loop always ends. */
+     * starts at the maximum. max_curves() fit at one band, so the loop always ends. */
     uint8_t bands = NT_FONT_MAX_BANDS;
     float band_height;
     float band_width;
@@ -1067,14 +1083,14 @@ static void upload_glyph(nt_font_slot_t *slot, uint16_t cache_idx, const NtFontG
             x_total += xband_counts[b];
         }
         needed_texels = bands + ((y_total + x_total) * 2);
-        if (needed_texels <= NT_FONT_GLYPH_TEXELS) {
+        if (needed_texels <= s_font.glyph_texels) {
             break;
         }
-        NT_ASSERT(bands > 1 && "one band always fits: the builder caps curves per glyph");
+        NT_ASSERT(bands > 1 && "one band always fits max_curves()");
         bands = (uint8_t)(bands / 2);
     }
     if (bands != NT_FONT_MAX_BANDS) {
-        NT_LOG_WARN_ONCE("font: U+%04X overflows its glyph slot at %u bands -- drawn with %u (slower shader)", glyph->codepoint, NT_FONT_MAX_BANDS, bands);
+        NT_LOG_WARN_ONCE("font: U+%04X overflows glyph_texels %u at %u bands -- drawn with %u (slower shader)", glyph->codepoint, s_font.glyph_texels, NT_FONT_MAX_BANDS, bands);
     }
     // #endregion
 
@@ -1172,80 +1188,56 @@ static void upload_glyph(nt_font_slot_t *slot, uint16_t cache_idx, const NtFontG
         s_curve_upload[(b * 4U) + 2] = nt_f32_to_f16((float)xband_offsets[b]);
         s_curve_upload[(b * 4U) + 3] = nt_f32_to_f16((float)xband_counts[b]);
     }
-    nt_gfx_update_texture(slot->curve_texture, (nt_texture_rect_t){.y = cache_idx, .w = (uint16_t)needed_texels, .h = 1}, s_curve_upload);
+    nt_gfx_update_texture(s_font.curve_texture, (nt_texture_rect_t){.y = cache_idx, .w = (uint16_t)needed_texels, .h = 1}, s_curve_upload);
 
     // #region Fill cache entry
-    nt_font_cache_slot_t *cs = &slot->cache[cache_idx];
-    cs->entry.codepoint = glyph->codepoint;
-    cs->entry.curve_count = (uint16_t)(y_total + x_total);
-    cs->entry.band_row = cache_idx;
-    cs->entry.band_count = bands;
-    cs->entry.advance = glyph->advance;
-    cs->entry.kern_row = glyph->kern_row;
-    cs->entry.kern_column = glyph->kern_column;
-    if (key_offset != 0) {
-        cs->entry.bbox_x0 = clamp_i16(bbox_x0);
-        cs->entry.bbox_y0 = clamp_i16(bbox_y0);
-        cs->entry.bbox_x1 = clamp_i16(bbox_x1);
-        cs->entry.bbox_y1 = clamp_i16(bbox_y1);
-    } else {
-        cs->entry.bbox_x0 = glyph->bbox_x0;
-        cs->entry.bbox_y0 = glyph->bbox_y0;
-        cs->entry.bbox_x1 = glyph->bbox_x1;
-        cs->entry.bbox_y1 = glyph->bbox_y1;
-    }
-    cs->key_offset = key_offset;
-    cs->lru_frame = frame_now();
+    s_font.cache[cache_idx] = (nt_font_cache_slot_t){
+        .font_id = font_id,
+        .codepoint = glyph->codepoint,
+        .lru_frame = frame_now(),
+        .key_offset = key_offset,
+        .entry = {.band_row = cache_idx,
+                  .band_count = bands,
+                  .advance = glyph->advance,
+                  .bbox_x0 = clamp_i16(bbox_x0),
+                  .bbox_y0 = clamp_i16(bbox_y0),
+                  .bbox_x1 = clamp_i16(bbox_x1),
+                  .bbox_y1 = clamp_i16(bbox_y1),
+                  .kern_row = glyph->kern_row,
+                  .kern_column = glyph->kern_column},
+    };
     // #endregion
 }
 
-/* Tofu is a rectangle outline in slot 0, which LRU never takes. */
-static void generate_tofu(nt_font_slot_t *slot) {
-    if (slot->cache[0].entry.is_tofu || slot->data == NULL || !nt_gfx_texture_ready(slot->curve_texture)) {
-        return;
-    }
-    const int16_t w = (int16_t)(slot->metrics.units_per_em / 2);
-    const float fw = (float)w;
-    const float y0 = (float)slot->metrics.descent;
-    const float y1 = (float)slot->metrics.ascent;
-    const float ym = (y0 + y1) * 0.5F;
-    const nt_curve_t box[4] = {/* lines as degenerate quadratics: p1 = midpoint */
-                               {0, y0, fw * 0.5F, y0, fw, y0},
-                               {fw, y0, fw, ym, fw, y1},
-                               {fw, y1, fw * 0.5F, y1, 0, y1},
-                               {0, y1, 0, ym, 0, y0}};
-    const NtFontGlyphEntry glyph = {.codepoint = 0xFFFFFFFFU, .advance = w, .bbox_y0 = slot->metrics.descent, .bbox_x1 = w, .bbox_y1 = slot->metrics.ascent, .curve_count = 4};
-    upload_glyph(slot, 0, &glyph, box, 4, 0);
-    slot->cache[0].entry.is_tofu = true;
-}
-
 /* ---- Lifecycle ---- */
-
-static void create_font_textures(nt_font_slot_t *slot) {
-    slot->curve_texture = nt_gfx_make_texture(&(nt_texture_desc_t){
-        .width = NT_FONT_GLYPH_TEXELS,
-        .height = slot->max_glyphs,
-        .format = NT_TEXTURE_FORMAT_RGBA16F,
-        .min_filter = NT_FILTER_NEAREST,
-        .mag_filter = NT_FILTER_NEAREST,
-        .wrap_u = NT_WRAP_CLAMP_TO_EDGE,
-        .wrap_v = NT_WRAP_CLAMP_TO_EDGE,
-        .label = "font_curve",
-    });
-}
-
-static void destroy_font_textures(nt_font_slot_t *slot) { nt_gfx_destroy_texture(slot->curve_texture); }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void nt_font_init(const nt_font_desc_t *desc) {
     NT_ASSERT(!s_font.initialized);
     NT_ASSERT(desc);
     NT_ASSERT(desc->max_fonts > 0);
+    /* 2048 rows is the WebGL2 guaranteed MAX_TEXTURE_SIZE. */
+    NT_ASSERT(desc->max_glyphs > 0 && desc->max_glyphs <= 2048 && "max_glyphs: 1..2048 texture rows");
+    NT_ASSERT(desc->glyph_texels >= 5 && desc->glyph_texels <= NT_FONT_GLYPH_TEXELS && "glyph_texels: 5 (one curve)..2048");
+    NT_ASSERT((desc->measure_cache_size & (desc->measure_cache_size - 1U)) == 0U && "measure_cache_size must be power-of-two");
 
     nt_pool_init(&s_font.pool, desc->max_fonts);
-
     s_font.slots = (nt_font_slot_t *)calloc((size_t)desc->max_fonts + 1, sizeof(nt_font_slot_t));
     NT_ASSERT(s_font.slots);
+
+    s_font.max_glyphs = desc->max_glyphs;
+    s_font.glyph_texels = desc->glyph_texels;
+    s_font.cache = (nt_font_cache_slot_t *)calloc(desc->max_glyphs, sizeof(nt_font_cache_slot_t));
+    NT_ASSERT(s_font.cache);
+    s_font.hash_table_size = next_pot16((uint16_t)(desc->max_glyphs * 2)); /* load factor ≤ 0.5 */
+    s_font.hash_table = (uint16_t *)calloc(s_font.hash_table_size, sizeof(uint16_t));
+    NT_ASSERT(s_font.hash_table);
+
+    if (desc->measure_cache_size != 0) {
+        s_font.measure_cache_size = desc->measure_cache_size;
+        s_font.measure_cache = (nt_font_measure_entry_t *)calloc(desc->measure_cache_size, sizeof(nt_font_measure_entry_t));
+        NT_ASSERT(s_font.measure_cache);
+    }
 
     s_font.initialized = true;
 }
@@ -1254,125 +1246,59 @@ void nt_font_shutdown(void) {
     if (!s_font.initialized) {
         return;
     }
-    // #region Per-slot cleanup
     for (uint32_t i = 1; i <= s_font.pool.capacity; i++) {
-        if (!nt_pool_slot_alive(&s_font.pool, i)) {
-            continue;
-        }
-        nt_font_slot_t *slot = &s_font.slots[i];
-        free(slot->data);
-        free(slot->cache);
-        free(slot->hash_table);
-        free(slot->measure_cache.key_hashes); /* SoA base — frees all 4 sub-arrays; NULL-safe */
-        destroy_font_textures(slot);
+        free(s_font.slots[i].data); /* NULL for a free slot */
     }
-    // #endregion
     free(s_font.slots);
+    free(s_font.cache);
+    free(s_font.hash_table);
+    free(s_font.measure_cache);
+    nt_gfx_destroy_texture(s_font.curve_texture);
     nt_pool_shutdown(&s_font.pool);
     memset(&s_font, 0, sizeof(s_font));
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
 void nt_font_step(void) {
     NT_ASSERT(s_font.initialized);
-
-    // #region Context restore: re-create GPU textures
-    /* Derived from the textures, not latched on context_restored, so a rebuild
+    /* Derived from the texture, not latched on context_restored, so a rebuild
      * that fails is retried by every later step until it succeeds. */
-    if (!g_nt_gfx.context_lost) {
-        for (uint32_t i = 1; i <= s_font.pool.capacity; i++) {
-            if (!nt_pool_slot_alive(&s_font.pool, i)) {
-                continue;
-            }
-            nt_font_slot_t *slot = &s_font.slots[i];
-            if (nt_gfx_texture_ready(slot->curve_texture)) {
-                continue;
-            }
-            destroy_font_textures(slot);
-            create_font_textures(slot);
-            clear_glyph_cache(slot); /* textures recreated — old cache entries point at stale GPU regions */
-            generate_tofu(slot);
-        }
+    if (g_nt_gfx.context_lost || nt_gfx_texture_ready(s_font.curve_texture)) {
+        return;
     }
-    // #endregion
+    nt_gfx_destroy_texture(s_font.curve_texture);
+    s_font.curve_texture = nt_gfx_make_texture(&(nt_texture_desc_t){
+        .width = s_font.glyph_texels,
+        .height = s_font.max_glyphs,
+        .format = NT_TEXTURE_FORMAT_RGBA16F,
+        .min_filter = NT_FILTER_NEAREST,
+        .mag_filter = NT_FILTER_NEAREST,
+        .wrap_u = NT_WRAP_CLAMP_TO_EDGE,
+        .wrap_v = NT_WRAP_CLAMP_TO_EDGE,
+        .label = "font_curve",
+    });
+    /* The new texture is empty. No text of this frame is recorded yet, so no draw references a wiped slot. */
+    memset(s_font.hash_table, 0, (size_t)s_font.hash_table_size * sizeof(uint16_t));
+    s_font.fill = 0;
 }
 
 /* ---- Create / Destroy / Valid ---- */
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-nt_font_t nt_font_create(const nt_font_create_desc_t *desc) {
+nt_font_t nt_font_create(void) {
     NT_ASSERT(s_font.initialized);
-    NT_ASSERT(desc);
-
-    /* 2048 rows is the WebGL2 guaranteed MAX_TEXTURE_SIZE; slot 0 holds tofu. */
-    NT_ASSERT(desc->max_glyphs > 1 && desc->max_glyphs <= 2048 && "max_glyphs: tofu + glyphs, at most 2048 texture rows");
 
     uint32_t id = nt_pool_alloc(&s_font.pool);
     NT_ASSERT(id != 0 && "font pool full -- increase max_fonts");
 
-    uint32_t slot_index = nt_pool_slot_index(id);
-    nt_font_slot_t *slot = &s_font.slots[slot_index];
+    nt_font_slot_t *slot = &s_font.slots[nt_pool_slot_index(id)];
     memset(slot, 0, sizeof(*slot));
-
-    /* ASCII fast-path index — sentinel-fill before any fill.
-     * memset(slot, 0) zeros it, but 0 is a legitimate glyph index, so we
-     * need to explicitly set NT_FONT_ASCII_IDX_NONE on every entry. */
+    /* 0 is a legitimate glyph index, so absence needs its own value. */
     for (size_t i = 0; i < (sizeof(slot->ascii_glyph_idx) / sizeof(slot->ascii_glyph_idx[0])); i++) {
         slot->ascii_glyph_idx[i] = NT_FONT_ASCII_IDX_NONE;
     }
-
-    /* Measure cache — heap-allocated per-font as a single SoA block sized via
-     * desc->measure_cache_size. 0 disables the cache entirely (measure_n
-     * always runs the full compute path). Non-zero must be power-of-two for
-     * the `key_hash & mask` indexing.
-     *
-     * Layout in one calloc'd block (ordered by descending alignment so each
-     * sub-array starts properly aligned given calloc's max-align return):
-     *   [ key_hashes : N × 8 B ][ size_bits : N × 4 B ][ values : N × 8 B ][ valid : N × 1 B ]
-     * Total 21 N bytes; free via key_hashes (the base pointer). */
-    if (desc->measure_cache_size != 0U) {
-        const uint32_t cache_size = desc->measure_cache_size;
-        NT_ASSERT((cache_size & (cache_size - 1U)) == 0U && "measure_cache_size must be power-of-two");
-        NT_ASSERT(cache_size <= 32768U && "measure_cache_size exceeds the 32768 POT cap (uint16_t-sized field)");
-        const size_t per_entry_bytes = NT_FONT_MEASURE_CACHE_ENTRY_BYTES;
-        uint8_t *block = (uint8_t *)calloc((size_t)cache_size, per_entry_bytes);
-        NT_ASSERT(block != NULL);
-        /* Partition the byte block into 4 type-cast sub-arrays. Calloc returns
-         * memory aligned for any object type (8 B on x64), so the first array
-         * (uint64_t) is correctly aligned; the others follow the size of the
-         * preceding sub-array (8N, then 8N+4N, then 8N+4N+8N) and stay aligned
-         * because each multiplier is a multiple of the next type's alignment. */
-        /* NOLINTNEXTLINE(bugprone-casting-through-void) */
-        slot->measure_cache.key_hashes = (uint64_t *)(void *)block;
-        /* NOLINTNEXTLINE(bugprone-casting-through-void) */
-        slot->measure_cache.size_bits = (uint32_t *)(void *)(block + ((size_t)cache_size * sizeof(uint64_t)));
-        /* NOLINTNEXTLINE(bugprone-casting-through-void) */
-        slot->measure_cache.values = (nt_text_size_t *)(void *)(block + ((size_t)cache_size * (sizeof(uint64_t) + sizeof(uint32_t))));
-        slot->measure_cache.valid = block + ((size_t)cache_size * (sizeof(uint64_t) + sizeof(uint32_t) + sizeof(nt_text_size_t)));
-        slot->measure_cache_size = cache_size;
-        slot->measure_cache_mask = cache_size - 1U;
-    }
-
-    // #region Store config
-    slot->max_glyphs = desc->max_glyphs;
-    slot->fill = 1;
-    // #endregion
-
-    create_font_textures(slot);
-
-    // #region Allocate cache, hash table
-    slot->cache = (nt_font_cache_slot_t *)calloc(desc->max_glyphs, sizeof(nt_font_cache_slot_t));
-    NT_ASSERT(slot->cache);
-
-    /* Codepoint hash table: POT size, load factor ≤ 0.5 */
-    slot->hash_table_size = next_pot16((uint16_t)(desc->max_glyphs * 2));
-    slot->hash_table = (uint16_t *)calloc(slot->hash_table_size, sizeof(uint16_t));
-    NT_ASSERT(slot->hash_table);
-    // #endregion
-
     return (nt_font_t){id};
 }
 
+/* Cached glyphs stay: their key holds the handle's generation, so they never match again and age out. */
 void nt_font_destroy(nt_font_t font) {
     NT_ASSERT(s_font.initialized);
     if (!nt_pool_valid(&s_font.pool, font.id)) {
@@ -1381,10 +1307,6 @@ void nt_font_destroy(nt_font_t font) {
 
     nt_font_slot_t *slot = get_slot(font);
     free(slot->data);
-    free(slot->cache);
-    free(slot->hash_table);
-    free(slot->measure_cache.key_hashes); /* SoA base pointer — frees all 4 arrays in one block. NULL-safe. */
-    destroy_font_textures(slot);
     memset(slot, 0, sizeof(*slot));
     nt_pool_free(&s_font.pool, font.id);
 }
@@ -1474,9 +1396,16 @@ void nt_font_fill(nt_font_t font, const uint8_t *data, uint32_t size) {
     NT_ASSERT(slot->data == NULL ||
               (slot->metrics.units_per_em == hdr->units_per_em && slot->metrics.ascent == hdr->ascent && slot->metrics.descent == hdr->descent && slot->metrics.line_gap == hdr->line_gap));
     const NtFontGlyphEntry *glyphs = (const NtFontGlyphEntry *)(data + sizeof(*hdr));
+    uint32_t densest = 0;
     for (uint32_t gi = 0; gi < hdr->glyph_count; gi++) {
+        densest = glyphs[gi].curve_count > glyphs[densest].curve_count ? gi : densest;
         NT_ASSERT(glyphs[gi].data_offset >= outlines && glyphs[gi].data_offset <= size && "outline outside the payload");
         NT_ASSERT(glyphs[gi].kern_row <= hdr->kern_rows && glyphs[gi].kern_column <= hdr->kern_columns && "glyph kerning outside the matrix");
+    }
+    if (hdr->glyph_count > 0 && glyphs[densest].curve_count > max_curves()) {
+        NT_LOG_ERROR("font: U+%04X has %u curves and needs glyph_texels >= %u, nt_font_init got %u", glyphs[densest].codepoint, glyphs[densest].curve_count, (glyphs[densest].curve_count * 4U) + 1U,
+                     s_font.glyph_texels);
+        NT_ASSERT(false && "font glyph does not fit glyph_texels");
     }
 
     const bool first = slot->data == NULL;
@@ -1506,6 +1435,9 @@ void nt_font_fill(nt_font_t font, const uint8_t *data, uint32_t size) {
                                             .underline_thickness = hdr->underline_thickness,
                                             .strikeout_position = hdr->strikeout_position,
                                             .strikeout_size = hdr->strikeout_size};
+        /* band_count 0: the text shader fills the quad. */
+        const int16_t width = (int16_t)(hdr->units_per_em / 2);
+        slot->tofu = (nt_glyph_cache_entry_t){.advance = width, .bbox_y0 = hdr->descent, .bbox_x1 = width, .bbox_y1 = hdr->ascent};
     }
     /* The table is sorted, so ASCII glyphs are its prefix. */
     const NtFontGlyphEntry *merged = (const NtFontGlyphEntry *)(slot->data + sizeof(NtFontAssetHeader));
@@ -1513,10 +1445,9 @@ void nt_font_fill(nt_font_t font, const uint8_t *data, uint32_t size) {
     for (uint32_t gi = 0; gi < merged_count && merged[gi].codepoint < 128U; gi++) {
         slot->ascii_glyph_idx[merged[gi].codepoint] = (uint16_t)gi;
     }
-    if (slot->measure_cache_size != 0) {
-        measure_cache_clear(slot);
+    if (s_font.measure_cache != NULL) {
+        memset(s_font.measure_cache, 0, (size_t)s_font.measure_cache_size * sizeof(nt_font_measure_entry_t));
     }
-    generate_tofu(slot);
 }
 
 uint32_t nt_font_content_epoch(void) { return s_font_epoch; }
@@ -1530,49 +1461,16 @@ nt_font_metrics_t nt_font_get_metrics(nt_font_t font) {
     return slot->metrics;
 }
 
-nt_font_stats_t nt_font_get_stats(nt_font_t font) {
-    NT_ASSERT(s_font.initialized);
-    NT_ASSERT(nt_pool_valid(&s_font.pool, font.id));
-    nt_font_slot_t *slot = get_slot(font);
-    uint16_t cached = 0;
-    uint32_t curve_texels = 0;
-    for (uint16_t i = 0; i < slot->max_glyphs; i++) {
-        if (slot->cache[i].entry.codepoint != 0) {
-            cached++;
-            curve_texels += slot->cache[i].entry.band_count + ((uint32_t)slot->cache[i].entry.curve_count * 2U);
-        }
-    }
-    return (nt_font_stats_t){
-        .glyphs_cached = cached,
-        .max_glyphs = slot->max_glyphs,
-        .curve_texels_used = curve_texels,
-        .curve_texels_total = (uint32_t)NT_FONT_GLYPH_TEXELS * slot->max_glyphs,
-    };
-}
-
-/* ---- Glyph lookup ----
- *
- * The implementation lives in nt_font_lookup_glyph_in_slot (slot-based);
- * the public handle-based variant resolves the slot once and delegates.
- * Hot-path callers (text renderers) hold the slot for the whole draw to
- * skip the per-codepoint pool_valid + get_slot. */
-
-nt_font_slot_t *nt_font_get_slot(nt_font_t font) {
-    if (!s_font.initialized || !nt_pool_valid(&s_font.pool, font.id)) {
-        return NULL;
-    }
-    return get_slot(font);
-}
+/* ---- Glyph lookup ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-const nt_glyph_cache_entry_t *nt_font_lookup_glyph_offset(nt_font_slot_t *slot, uint32_t codepoint, int16_t key_offset) {
-    NT_ASSERT(slot != NULL);
+const nt_glyph_cache_entry_t *nt_font_lookup_glyph(nt_font_t font, uint32_t codepoint, int16_t key_offset) {
 #if !NT_FONT_EMBOLDEN_ENABLED
     NT_ASSERT(key_offset == 0);
 #endif
 
     // #region Cache hit check (hash table)
-    nt_font_cache_slot_t *hit = hash_lookup(slot, codepoint, key_offset);
+    nt_font_cache_slot_t *hit = hash_lookup(font.id, codepoint, key_offset);
     if (hit) {
         hit->lru_frame = frame_now();
         return &hit->entry;
@@ -1580,42 +1478,41 @@ const nt_glyph_cache_entry_t *nt_font_lookup_glyph_offset(nt_font_slot_t *slot, 
     // #endregion
 
     // #region Cache miss -- find glyph in the payload
+    NT_ASSERT(nt_pool_valid(&s_font.pool, font.id));
+    const nt_font_slot_t *slot = get_slot(font);
     const NtFontGlyphEntry *glyph_entry = lookup_glyph_entry_in_slot(slot, codepoint);
     if (glyph_entry == NULL) {
-        return tofu_entry(slot);
+        return &slot->tofu;
     }
     // #endregion
 
     // #region Decode contour data
-    uint16_t cache_idx = take_slot(slot);
+    uint16_t cache_idx = take_slot();
     if (cache_idx == UINT16_MAX) {
-        NT_LOG_WARN_ONCE("font: all %u glyph slots are in use this frame, new glyphs render as tofu -- raise max_glyphs", slot->max_glyphs);
-        return tofu_entry(slot);
+        NT_LOG_WARN_ONCE("font: all %u glyph slots are in use this frame, new glyphs render as tofu -- raise max_glyphs", s_font.max_glyphs);
+        return &slot->tofu;
     }
 
     const uint8_t *contour_data = slot->data + glyph_entry->data_offset;
 
-    NT_ASSERT(glyph_entry->curve_count <= NT_FONT_MAX_CURVES_PER_GLYPH);
     uint16_t curve_count = 0;
     if (glyph_entry->curve_count > 0) {
         /* Decode weight = the SAME (already quantized+saturated) key_offset the slot is keyed
          * by, so the cached geometry and the cache key can never disagree. */
-        curve_count = decode_contours(contour_data, s_decode_curves, NT_FONT_MAX_CURVES_PER_GLYPH, (float)key_offset);
+        curve_count = decode_contours(contour_data, s_decode_curves, max_curves(), (float)key_offset);
         if (s_decode_truncated && key_offset != 0) {
-            /* A cut outline leaks fill; the regular outline always fits the builder's cap. */
-            NT_LOG_WARN_ONCE("font: U+%04X at weight %d outgrows %u curves -- drawn at regular weight", codepoint, key_offset, NT_FONT_MAX_CURVES_PER_GLYPH);
-            curve_count = decode_contours(contour_data, s_decode_curves, NT_FONT_MAX_CURVES_PER_GLYPH, 0.0F);
+            /* A cut outline leaks fill; the regular outline fits, nt_font_fill checked it. */
+            NT_LOG_WARN_ONCE("font: U+%04X at weight %d outgrows the %u curves of glyph_texels %u -- drawn at regular weight", codepoint, key_offset, max_curves(), s_font.glyph_texels);
+            curve_count = decode_contours(contour_data, s_decode_curves, max_curves(), 0.0F);
         }
-        NT_ASSERT(!s_decode_truncated && "regular outline exceeds the builder's curve cap");
+        NT_ASSERT(!s_decode_truncated && "outline has more curves than its glyph entry");
     }
     // #endregion
 
-    upload_glyph(slot, cache_idx, glyph_entry, s_decode_curves, curve_count, key_offset);
-    hash_insert(slot, codepoint, key_offset, cache_idx);
-    return &slot->cache[cache_idx].entry;
+    upload_glyph(font.id, cache_idx, glyph_entry, s_decode_curves, curve_count, key_offset);
+    hash_insert(cache_idx);
+    return &s_font.cache[cache_idx].entry;
 }
-
-const nt_glyph_cache_entry_t *nt_font_lookup_glyph_in_slot(nt_font_slot_t *slot, uint32_t codepoint) { return nt_font_lookup_glyph_offset(slot, codepoint, 0); }
 
 int16_t nt_font_quantize_weight(float weight_units) {
     if (!isfinite(weight_units)) {
@@ -1641,23 +1538,9 @@ int16_t nt_font_quantize_weight(float weight_units) {
     return (int16_t)q;
 }
 
-const nt_glyph_cache_entry_t *nt_font_lookup_glyph(nt_font_t font, uint32_t codepoint) {
-    NT_ASSERT(s_font.initialized);
-    NT_ASSERT(nt_pool_valid(&s_font.pool, font.id));
-    nt_font_slot_t *slot = get_slot(font);
-    if (!nt_gfx_texture_ready(slot->curve_texture)) {
-        return NULL;
-    }
-    return nt_font_lookup_glyph_in_slot(slot, codepoint);
-}
-
 /* ---- GPU texture access ---- */
 
-nt_texture_t nt_font_get_curve_texture(nt_font_t font) {
-    NT_ASSERT(s_font.initialized);
-    NT_ASSERT(nt_pool_valid(&s_font.pool, font.id));
-    return get_slot(font)->curve_texture;
-}
+nt_texture_t nt_font_get_curve_texture(void) { return s_font.curve_texture; }
 
 // #region Metrics-only lookup (pure CPU, no GPU, no cache)
 nt_glyph_metrics_t nt_font_lookup_metrics(nt_font_t font, uint32_t codepoint) {
@@ -1679,14 +1562,12 @@ nt_glyph_metrics_t nt_font_lookup_metrics(nt_font_t font, uint32_t codepoint) {
         };
     }
 
-    /* Tofu fallback — same dimensions as generate_tofu() */
-    int16_t tofu_w = (int16_t)(slot->metrics.units_per_em / 2);
     return (nt_glyph_metrics_t){
-        .advance = tofu_w,
-        .bbox_x0 = 0,
-        .bbox_y0 = slot->metrics.descent,
-        .bbox_x1 = tofu_w,
-        .bbox_y1 = slot->metrics.ascent,
+        .advance = slot->tofu.advance,
+        .bbox_x0 = slot->tofu.bbox_x0,
+        .bbox_y0 = slot->tofu.bbox_y0,
+        .bbox_x1 = slot->tofu.bbox_x1,
+        .bbox_y1 = slot->tofu.bbox_y1,
         .found = false,
     };
 }
@@ -1724,37 +1605,32 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
         return result; /* font not yet resolved */
     }
 
-    /* Non-zero tracking changes geometry per call; cache key doesn't include
-     * it (would double the SoA), so we skip the cache. */
-    const bool cache_enabled = (slot->measure_cache.key_hashes != NULL) && (letter_tracking == 0.0F);
-    const uint64_t key_hash = cache_enabled ? nt_hash64((const void *)utf8, (uint32_t)len).value : 0U;
-    const uint32_t size_bits = measure_size_bits(size);
-    const uint32_t slot_index = (uint32_t)key_hash & slot->measure_cache_mask;
-
-    /* Cache lookup — direct-mapped, replace-on-collision (NOT LRU). SoA:
-     * the three hot bands (key_hashes, size_bits, valid) sit in tight bands
-     * across all entries, so 8 adjacent slots' header data fits in one
-     * cache line. values[] is only touched on a confirmed hit. */
-    if (cache_enabled && slot->measure_cache.valid[slot_index] && slot->measure_cache.key_hashes[slot_index] == key_hash && slot->measure_cache.size_bits[slot_index] == size_bits) {
-#ifdef NT_TEST_ACCESS
-        slot->test_measure_cache_hits++;
-#endif
-        return slot->measure_cache.values[slot_index];
-    }
-
-#ifdef NT_TEST_ACCESS
+    /* The key does not hold the tracking, so tracked text is always measured. */
+    const bool cache_enabled = s_font.measure_cache != NULL && letter_tracking == 0.0F;
+    nt_font_measure_entry_t *cached = NULL;
+    nt_font_measure_entry_t key = {0};
     if (cache_enabled) {
-        slot->test_measure_cache_misses++;
-    }
+        key = (nt_font_measure_entry_t){.text_hash = nt_hash64((const void *)utf8, (uint32_t)len).value, .font_id = font.id, .size_bits = measure_size_bits(size)};
+        /* Whole sizes differ only in high float bits, so those go down before the multiply and after it. */
+        uint32_t h = (uint32_t)key.text_hash ^ (key.font_id * 0x85EBCA6BU) ^ ((key.size_bits ^ (key.size_bits >> 16)) * 0x9E3779B1U);
+        h ^= h >> 16;
+        cached = &s_font.measure_cache[h & (s_font.measure_cache_size - 1U)];
+        if (cached->text_hash == key.text_hash && cached->font_id == key.font_id && cached->size_bits == key.size_bits) {
+#ifdef NT_TEST_ACCESS
+            s_font.test_measure_cache_hits++;
 #endif
+            return cached->value;
+        }
+#ifdef NT_TEST_ACCESS
+        s_font.test_measure_cache_misses++;
+#endif
+    }
 
     /* Cache miss — run full UTF-8 measurement, length-bounded. */
     const float scale = size / (float)slot->metrics.units_per_em;
-    /* Match the integer tofu advance used by glyphs before scaling. */
-    const uint16_t tofu_advance = slot->metrics.units_per_em / 2U;
-    const float tofu_advance_px = (float)tofu_advance * scale;
-    const float tofu_min_y_px = (float)slot->metrics.descent * scale;
-    const float tofu_max_y_px = (float)slot->metrics.ascent * scale;
+    const float tofu_advance_px = (float)slot->tofu.advance * scale;
+    const float tofu_min_y_px = (float)slot->tofu.bbox_y0 * scale;
+    const float tofu_max_y_px = (float)slot->tofu.bbox_y1 * scale;
 
     uint32_t state = NT_UTF8_ACCEPT;
     uint32_t codepoint = 0;
@@ -1788,7 +1664,7 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
 
         const NtFontGlyphEntry *g = lookup_glyph_entry_in_slot(slot, codepoint);
         if (g != NULL) {
-            pen_x += (float)nt_font_get_kern_in_slot(slot, prev_row, g->kern_column) * scale;
+            pen_x += (float)nt_font_get_kern(font, prev_row, g->kern_column) * scale;
             prev_row = g->kern_row;
             const float gy0 = (float)g->bbox_y0 * scale;
             const float gy1 = (float)g->bbox_y1 * scale;
@@ -1800,7 +1676,6 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
             }
             pen_x += (float)g->advance * scale;
         } else {
-            /* Tofu fallback — same dimensions as nt_font_lookup_metrics. */
             if (tofu_min_y_px < min_y) {
                 min_y = tofu_min_y_px;
             }
@@ -1820,13 +1695,9 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
         result.height = size; /* Minimum height = requested size */
     }
 
-    /* Cache write — direct-mapped, replace on collision. Skipped when cache
-     * is disabled. SoA: each field writes into its own parallel array. */
-    if (cache_enabled) {
-        slot->measure_cache.key_hashes[slot_index] = key_hash;
-        slot->measure_cache.size_bits[slot_index] = size_bits;
-        slot->measure_cache.values[slot_index] = result;
-        slot->measure_cache.valid[slot_index] = 1U;
+    if (cached != NULL) {
+        key.value = result;
+        *cached = key;
     }
 
     return result;
@@ -1836,38 +1707,17 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
 nt_text_size_t nt_font_measure(nt_font_t font, const char *utf8, float size, float letter_tracking) { return nt_font_measure_n(font, utf8, utf8 ? strlen(utf8) : 0U, size, letter_tracking); }
 // #endregion
 
-/* One memset over the contiguous SoA block (base = key_hashes). */
-static void measure_cache_clear(nt_font_slot_t *slot) { memset(slot->measure_cache.key_hashes, 0, (size_t)slot->measure_cache_size * NT_FONT_MEASURE_CACHE_ENTRY_BYTES); }
-
 /* ---- Test access ---- */
 
 #ifdef NT_TEST_ACCESS
 
-uint32_t nt_font_test_measure_cache_hits(nt_font_t font) {
-    if (!s_font.initialized || !nt_pool_valid(&s_font.pool, font.id)) {
-        return 0U;
-    }
-    return get_slot(font)->test_measure_cache_hits;
-}
+uint32_t nt_font_test_measure_cache_hits(void) { return s_font.test_measure_cache_hits; }
 
-uint32_t nt_font_test_measure_cache_misses(nt_font_t font) {
-    if (!s_font.initialized || !nt_pool_valid(&s_font.pool, font.id)) {
-        return 0U;
-    }
-    return get_slot(font)->test_measure_cache_misses;
-}
+uint32_t nt_font_test_measure_cache_misses(void) { return s_font.test_measure_cache_misses; }
 
 void nt_font_test_reset_measure_counters(void) {
-    if (!s_font.initialized) {
-        return;
-    }
-    for (uint32_t i = 1; i <= s_font.pool.capacity; i++) {
-        if (!nt_pool_slot_alive(&s_font.pool, i)) {
-            continue;
-        }
-        s_font.slots[i].test_measure_cache_hits = 0U;
-        s_font.slots[i].test_measure_cache_misses = 0U;
-    }
+    s_font.test_measure_cache_hits = 0U;
+    s_font.test_measure_cache_misses = 0U;
 }
 
 #if NT_FONT_EMBOLDEN_ENABLED

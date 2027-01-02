@@ -83,9 +83,8 @@ float CalcCoverage(float xcov, float ycov, float xwgt, float ywgt) {
 // Main coverage: Y-band horizontal ray + X-band vertical ray.
 // glyph = (band_row, band_count); band_transform = (bbox x0, bbox y0, band_count / w, band_count / h).
 float SlugRender(vec2 coord, uvec2 glyph, vec4 band_transform) {
-    // Decoration sentinel: underline/strike/solid quads ride the text batch with band_count==0 AND
-    // zeroed glyph bounds. The glyph path would read a 0/0 band scale and clamp with hi<lo
-    // (band_count-1 == -1, UB), so this branch both forces solid coverage and skips that garbage.
+    // Underlines, strikeouts and the box of a missing glyph ride the text batch with band_count 0 and no row.
+    // The glyph path would clamp with hi < lo (band_count - 1 == -1, UB) and read another glyph's row.
     if (glyph.y == 0u)
         return 1.0;
 

@@ -54,7 +54,7 @@ The chapters below define engine behavior.
 | [render/items-sorting-batching.md](render/items-sorting-batching.md) | Render tags, 16-byte render items, sorting policy, batching/instancing |
 | [render/shader.md](render/shader.md) | ShaderAsset interface and the four levels of shader data |
 | [render/material.md](render/material.md) | Material model, vec4 params, render state ownership, draw-time texture resolve |
-| [render/font.md](render/font.md) | `nt_font`: fills, glyph cache, curve bands, emboldened glyphs, antialiasing padding |
+| [render/font.md](render/font.md) | `nt_font`: fills, glyph cache and its size, curve bands, emboldened glyphs, antialiasing padding |
 | [render/context-loss.md](render/context-loss.md) | What the game and each module do when the browser takes the GPU context away |
 | [render/anti-aliasing.md](render/anti-aliasing.md) | Off / FXAA / MSAA choice, `nt_postfx_present` (copy, FXAA) contract, scene-target and render-scale frame recipe |
 | [assets/resource.md](assets/resource.md) | Packs, names, replacement, activators, owned asset data, asset types |

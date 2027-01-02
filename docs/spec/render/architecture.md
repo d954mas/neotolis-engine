@@ -427,9 +427,9 @@ list resolves the current publication again. The
 gfx front-end maps names to the bound program's canonical units,
 ignores inactive declarations, validates complete active coverage, and calls the
 backend only after the whole set resolves, recording only the units whose
-texture or sampler changed in the pass. The text renderer records its font's
+texture or sampler changed in the pass. The text renderer records its
 complete set with every draw; gfx drops it when unchanged, so consecutive draws
-of one font and material merge.
+of one material merge, whatever their fonts.
 
 The material-driven mesh, sprite, and text renderers draw with the pipeline the
 material holds. Layouts live on vertex-input objects, so materials
@@ -1932,7 +1932,7 @@ minimal. Plain and skinned mesh draws share one core.
 
 **Batched dynamic** — high-throughput renderers (`nt_sprite_renderer`; future particles). Many small items per frame (1k–60k): geometry is written straight into frame storage, `draw_list` records one draw per run of equal batch keys, and immediate emits rely on the front-end's bind dedup and draw merge instead of a command queue. Multi-page atlas resolution and the SIMD quad path stay. Measured on bunnymark at 60k sprites: 2 draws, 24 GL calls and 4 buffer uploads per frame, 8.5 ms whole-frame CPU in Chrome (ANGLE D3D11). The whole frame's geometry goes up in one upload (6.3 MB with `uint32_t` indices); at that size the frame storage does not stay in the CPU cache, which dominates the frame cost on native desktop GL at 60k sprites.
 
-**Specialized** — domain-specific layout (`nt_text_renderer` glyph curves + line layout; future debug-line/IM-GUI). Sit between the two — more state than primitives, less throughput pressure than batched dynamic. `nt_text_renderer` records like the sprite renderer: each draw call writes its glyph quads into frame storage and records one indexed draw, which gfx merges with the previous draw of the same font and material. The per-call `nt_text_style_t` carries everything that shapes the vertices, so the renderer keeps no font or decoration state.
+**Specialized** — domain-specific layout (`nt_text_renderer` glyph curves + line layout; future debug-line/IM-GUI). Sit between the two — more state than primitives, less throughput pressure than batched dynamic. `nt_text_renderer` records like the sprite renderer: each draw call writes its glyph quads into frame storage and records one indexed draw, which gfx merges with the previous draw of the same material. The per-call `nt_text_style_t` carries everything that shapes the vertices, so the renderer keeps no font or decoration state.
 
 When adding a new renderer, classify first:
 

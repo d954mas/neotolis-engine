@@ -152,7 +152,7 @@ static void test_stats_user_counter_uint64_exact(void) {
 static void test_draw_records_a_text_draw(void) {
     nt_resource_init();
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 2});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 2, .max_glyphs = 16, .glyph_texels = 1024});
     nt_debug_overlay_init();
 
     const nt_test_shaders_t shaders = nt_test_fake_shaders((const char *const[]){"u_curve_texture"}, 1);
@@ -161,7 +161,7 @@ static void test_draw_records_a_text_draw(void) {
     nt_test_gfx_link_wait(nt_material_get_info(material)->pipeline, 0, 0);
     uint32_t blob_size = 0;
     uint8_t *blob = nt_test_font_blob('F', 'F', &blob_size); /* the HUD starts with "FPS:" */
-    const nt_font_t font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 16});
+    const nt_font_t font = nt_font_create();
     nt_font_fill(font, blob, blob_size);
     nt_resource_step();
     nt_material_step();

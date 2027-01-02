@@ -814,7 +814,7 @@ int main(void) {
     nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 1, .max_glyphs = 128, .glyph_texels = 768, .measure_cache_size = 256});
     nt_ui_module_init();
     const nt_ui_create_desc_t ui_desc = nt_ui_create_desc_defaults();
     s_ui_ctx = nt_ui_create_context(s_ui_arena, sizeof(s_ui_arena), &ui_desc);
@@ -838,8 +838,7 @@ int main(void) {
     nt_ui_set_sprite_material(s_ui_ctx, s_sprite_material);
     nt_ui_set_text_material(s_ui_ctx, s_text_material);
 
-    nt_font_create_desc_t font_desc = nt_font_create_desc_defaults();
-    s_font = nt_font_create(&font_desc);
+    s_font = nt_font_create();
     s_btn_style = make_btn_style(NT_RGBA8(36, 43, 54, 255), NT_RGBA8(48, 58, 72, 255), NT_RGBA8(62, 74, 92, 255));
     s_btn_selected_style = make_btn_style(NT_RGBA8(31, 119, 204, 255), NT_RGBA8(46, 136, 224, 255), NT_RGBA8(20, 102, 184, 255));
     s_btn_active_style = make_btn_style(NT_RGBA8(40, 110, 62, 255), NT_RGBA8(50, 130, 75, 255), NT_RGBA8(34, 94, 54, 255));

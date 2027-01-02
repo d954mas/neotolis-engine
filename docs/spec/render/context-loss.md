@@ -70,7 +70,7 @@ see [Module Layout](../core/module-layout.md) and [Anti-Aliasing](anti-aliasing.
 ### What comes back by itself
 
 - **Materials** keep their handles. `nt_material_step` takes new pipelines once the shaders are back.
-- **Fonts** keep their payload. `nt_font_step` makes their textures again and clears the glyph cache.
+- **Fonts** keep their payload. `nt_font_step` makes the curve texture again and clears the glyph cache.
 - **Sprite, text and mesh renderers** own no buffer and no pipeline; vertex inputs are made again on use.
 - **gfx** makes its frame buffers again in `nt_gfx_begin_frame`, and samplers on use, under the same ids.
 
@@ -91,7 +91,7 @@ see [Module Layout](../core/module-layout.md) and [Anti-Aliasing](anti-aliasing.
 ## Drawing until everything is back
 
 A material without a ready pipeline is a normal state: `nt_sprite_renderer_set_material` and `nt_text_renderer_set_material`
-accept it, and the mesh, sprite and text renderers draw nothing with it. Text also draws nothing until its font has a texture.
+accept it, and the mesh, sprite and text renderers draw nothing with it. Text also draws nothing until `nt_font_step` has made the curve texture.
 
 A ready pipeline is not enough for a texture: a draw whose material texture is still missing asserts. Draw after
 `nt_material_ready`, or give materials a [placeholder](material.md#placeholder-texture).

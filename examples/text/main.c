@@ -304,7 +304,7 @@ static void frame(void) {
 
     bool can_render = nt_material_ready(s_text_material);
 
-    /* Step font system: rebuilds glyph textures after a context loss, before any pass */
+    /* Makes the font curve texture, so before any pass. */
 #if NT_LOG_MIN_LEVEL == 0
     double t_font_step = nt_time_now();
 #endif
@@ -379,14 +379,11 @@ static void frame(void) {
         double now = nt_time_now();
         if (now - s_prof_reset_time >= PROF_REPORT_DELAY) {
             double inv = 1.0 / (double)s_prof_frames;
-            nt_font_stats_t fs = nt_font_get_stats(s_font);
             const char *label = s_prof_cjk_reset ? "after CJK" : "base";
 
             nt_log_info("=== text profiling [%s] (%u frames, %.1fs) ===", label, s_prof_frames, now - s_prof_reset_time);
             nt_log_info("  font_step  avg=%.3f ms  max=%.3f ms", s_prof_font_step_sum * inv, s_prof_font_step_max);
             nt_log_info("  draw       avg=%.3f ms  max=%.3f ms", s_prof_draw_sum * inv, s_prof_draw_max);
-            nt_log_info("  cache      %u/%u glyphs  curve %u/%u texels (%.0f%%)", fs.glyphs_cached, fs.max_glyphs, fs.curve_texels_used, fs.curve_texels_total,
-                        fs.curve_texels_total > 0 ? 100.0 * fs.curve_texels_used / fs.curve_texels_total : 0.0);
             s_prof_reported = true;
         }
     }
@@ -428,7 +425,7 @@ int main(int argc, char *argv[]) {
     nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
 
     /* Font init */
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 4});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 4, .max_glyphs = 256, .glyph_texels = 1536, .measure_cache_size = 256});
 
     /* Material init */
     nt_material_init(&(nt_material_desc_t){.max_materials = 8});
@@ -447,10 +444,7 @@ int main(int argc, char *argv[]) {
     });
 
     /* Create font */
-    s_font = nt_font_create(&(nt_font_create_desc_t){
-        .max_glyphs = 256,
-        .measure_cache_size = 256,
-    });
+    s_font = nt_font_create();
 
     /* Run main loop */
     nt_app_run(frame);

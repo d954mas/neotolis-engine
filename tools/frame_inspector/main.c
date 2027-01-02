@@ -3527,7 +3527,7 @@ int main(int argc, char *argv[]) {
     nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 2});
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 1, .max_glyphs = 128, .glyph_texels = 1024, .measure_cache_size = 1024});
     nt_ui_module_init();
     nt_ui_create_desc_t ui = nt_ui_create_desc_defaults();
     ui.max_elements = 16384U;
@@ -3553,7 +3553,7 @@ int main(int argc, char *argv[]) {
                                     nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE), "frame_inspector_text");
     nt_ui_set_sprite_material(s_ctx, s_sprite_material);
     nt_ui_set_text_material(s_ctx, s_text_material);
-    s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 128, .measure_cache_size = 1024});
+    s_font = nt_font_create();
     if (s_devapi_listen && !devapi_start()) {
         return 1; /* the bot would wait for a listener that never comes */
     }

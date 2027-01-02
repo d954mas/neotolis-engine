@@ -308,7 +308,7 @@ static void frame(void) {
     nt_gfx_begin_frame(g_nt_window.fb_width, g_nt_window.fb_height);
     if (g_nt_gfx.context_restored) {
         nt_resource_restore_gpu();
-        /* The font keeps its CPU data; nt_font_step rebuilds its GPU textures. */
+        /* The font keeps its CPU data; nt_font_step makes the curve texture again. */
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
@@ -527,7 +527,7 @@ int main(int argc, char *argv[]) {
     nt_atlas_init(1);
 
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 2});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 1, .max_glyphs = 128, .glyph_texels = 768, .measure_cache_size = 256});
 
     nt_ui_module_init();
     const nt_ui_create_desc_t ui_desc = nt_ui_create_desc_defaults();
@@ -560,10 +560,7 @@ int main(int argc, char *argv[]) {
     nt_ui_set_sprite_material(s_ctx, s_sprite_material);
     nt_ui_set_text_material(s_ctx, s_text_material);
 
-    s_font = nt_font_create(&(nt_font_create_desc_t){
-        .max_glyphs = 256,
-        .measure_cache_size = 256,
-    });
+    s_font = nt_font_create();
 
     /* nt_metrics is the perf store; the overlay HUD is a pure consumer, so init metrics first. */
     nt_metrics_init();

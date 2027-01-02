@@ -5022,7 +5022,7 @@ int main(int argc, char *argv[]) {
     nt_skeletal_assets_init(SKELETAL_ASSET_COUNT);
     nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 24});
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 1, .max_glyphs = 128, .glyph_texels = 768, .measure_cache_size = 256});
     nt_shape_renderer_init();
     nt_ui_module_init();
     nt_ui_create_desc_t ui_desc = nt_ui_create_desc_defaults();
@@ -5058,7 +5058,7 @@ int main(int argc, char *argv[]) {
         .state = {.blend = nt_blend_alpha_premultiplied()},
         .label = "skeletal_showcase_text",
     });
-    s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 256, .measure_cache_size = 256});
+    s_font = nt_font_create();
     nt_ui_set_sprite_material(s_ui, s_sprite_material);
     nt_ui_set_text_material(s_ui, s_text_material);
 

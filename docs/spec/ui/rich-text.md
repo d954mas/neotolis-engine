@@ -131,13 +131,13 @@ subsystem — decoration reuses the text pipeline and `slug_text.frag`.
   by `units_per_em` into the glyph-cache key). Underline/strike position + thickness come from the
   font's metrics (font units) scaled by `size`. One consistent rule: *size in px, decoration in em*.
 - **Glyph variants.** Synthetic weight and outline offset the glyph contour (Minkowski-style point-ring
-  offset + self-intersection resolution) and cache the result under a `(codepoint, quantized weight)`
+  offset + self-intersection resolution) and cache the result under a `(font, codepoint, quantized weight)`
   key — a separate entry from the natural glyph, sharing the same curve texture so an emboldened
   or outlined run still batches into ONE draw. This geometry runs only on the glyph-cache **miss path**
   (not per frame); the outline pass grows the fill weight by `outline_w`, the shadow pass reuses the
   outline variant when `outline_w > 0`, else the fill variant. This CPU offset/self-intersection resolution is a **deliberate,
   bounded exception** to "builder does the heavy work; runtime stays simple": it is amortized (once per
-  `(codepoint, weight)` variant, then cached), uses only static scratch (no heap), degrades gracefully at
+  variant, then cached), uses only static scratch (no heap), degrades gracefully at
   fixed caps, and is guarded by a worst-case decode-miss budget test. Prebaking a fixed set of weight
   variants in the builder remains an option if a workload ever thrashes the variant cache.
 - **Painter order & batching.** Per run: **shadow → outline → fill → underline/strike**. Underline and
@@ -298,7 +298,7 @@ z, each atom carries a **layer** (z-order band):
   every build. The code-first builder accepts `255` as the AUTO sentinel.
 - **Layer-ordered self-emit.** The self-emit gathers the **distinct** layers present
   (insertion-sorted ascending, capped at `NT_UI_RICH_MAX_LAYERS = 16`; exceeding
-  the cap asserts), then for each band ascending emits `{font-grouped text
+  the cap asserts), then for each band ascending emits `{text
   → images → objects}` in call order, so band N fully lands before band N+1 and the block is
   a self-contained z island.
 - **Within-band z (text < image < object).** Inside ONE band the self-emit draws the
@@ -310,9 +310,8 @@ z, each atom carries a **layer** (z-order band):
   `draw_fn` that draws text selects its own text material first; the next band selects the
   block's text material again.
 - **Cost.** A layer buys z-control, **not** a draw-call saving, and costs no flush: draws
-  split only where state changes between them (material, font, page, scissor). The font-group and image-merge
-  DC wins are **within** a band: the font gather is per-band (a shared face's draws stay
-  adjacent and merge), images of a band on one page merge into one draw. Use distinct layers
+  split only where state changes between them (material, page, scissor). The text of a band is one draw whatever
+  its faces, and images of a band on one page merge into one draw. Use distinct layers
   only where explicit overlap z is needed; non-overlapping content on one default
   layer pays nothing extra. The per-band `set_material` calls stay direct.
 
