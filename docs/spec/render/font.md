@@ -64,10 +64,11 @@ GPU memory is `max_glyphs` × `glyph_texels` × 8 bytes; the game sets both in `
   per letter. If one frame needs more, the log names `max_glyphs`. More slots keep more glyphs between frames.
 - `glyph_texels` (5..2048) must hold the densest glyph: `1 + 4 × curves`. The builder's FONT log prints this minimum for
   each font. Choose a wider row: the minimum leaves the densest glyph one [band](#bands), and an outlined glyph has more
-  curves than the minimum counts. About three times the minimum keeps all bands for letters, twice for CJK. 1024 is enough
-  for letters, outlined ones too; CJK with wide outlines wants 1280 or more.
-- `measure_cache_size` (a power of two up to 32768, 0 = no cache) takes 24 bytes of CPU memory per entry. Give it at least
-  twice the different combinations of text, font and size that one frame measures: a new one replaces the one in its place.
+  curves than the minimum counts. About twice the minimum holds outlined glyphs, three times (at most 2048) also keeps all
+  their bands. 1024 is enough for letters, outlined ones too.
+- `measure_cache_size` (a power of two up to 32768, 0 = no cache) takes 24 bytes of CPU memory per entry. Give it about
+  eight times the different combinations of text, font and size that one frame measures: two that share an entry replace
+  each other every frame. With twice the combinations about 40% share one, with eight times 12%.
 
 2048 is the texture size WebGL 2 guarantees.
 

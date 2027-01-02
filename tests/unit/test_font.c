@@ -469,9 +469,6 @@ void test_font_unready_texture_keeps_cpu_queries_gpu_free(void) {
     const nt_glyph_cache_entry_t *restored = nt_font_lookup_glyph(font, 'A', 0);
     TEST_ASSERT_FALSE(is_tofu(restored));
     TEST_ASSERT_GREATER_THAN_UINT32(uploads, nt_gfx_fake_update_texture_count());
-#if NT_FONT_EMBOLDEN_ENABLED
-    (void)nt_font_lookup_glyph(font, 'A', 40);
-#endif
     const uint32_t creates = nt_gfx_fake_texture_create_count();
     nt_font_step(); /* a ready texture is not made again */
     TEST_ASSERT_EQUAL_UINT32(creates, nt_gfx_fake_texture_create_count());
@@ -684,7 +681,7 @@ void test_eviction_keeps_the_other_glyphs_reachable(void) {
     const nt_glyph_cache_entry_t *seen[LOOKUPS];
     for (uint32_t i = 0; i < LOOKUPS; i++) {
         step_frame();
-        for (uint32_t k = i > KEPT ? i - KEPT : 0; k < i; k++) { /* oldest first, so its turn to leave comes next */
+        for (uint32_t k = i > KEPT ? i - KEPT : 0; k < i; k++) {
             TEST_ASSERT_EQUAL_PTR(seen[k], nt_font_lookup_glyph(fonts[k % 2U], cps[(k / 2U) % LETTERS], 0));
         }
         seen[i] = nt_font_lookup_glyph(fonts[i % 2U], cps[(i / 2U) % LETTERS], 0);
@@ -1357,7 +1354,7 @@ void test_font_full_cache_never_evicts_this_frame(void) {
 }
 
 /* A glyph starts at NT_FONT_MAX_BANDS and halves its bands until it fits its row; the font warns once. */
-void test_font_glyph_over_slot_texels_drops_bands(void) {
+void test_font_glyph_over_glyph_texels_drops_bands(void) {
     enum { TEETH = 32, POINTS = TEETH * 4 };
     int16_t pts[POINTS][2];
     for (size_t t = 0; t < TEETH; t++) { /* a comb: every tooth edge crosses all Y-bands */
@@ -2426,7 +2423,7 @@ int main(void) {
     RUN_TEST(test_fp16_rounding_keeps_curves_in_adjacent_bands);
     RUN_TEST(test_font_bands_sorted_by_fp16_max);
     RUN_TEST(test_font_full_cache_never_evicts_this_frame);
-    RUN_TEST(test_font_glyph_over_slot_texels_drops_bands);
+    RUN_TEST(test_font_glyph_over_glyph_texels_drops_bands);
     RUN_TEST(test_glyph_texels_bounds_the_curves_of_a_font); /* after the test that counts the once-per-process band warning */
 #if NT_FONT_EMBOLDEN_ENABLED
     RUN_TEST(test_embolden_monotonic_bbox);

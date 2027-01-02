@@ -99,7 +99,7 @@ nt_font_metrics_t nt_font_get_metrics(nt_font_t font);
 
 /* Tofu stands in for a missing glyph and for a miss while every slot is in use this gfx frame (raise max_glyphs).
  * key_offset is a quantized weight, 0 = regular; it must be 0 when embolden is disabled.
- * Check once per draw that the font is filled and the curve texture is ready: before that an entry has no pixels.
+ * Requires a filled font and a ready curve texture, since a miss uploads; check both once per draw.
  * Borrowed entry, valid until eviction/clear or font destruction; copy immediately, never free. */
 const nt_glyph_cache_entry_t *nt_font_lookup_glyph(nt_font_t font, uint32_t codepoint, int16_t key_offset);
 

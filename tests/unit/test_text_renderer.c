@@ -578,7 +578,6 @@ void test_unready_font_skips_glyph_and_decoration_uploads(void) {
      * until the next step. */
     nt_gfx_end_pass();
     nt_gfx_fake_set_context_lost(true);
-    nt_font_step();
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0); /* takes the loss and restores */

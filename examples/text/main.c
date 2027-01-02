@@ -304,7 +304,7 @@ static void frame(void) {
 
     bool can_render = nt_material_ready(s_text_material);
 
-    /* Step font system: rebuilds glyph textures after a context loss, before any pass */
+    /* Makes the font curve texture, so before any pass. */
 #if NT_LOG_MIN_LEVEL == 0
     double t_font_step = nt_time_now();
 #endif

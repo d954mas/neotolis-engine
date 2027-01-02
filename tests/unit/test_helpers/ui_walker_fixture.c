@@ -67,7 +67,7 @@ void ui_walker_fixture_init(ui_walker_fixture_t *fx, void *arena, size_t arena_s
     nt_gfx_begin_frame(800, 600);
     nt_resource_init();
     nt_atlas_init(8);
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 16, .max_glyphs = 256, .glyph_texels = 1024}); /* rich multi-face tests create up to 6 distinct fonts */
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 16, .max_glyphs = 256, .glyph_texels = 1024});
     nt_font_step();
     nt_material_init(&(nt_material_desc_t){.max_materials = 32});
 
