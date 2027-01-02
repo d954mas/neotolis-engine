@@ -778,6 +778,7 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
     put_kerning(&out, &font, charset_glyph_ids, units, &header, entries);
     const uint32_t outlines_offset = out.size;
 
+    uint32_t max_curves = 0;
     for (uint32_t gi = 0; gi < glyph_count; gi++) {
         const int glyph = charset_glyph_ids[gi];
         NtFontGlyphEntry *entry = &entries[gi];
@@ -810,10 +811,11 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
         }
         const uint32_t curves = put_outline(&out, shape, vertex_count);
         if (curves > NT_FONT_MAX_CURVES_PER_GLYPH) {
-            NT_BUILD_FAIL("decode_font: glyph has more curves than a runtime glyph slot holds", "font %s: U+%04X has %u curves, a runtime glyph slot holds %u -- remove it from the charset", path,
+            NT_BUILD_FAIL("decode_font: glyph has more curves than the widest glyph row holds", "font %s: U+%04X has %u curves, the widest glyph row holds %u -- remove it from the charset", path,
                           codepoints[gi], curves, NT_FONT_MAX_CURVES_PER_GLYPH);
         }
         entry->curve_count = (uint16_t)curves;
+        max_curves = curves > max_curves ? curves : max_curves;
         stbtt_FreeShape(&font, shape);
     }
     memcpy(out.data, &header, sizeof(header));
@@ -828,7 +830,8 @@ nt_build_result_t nt_builder_decode_font(const char *path, const char *charset, 
         nt_format_size(out.size, packed_str, sizeof(packed_str));
         nt_format_size(file_size, ttf_str, sizeof(ttf_str));
         nt_format_size(outlines_offset - (uint32_t)sizeof(header) - table_size, kern_str, sizeof(kern_str));
-        NT_LOG_INFO("  FONT %s: %u glyphs, %s packed (TTF %s) | kerning: %ux%u (%s)", path, glyph_count, packed_str, ttf_str, header.kern_rows, header.kern_columns, kern_str);
+        NT_LOG_INFO("  FONT %s: %u glyphs, %s packed (TTF %s) | kerning: %ux%u (%s) | glyph_texels >= %u", path, glyph_count, packed_str, ttf_str, header.kern_rows, header.kern_columns, kern_str,
+                    (max_curves * 4U) + 1U);
     }
     // #endregion
 

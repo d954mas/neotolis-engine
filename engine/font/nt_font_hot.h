@@ -1,8 +1,8 @@
 #ifndef NT_FONT_HOT_H
 #define NT_FONT_HOT_H
 
-/* Slot pointer is stable until destroy/shutdown but contents mutate on a lookup miss, nt_font_fill and
- * nt_font_step — resolve once per draw scope, do not cache across frames. */
+/* Slot pointer is stable until destroy/shutdown but contents mutate on nt_font_fill — resolve once per draw scope,
+ * do not cache across frames. */
 
 #include "font/nt_font.h"
 
@@ -10,9 +10,8 @@ typedef struct nt_font_slot_s nt_font_slot_t;
 
 nt_font_slot_t *nt_font_get_slot(nt_font_t font); /* NULL if invalid */
 
-/* Both lookups require a ready curve texture; check once per draw.
- * key_offset is a quantized font-unit weight; it must be 0 when embolden is disabled.
- * (codepoint, key_offset) keys variants in the same font cache. */
+/* Both lookups require a ready curve texture and a filled font; check once per draw.
+ * key_offset is a quantized font-unit weight; it must be 0 when embolden is disabled. */
 const nt_glyph_cache_entry_t *nt_font_lookup_glyph_offset(nt_font_slot_t *slot, uint32_t codepoint, int16_t key_offset);
 const nt_glyph_cache_entry_t *nt_font_lookup_glyph_in_slot(nt_font_slot_t *slot, uint32_t codepoint); /* == offset 0 */
 

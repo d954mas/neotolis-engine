@@ -42,7 +42,7 @@ assign from ready packs ← game code: nt_resource_assign_all / nt_resource_assi
 resource_step         ← reads packs, creates assigned assets, destroys released ones; before the
                         first pass
 nt_material_step      ← right after it: materials take the pipelines of the shaders their names show
-nt_font_step          ← makes lost font textures again; before the first pass
+nt_font_step          ← makes the font curve texture, first or after a loss; before the first pass
 game-defined resource sync helpers
     → e.g. sprite_comp_sync_resources() after resource publication changes
 audio_update          ← voice state management

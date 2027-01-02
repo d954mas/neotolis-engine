@@ -95,12 +95,12 @@ typedef struct {
 #pragma pack(pop)
 _Static_assert(sizeof(NtFontGlyphEntry) == 24, "NtFontGlyphEntry must be 24 bytes");
 
-/* Curve texels one runtime glyph-cache slot owns (one RGBA16F row). Shared by builder and runtime, so
- * not overridable; 2048 is the WebGL2 guaranteed MAX_TEXTURE_SIZE. */
+/* Widest row a game can give a cached glyph (nt_font_desc_t.glyph_texels), in RGBA16F texels; 2048 is the
+ * WebGL2 guaranteed MAX_TEXTURE_SIZE. */
 #define NT_FONT_GLYPH_TEXELS 2048
 
 /* At one band a glyph needs 1 header texel plus at most 4 per curve (one Y- and one X-band copy), so this
- * many curves always fit a slot. The builder rejects more; the runtime sizes its decode buffers by it. */
+ * many curves always fit the widest row. The builder rejects more; the runtime sizes its decode buffers by it. */
 #define NT_FONT_MAX_CURVES_PER_GLYPH ((NT_FONT_GLYPH_TEXELS - 1) / 4)
 
 /* A contour of N curves has at most 2N+1 points before its closing point folds, so the curve cap bounds

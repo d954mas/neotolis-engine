@@ -33,17 +33,9 @@
 #include "test_helpers/nt_test_font_blob.h"
 /* clang-format on */
 
-static nt_font_create_desc_t bench_font_desc(void) {
-    return (nt_font_create_desc_t){
-        .max_glyphs = 16,
-        .measure_cache_size = 256, /* benchmark measures cache hit/miss — explicit opt-in */
-    };
-}
-
 /* Build a fully-resolved test font (cache + metrics ready). Caller frees blob. */
 static nt_font_t make_bench_font(uint8_t **out_blob) {
-    nt_font_create_desc_t desc = bench_font_desc();
-    nt_font_t font = nt_font_create(&desc);
+    nt_font_t font = nt_font_create();
 
     uint32_t blob_size = 0;
     uint8_t *blob = nt_test_font_blob('A', 'C', &blob_size);
@@ -68,7 +60,7 @@ void setUp(void) {
     nt_gfx_init(&NT_GFX_TEST_DESC(.max_shaders = 8, .max_pipelines = 4, .max_buffers = 8, .max_textures = 32, .max_meshes = 8, .max_vertex_inputs = 16, .max_render_targets = 16));
     nt_gfx_begin_frame(0, 0);
 
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 4});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 4, .max_glyphs = 16, .glyph_texels = 1024, .measure_cache_size = 256});
 }
 
 void tearDown(void) {

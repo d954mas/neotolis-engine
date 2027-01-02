@@ -70,7 +70,7 @@ see [Module Layout](../core/module-layout.md) and [Anti-Aliasing](anti-aliasing.
 ### What comes back by itself
 
 - **Materials** keep their handles. `nt_material_step` takes new pipelines once the shaders are back.
-- **Fonts** keep their payload. `nt_font_step` makes their textures again and clears the glyph cache.
+- **Fonts** keep their payload. `nt_font_step` makes the curve texture again and clears the glyph cache.
 - **Sprite, text and mesh renderers** own no buffer and no pipeline; vertex inputs are made again on use.
 - **gfx** makes its frame buffers again in `nt_gfx_begin_frame`, and samplers on use, under the same ids.
 

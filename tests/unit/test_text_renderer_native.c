@@ -46,7 +46,7 @@ static const char *s_fs_src = "precision highp float;\n"
                               "out vec4 frag_color;\n"
                               "void main() {\n"
                               "    vec4 h = texelFetch(u_curve_texture, ivec2(0, int(v_row)), 0);\n"
-                              "    frag_color = (v_row != 0u && h.y + h.w > 0.5) ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);\n"
+                              "    frag_color = (h.y + h.w > 0.5) ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);\n"
                               "}\n";
 
 static uint8_t s_pixels[CAPTURE_BYTES];
@@ -60,11 +60,11 @@ void setUp(void) {
 
     nt_resource_init();
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 2});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 2, .max_glyphs = MAX_GLYPHS, .glyph_texels = 2048});
 
     uint32_t size = 0;
     s_blob = nt_test_font_blob('A', 'B', &size);
-    s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = MAX_GLYPHS});
+    s_font = nt_font_create();
     nt_font_fill(s_font, s_blob, size);
 
     nt_font_step();
@@ -102,9 +102,9 @@ static void assert_ndc_pixel(float x, float y, uint8_t r, uint8_t g, uint8_t b) 
 /* 'A' misses before the run opens and 'B' in the middle of it; both rows are written after
  * the frame's first recorded command and before its draws execute. */
 void test_cold_glyph_misses_draw_in_their_first_frame(void) {
-    /* Every glyph row empty (row 0 is the tofu), so a draw that ran before its row arrived reads red. */
-    static uint16_t zeros[(MAX_GLYPHS - 1) * 2048 * 4];
-    nt_gfx_update_texture(nt_font_get_curve_texture(s_font), (nt_texture_rect_t){.y = 1, .w = 2048, .h = MAX_GLYPHS - 1}, zeros);
+    /* Every glyph row empty, so a draw that ran before its row arrived reads red. */
+    static uint16_t zeros[MAX_GLYPHS * 2048 * 4];
+    nt_gfx_update_texture(nt_font_get_curve_texture(), (nt_texture_rect_t){.w = 2048, .h = MAX_GLYPHS}, zeros);
 
     nt_text_renderer_set_material(s_material);
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.0F, 0.0F, 0.0F, 1.0F}, .clear_depth = 1.0F});
@@ -406,19 +406,21 @@ static uint8_t alpha_near(nt_material_t material, nt_font_t font, float x, float
     return alpha_at(pixels, RT_W / 2, RT_H / 2);
 }
 
-/* FP16 rounds the tofu's 2051 and -2051 to 2052 and -2052, past the bbox: the quad must still reach them. */
+/* FP16 rounds the box's 2051 and -2051 to 2052 and -2052, past the bbox: the quad must still reach them. */
 void test_padding_covers_fp16_rounded_controls(void) {
-    uint32_t size = 0;
-    uint8_t *blob = nt_test_font_blob('B', 'B', &size); /* no 'A': the tofu box is (0, descent)..(upm / 2, ascent) */
-    NtFontAssetHeader hdr;
-    memcpy(&hdr, blob, sizeof hdr);
-    hdr.units_per_em = 4102;
-    hdr.ascent = 2051;
-    hdr.descent = -2051;
-    memcpy(blob, &hdr, sizeof hdr);
-    nt_font_t font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 4});
-    nt_font_fill(font, blob, size);
-    nt_font_step();
+    struct {
+        NtFontAssetHeader header;
+        NtFontGlyphEntry glyph;
+        uint8_t contour[24];
+    } blob = {
+        .header = {.magic = NT_FONT_MAGIC, .version = NT_FONT_VERSION, .glyph_count = 1, .units_per_em = 4102, .ascent = 2051, .descent = -2051},
+        .glyph = {.codepoint = 'A', .advance = 2051, .bbox_y0 = -2051, .bbox_x1 = 2051, .bbox_y1 = 2051, .curve_count = 4},
+        /* One contour, four on-curve points: (0,-2051) up 4102, right 2051, down 4102. */
+        .contour = {1, 0, 4, 0, 0x0F, 0, 0, 0, 0xFD, 0xF7, 0, NT_FONT_DELTA_SENTINEL, 0x06, 0x10, NT_FONT_DELTA_SENTINEL, 0x03, 0x08, 0, 0, NT_FONT_DELTA_SENTINEL, 0xFA, 0xEF},
+    };
+    blob.glyph.data_offset = (uint32_t)offsetof(__typeof__(blob), contour);
+    nt_font_t font = nt_font_create();
+    nt_font_fill(font, (const uint8_t *)&blob, sizeof blob);
 
     const nt_material_t material = make_text_material(false);
     TEST_ASSERT_EQUAL_UINT8(255U, alpha_near(material, font, 1000.0F, 2050.5F));  /* inside the bbox */
@@ -429,7 +431,6 @@ void test_padding_covers_fp16_rounded_controls(void) {
     TEST_ASSERT_EQUAL_UINT8(0U, alpha_near(material, font, 2053.0F, 0.0F));
 
     nt_font_destroy(font);
-    free(blob);
 }
 
 int main(void) {

@@ -1639,8 +1639,8 @@ int main(int argc, char *argv[]) {
     nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(2); /* the ui_showcase pack: two atlases */
 
-    nt_material_init(&(nt_material_desc_t){.max_materials = 8}); /* sprite, text, mesh/skeletal probes */
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 5});             /* base + 4 rich faces */
+    nt_material_init(&(nt_material_desc_t){.max_materials = 8});                                                          /* sprite, text, mesh/skeletal probes */
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 5, .max_glyphs = 512, .glyph_texels = 1024, .measure_cache_size = 1024}); /* base + 4 rich faces */
 
     nt_shape_renderer_init();
     nt_postfx_present_init();
@@ -1699,15 +1699,9 @@ int main(int argc, char *argv[]) {
     nt_ui_set_sprite_material(s_ctx, s_sprite_material);
     nt_ui_set_text_material(s_ctx, s_text_material);
 
-    s_font = nt_font_create(&(nt_font_create_desc_t){
-        .max_glyphs = 256,
-        .measure_cache_size = 256,
-    });
+    s_font = nt_font_create();
     for (uint32_t i = 0; i < 4U; i++) {
-        s_rich_font[i] = nt_font_create(&(nt_font_create_desc_t){
-            .max_glyphs = 256,
-            .measure_cache_size = 256,
-        });
+        s_rich_font[i] = nt_font_create();
     }
 
     /* Flat-color field with a visible idle/focused bg + border (defaults give a valid caret). */

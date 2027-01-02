@@ -6775,7 +6775,7 @@ void test_font_null_charset_asserts(void) {
     EXPECT_BUILD_ASSERT(ctx, nt_builder_add_font(ctx, ttf_path, &opts));
 }
 
-/* DejaVu Sans U+2603 (snowman) has 543 curves, more than a runtime glyph slot holds. */
+/* DejaVu Sans U+2603 (snowman) has 543 curves, more than the widest glyph row holds. */
 void test_font_glyph_over_curve_limit_asserts(void) {
     static const char *candidates[] = {
         "examples/ui_showcase/raw/font_dejavu_r.ttf",
@@ -6795,7 +6795,7 @@ void test_font_glyph_over_curve_limit_asserts(void) {
 
     NtBuilderContext *ctx = nt_builder_start_pack(TMP_DIR "/test_font_curve_limit.ntpack");
     nt_font_opts_t opts = {.charset = "A\xE2\x98\x83"};
-    EXPECT_BUILD_ASSERT_MATCH(ctx, nt_builder_add_font(ctx, ttf_path, &opts), "more curves than a runtime glyph slot holds");
+    EXPECT_BUILD_ASSERT_MATCH(ctx, nt_builder_add_font(ctx, ttf_path, &opts), "more curves than the widest glyph row holds");
 }
 
 /* --- Decoration metric helpers --- */

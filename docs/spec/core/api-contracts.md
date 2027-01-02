@@ -272,7 +272,7 @@ previous material's textures.
 A sprite material never declares the atlas page: every emit and run passes the
 page as the draw texture `u_texture` with the page's default sampler, and a sprite
 whose page does not resolve skips its emit or run whatever its shader samples. A
-text material may declare textures of its own; each draw passes the font's curve
+text material may declare textures of its own; each draw passes the fonts' curve
 texture as `u_curve_texture`. gfx's coverage check confirms every sampler the
 program actually links.
 

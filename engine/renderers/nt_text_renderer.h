@@ -10,8 +10,8 @@
 
 /* Contracts: draws record into frame storage (set nt_gfx_desc_t.frame_capacity VERTEX and INDEX)
  * inside a pass; each draw call records one indexed draw, and gfx merges consecutive draws of one
- * font and material. Each draw applies its material (nt_material_apply): the Material block, the
- * material's own textures and the font's curve texture u_curve_texture as a draw texture. */
+ * material. Each draw applies its material (nt_material_apply): the Material block, the
+ * material's own textures and the fonts' curve texture u_curve_texture as a draw texture. */
 
 /* Everything that shapes one draw's vertices. Zero-initialized = plain text: every decoration off.
  * Every float must be finite. Lengths are in the model's local units, whatever they are: px, metres. */
@@ -51,7 +51,7 @@ void nt_text_renderer_shutdown(void);
 void nt_text_renderer_set_material(nt_material_t mat);
 
 /* NULL or len=0 is a no-op; trailing partial UTF-8 codepoints are dropped without reading past utf8+len.
- * Unavailable font textures skip glyphs and decorations. Passes draw shadow, outline, fill, then
+ * A curve texture that is not ready skips glyphs and decorations. Passes draw shadow, outline, fill, then
  * underline/strike, each over the whole run. */
 void nt_text_renderer_draw_n(const nt_text_style_t *style, const float model[16], const char *utf8, size_t len);
 void nt_text_renderer_draw(const nt_text_style_t *style, const float model[16], const char *utf8);

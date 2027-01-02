@@ -1,16 +1,16 @@
 # Fonts (`nt_font`)
 
-A font owns the glyph outlines the game gave it and a GPU cache of the glyphs it drew. Covers the
-font object and its fills, the glyph cache, the curve bands the text shader reads, emboldened
+A font owns the glyph outlines the game gave it; all fonts share one GPU cache of drawn glyphs. Covers the
+font object and its fills, the glyph cache, its size, the curve bands the text shader reads, emboldened
 glyphs, and the antialiasing padding.
 
 Related: [Runtime Formats, Font payload](../assets/runtime-formats.md#font-payload-font), [Rich Text](../ui/rich-text.md), [nt_ui, Font measurements](../ui/nt-ui.md#font-measurements), [Shader System](shader.md), [Context Loss](context-loss.md)
 
 ## Font object and fills
 
-`nt_font_init(desc)` makes a font pool that is independent of the resource registry. Each `nt_font_t` owns
-one payload: the merge of all its fills, at most 65535 glyphs. Bad arguments, a second init, an
-exhausted pool and OOM assert.
+`nt_font_init(desc)` makes a font pool that is independent of the resource registry, the glyph cache and the measurement
+cache. It makes no GPU object. Each `nt_font_t` owns one payload: the merge of all its fills, at most 65535 glyphs. Bad
+arguments, a second init, an exhausted pool and OOM assert.
 
 A FONT entry of a pack is [input](../assets/resource.md#activators), not an asset under a name: the game
 reads it with `nt_resource_entry_bytes`, fills the font and then closes the pack.
@@ -25,32 +25,46 @@ copy:
 - its decoration metrics are ignored;
 - glyphs of different fills have no kerning between them.
 
-Every fill asserts the header, that the glyph table and the kerning matrix lie inside the payload, that each outline starts
+Every fill asserts that its glyph with the most curves fits a cache row ([Cache size](#cache-size)), the header, that the glyph table and the kerning matrix lie inside the payload, that each outline starts
 after them and not past the end, and that each glyph's row and column lie inside the matrix. Contour bytes, coordinates
 and metric values are trusted builder output. Glyphs cannot be replaced or removed; destroy and shutdown free the copy.
 
-A first fill or a fill that adds glyphs advances the global `nt_font_content_epoch` and clears the font's
-measurement cache; a later empty fill changes nothing.
+A first fill or a fill that adds glyphs advances the global `nt_font_content_epoch` and clears the
+measurement cache of all fonts; a later empty fill changes nothing.
 
 ## Glyph cache
 
 The runtime does not parse TTF. On a cache miss it decodes the glyph's points into quadratic curves (a line becomes a
-degenerate one), sorts them into bands and uploads them as one row of the curve texture. Decode asserts the
-[curve cap](../assets/runtime-formats.md#font-payload-font).
+degenerate one), sorts them into bands and uploads them as one row of the curve texture.
 
-A font has `max_glyphs` cache slots (2..2048: the texture size WebGL 2 guarantees) and one RGBA16F curve texture with a
-row per slot (`NT_FONT_GLYPH_TEXELS` = 2048 texels, 16 KB). Evicting a slot frees its row, so the cache never clears
-itself for space. Slot 0 holds tofu, a solid box half an em wide from descent to ascent; it stands in for a glyph the font
-does not have.
+The cache has `max_glyphs` slots and one RGBA16F curve texture with a row per slot. The key of a slot is the font handle,
+the codepoint and the weight. One texture serves every font, so text of different fonts with one material merges into one draw.
 
 - A miss takes a never-used slot, else the least recently used slot not looked
   up in the current gfx frame (since `nt_gfx_begin_frame`): that frame's
   recorded draws may still sample those rows.
 - If every slot is in use this frame, the lookup returns tofu and the log names `max_glyphs` once per run. The
   glyph set depends on content the game does not control (player text, localisation), so this is recoverable.
-- Only `nt_font_step` clears the whole cache, when it makes a lost texture again; it then draws tofu from the
-  kept metrics. Call it once per frame after `nt_gfx_begin_frame`, outside a pass and before any text. No pack is read:
-  the payload survives a context loss.
+- Only `nt_font_step` makes the curve texture, the first time and after a context loss, and clears the cache then. Until
+  that step text draws nothing. Call it once per frame after `nt_gfx_begin_frame`, outside a pass and before any text. No
+  pack is read: the payload survives a context loss.
+- `nt_font_destroy` leaves the font's glyphs in the cache: they never match again and are evicted by age. It touches no
+  GPU object, so it is legal at any point of a frame.
+
+Tofu, a solid box half an em wide from descent to ascent, stands in for a glyph the font does not have. It takes no slot
+and no row: its `band_count` is 0, which the shader fills. Its edges are not antialiased.
+
+## Cache size
+
+GPU memory is `max_glyphs` × `glyph_texels` × 8 bytes; the game sets both in `nt_font_init`.
+
+- `max_glyphs` (1..2048) must hold the glyphs of one frame, all fonts and weights together: an outlined text takes two slots
+  per letter. More slots keep more glyphs between frames. `nt_font_glyphs_cached` tells how many are taken.
+- `glyph_texels` (5..2048) must hold the densest glyph: `1 + 4 × curves`. The builder's FONT log prints this minimum for
+  each font. A wider row gives dense glyphs more [bands](#bands), and outlined ones have more curves than the minimum
+  counts. Letters are fine with 1024; CJK with wide outlines wants 1280 or more.
+
+2048 is the texture size WebGL 2 guarantees.
 
 ## Bands
 
@@ -58,9 +72,9 @@ A row starts with one header texel per band, `(y_start, y_count, x_start, x_coun
 bands follow, then those of the vertical ones, two texels per curve: `(p0, p1)` and `(p2, 0)`.
 
 More bands mean fewer curves per pixel and cost only texels of the already reserved row. A glyph starts at
-`NT_FONT_MAX_BANDS` (16) and halves its bands until header and curves fit its row; its cache entry
+`NT_FONT_MAX_BANDS` (16) and halves its bands until header and curves fit `glyph_texels`; its cache entry
 carries its own `band_count`. The log says once per run that a glyph dropped bands. At one band a
-glyph needs one header texel plus at most four texels per curve, so a glyph within the curve cap always fits.
+glyph needs one header texel plus at most four texels per curve, so a glyph that the fill accepted always fits.
 
 Within a band the curves are sorted by descending maximum coordinate along the band's ray (x for horizontal
 bands, y for vertical ones). The fragment shader relies on this order: it stops at the first curve that lies more
@@ -76,8 +90,8 @@ With `NT_FONT_EMBOLDEN_ENABLED` (OFF by default) a glyph drawn with a weight or 
 slot: [Rich Text](../ui/rich-text.md), Text decoration. The weight is the total
 growth: each edge moves by half of it, less where a counter (the hole of an "e") would close. The advance stays, the box grows.
 
-Emboldening adds curves (reflex-corner joins, resolved self-intersections). An outline that outgrows
-the curve cap would be cut and leak fill, so that variant is drawn at regular weight; the log names the first such
+Emboldening adds curves (reflex-corner joins, resolved self-intersections). An outline with more curves than
+`glyph_texels` holds would be cut and leak fill, so that variant is drawn at regular weight; the log names the first such
 codepoint of a run.
 
 ## Antialiasing padding

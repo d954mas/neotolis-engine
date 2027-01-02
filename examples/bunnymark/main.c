@@ -512,7 +512,7 @@ int main(int argc, char **argv) {
     nt_sprite_comp_init(&(nt_sprite_comp_desc_t){.capacity = BUNNY_MAX + 8});
 
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 2});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 2, .max_glyphs = 256, .glyph_texels = 1024});
 
     /* nt_metrics is the perf store; the overlay HUD is a pure consumer, so init metrics first. */
     nt_metrics_init();
@@ -543,10 +543,7 @@ int main(int argc, char **argv) {
         .fragment_shader = nt_resource_declare(ASSET_SHADER_ASSETS_SHADERS_SLUG_TEXT_FRAG, NT_ASSET_SHADER_CODE),
         .label = "stats_overlay",
     });
-    s_overlay_font = nt_font_create(&(nt_font_create_desc_t){
-        .max_glyphs = 256,
-        .measure_cache_size = 0, /* bunnymark never calls nt_font_measure*; disable to skip the alloc. */
-    });
+    s_overlay_font = nt_font_create();
 
 #ifdef NT_PLATFORM_WEB
     nt_platform_web_loading_complete();

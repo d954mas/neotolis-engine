@@ -3677,7 +3677,7 @@ static void frame(void) {
     if (g_nt_gfx.context_restored) {
         nt_resource_restore_gpu();
         nt_shape_renderer_restore_gpu();
-        /* The fonts keep their CPU data; nt_font_step rebuilds their GPU textures. */
+        /* The fonts keep their CPU data; nt_font_step makes the curve texture again. */
     }
     if (!nt_example_frames_on()) {
         nt_input_poll();
@@ -3919,7 +3919,7 @@ int main(int argc, char *argv[]) {
     /* sprite + text + base radial + 4 radial-image reveal-mode + packed-region + UI base = 9. */
     nt_material_init(&(nt_material_desc_t){.max_materials = 9});
     /* base showcase font + 4 rich-text family faces (R/B/I/BI) = 5. */
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 5});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 5, .max_glyphs = 512, .glyph_texels = 1024, .measure_cache_size = 1024});
 
     nt_shape_renderer_init(); /* <obj=cube/> renders a real 3D cube into its inline box (embedded shaders). */
 
@@ -4033,16 +4033,10 @@ int main(int argc, char *argv[]) {
     nt_ui_set_sprite_material(s_ctx, s_sprite_material);
     nt_ui_set_text_material(s_ctx, s_text_material);
 
-    s_font = nt_font_create(&(nt_font_create_desc_t){
-        .max_glyphs = 256,
-        .measure_cache_size = 256,
-    });
-    /* One handle per rich-text face; each holds its own glyph-curve atlas. */
+    s_font = nt_font_create();
+    /* One handle per rich-text face; all share the glyph cache. */
     for (uint32_t i = 0; i < 4U; i++) {
-        s_rich_font[i] = nt_font_create(&(nt_font_create_desc_t){
-            .max_glyphs = 256,
-            .measure_cache_size = 256,
-        });
+        s_rich_font[i] = nt_font_create();
     }
 
     /* nt_metrics is the perf store; the overlay HUD is a pure consumer, so init metrics first. */

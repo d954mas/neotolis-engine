@@ -2071,36 +2071,18 @@ static nt_text_style_t rich_run_style(const nt_ui_rich_state_t *st, const nt_ui_
     return style;
 }
 
-/* Group same-band TEXT by font.id so the draws of one font are adjacent and merge: every font change
- * records a texture set and splits the draw. No distinct-font cap -> a >4-family block never drops a face. */
+/* Source order: every font shares one curve texture, so a font change does not split the draw. */
 static void rich_emit_text_layer(nt_ui_rich_state_t *st, const nt_ui_custom_frame_t *frame, float box_x, float box_y, uint8_t layer) {
     for (uint32_t i = 0; i < st->solved_count; i++) {
-        const nt_ui_rich_solved_atom_t *s = &st->solved[i];
-        if (s->kind != NT_RICH_ATOM_TEXT || s->text_len == 0U || s->layer != layer) {
+        const nt_ui_rich_solved_atom_t *e = &st->solved[i];
+        if (e->kind != NT_RICH_ATOM_TEXT || e->text_len == 0U || e->layer != layer) {
             continue;
         }
-        bool first = true; /* is this the FIRST same-band TEXT atom carrying s->font.id? */
-        for (uint32_t j = 0; j < i; j++) {
-            const nt_ui_rich_solved_atom_t *p = &st->solved[j];
-            if (p->kind == NT_RICH_ATOM_TEXT && p->text_len != 0U && p->layer == layer && p->font.id == s->font.id) {
-                first = false;
-                break;
-            }
-        }
-        if (!first) {
-            continue; /* this font's pass already emitted every same-band atom that shares it */
-        }
-        for (uint32_t k = i; k < st->solved_count; k++) {
-            const nt_ui_rich_solved_atom_t *e = &st->solved[k];
-            if (e->kind != NT_RICH_ATOM_TEXT || e->text_len == 0U || e->layer != layer || e->font.id != s->font.id) {
-                continue; /* other kinds/layers/fonts -> their own pass */
-            }
-            nt_text_style_t style = rich_run_style(st, frame, e);
-            if (e->effect_id == 0U) {
-                rich_emit_text_plain(st, frame, e, box_x, box_y, &style);
-            } else {
-                rich_emit_text_effected(st, frame, e, box_x, box_y, &style);
-            }
+        nt_text_style_t style = rich_run_style(st, frame, e);
+        if (e->effect_id == 0U) {
+            rich_emit_text_plain(st, frame, e, box_x, box_y, &style);
+        } else {
+            rich_emit_text_effected(st, frame, e, box_x, box_y, &style);
         }
     }
 }

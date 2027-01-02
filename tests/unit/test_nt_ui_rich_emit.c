@@ -278,17 +278,20 @@ static void frame_multi_face(const nt_font_t fam[4]) {
     nt_ui_walk(s_fx.ctx);
 }
 
-/* (1c) FONT-GROUPED emit: a block interleaving 4 distinct faces (R B R I R BI R, 7 transitions in source
- * order) records one text draw per DISTINCT font (4), not one per transition (7), because emit groups
- * atoms by font.id and a font change is what splits a text draw. */
-static void test_emit_groups_text_by_font(void) {
+/* (1c) seven runs of four faces on one line are one text draw with the glyphs in source order. */
+static void test_emit_fonts_share_one_draw_in_source_order(void) {
     nt_font_t fam[4];
     make_real_fonts(fam, 4);
     nt_gfx_fake_draw_trace_reset(true);
     frame_multi_face(fam);
     ui_walker_fixture_end_frame(&s_fx);
 
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(4U, ui_walker_fx_draw_count(text_pipeline()), "one text draw per DISTINCT font (4), not per transition (7)");
+    TEST_ASSERT_EQUAL_UINT32(1U, ui_walker_fx_draw_count(text_pipeline()));
+    const nt_gfx_fake_draw_t draw = nt_gfx_fake_draw_trace_at(0);
+    TEST_ASSERT_EQUAL_UINT32(8U * 6U, draw.num_indices); /* r b r i r bi r */
+    for (uint32_t i = 1; i < 8U; i++) {
+        TEST_ASSERT_TRUE(ui_walker_fx_vertex_float(ui_walker_fx_text_vertex(draw, i, 0), 0) > ui_walker_fx_vertex_float(ui_walker_fx_text_vertex(draw, i - 1U, 0), 0));
+    }
 }
 
 /* (1d) a SINGLE-face block (one font, two color runs) records one text draw. */
@@ -453,9 +456,7 @@ static void frame_six_distinct_fonts(const nt_font_t fam[6]) {
     nt_ui_walk(s_fx.ctx);
 }
 
-/* (1e) REGRESSION: a band with SIX distinct fonts emits ALL six runs' text -- one text draw per distinct
- * font, NO cap, NO drop. Pin 6 text draws AND span_count==TEXT-atom count (every TEXT atom emits a span;
- * none dropped past a font limit). */
+/* (1e) a band with six distinct fonts emits every TEXT atom: no font is dropped past a limit. */
 static void test_emit_more_than_four_fonts_no_drop(void) {
     nt_font_t fam[6];
     make_real_fonts(fam, 6);
@@ -471,7 +472,7 @@ static void test_emit_more_than_four_fonts_no_drop(void) {
             text_atoms++;
         }
     }
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(6U, ui_walker_fx_draw_count(text_pipeline()), "six distinct fonts -> six text draws (no cap)");
+    TEST_ASSERT_EQUAL_UINT32(1U, ui_walker_fx_draw_count(text_pipeline()));
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(text_atoms, nt_ui_rich_test_emit_span_count(s_fx.ctx), "every TEXT atom emits a span -> no font dropped past 4");
 }
 
@@ -2276,57 +2277,8 @@ static void test_later_band_text_reselects_block_text_material(void) {
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(0U, ui_walker_fx_draw_count(nt_material_get_info(s_fx.text_material_b)->pipeline), "not with the object's");
 }
 
-/* Build a multi-face block split across TWO explicit layers: faces R,B on layer 0 and faces I,BI on layer 1. */
-static void frame_multi_face_two_layers(const nt_font_t fam[4]) {
-    nt_arena_reset(&g_nt_mem_scratch);
-    s_fx.ctx->pending_rich = NULL;
-    s_fx.ctx->rich_session_open = false;
-
-    nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
-    for (int i = 0; i < 4; i++) {
-        base.font_id[i] = fam[i];
-    }
-
-    nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    CLAY({.id = CLAY_ID("rich_ml_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(400), CLAY_SIZING_FIXED(200)}}}) {
-        nt_ui_rich_begin(s_fx.ctx, &base);
-        /* Layer 0: regular + bold faces. */
-        nt_ui_rich_push_layer(s_fx.ctx, 0U);
-        nt_ui_rich_text_n(s_fx.ctx, "r ", 2);
-        nt_ui_rich_push_bold(s_fx.ctx);
-        nt_ui_rich_text_n(s_fx.ctx, "b ", 2);
-        nt_ui_rich_pop(s_fx.ctx); /* bold */
-        nt_ui_rich_pop(s_fx.ctx); /* layer 0 */
-        /* Layer 1: italic + bold-italic faces. */
-        nt_ui_rich_push_layer(s_fx.ctx, 1U);
-        nt_ui_rich_push_italic(s_fx.ctx);
-        nt_ui_rich_text_n(s_fx.ctx, "i ", 2);
-        nt_ui_rich_push_bold(s_fx.ctx);
-        nt_ui_rich_text_n(s_fx.ctx, "bi", 2);
-        nt_ui_rich_pop(s_fx.ctx); /* bold */
-        nt_ui_rich_pop(s_fx.ctx); /* italic */
-        nt_ui_rich_pop(s_fx.ctx); /* layer 1 */
-        nt_ui_rich_end(s_fx.ctx);
-        nt_ui_rich_text(s_fx.ctx, CLAY_ID("rich_ml").id, NULL, &base, 800.0F, NT_RICH_ALIGN_LEFT, 0.0F, NULL);
-    }
-    nt_ui_end(s_fx.ctx);
-    nt_ui_walk(s_fx.ctx);
-}
-
-/* (L3) font-group gather is per-band: {R,B} on layer 0 + {I,BI} on layer 1 records 4 text draws. */
-static void test_font_group_per_layer(void) {
-    nt_font_t fam[4];
-    make_real_fonts(fam, 4);
-    nt_gfx_fake_draw_trace_reset(true);
-    frame_multi_face_two_layers(fam);
-    ui_walker_fixture_end_frame(&s_fx);
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(4U, ui_walker_fx_draw_count(text_pipeline()), "2 fonts in band 0 + 2 in band 1 = 4 text draws");
-}
-
-/* (L3b) the gather does not reach across bands: layer 0 {R,B} then layer 1 {R} records R, B, R -- a
- * whole-block gather would pull both R runs together into 2 draws. */
-static void test_font_group_does_not_cross_layers(void) {
+/* (L3) a lower layer paints first even when it comes later in the source: "x" on layer 1 is left of "y" on layer 0. */
+static void test_layer_order_beats_source_order(void) {
     nt_font_t fam[2];
     make_real_fonts(fam, 2);
     nt_arena_reset(&g_nt_mem_scratch);
@@ -2340,14 +2292,13 @@ static void test_font_group_does_not_cross_layers(void) {
     nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
     CLAY({.id = CLAY_ID("rich_xl_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(400), CLAY_SIZING_FIXED(200)}}}) {
         nt_ui_rich_begin(s_fx.ctx, &base);
-        nt_ui_rich_push_layer(s_fx.ctx, 0U);
-        nt_ui_rich_text_n(s_fx.ctx, "r ", 2);
-        nt_ui_rich_push_bold(s_fx.ctx);
-        nt_ui_rich_text_n(s_fx.ctx, "b ", 2);
-        nt_ui_rich_pop(s_fx.ctx);
-        nt_ui_rich_pop(s_fx.ctx);
         nt_ui_rich_push_layer(s_fx.ctx, 1U);
-        nt_ui_rich_text_n(s_fx.ctx, "r", 1);
+        nt_ui_rich_text_n(s_fx.ctx, "x", 1);
+        nt_ui_rich_pop(s_fx.ctx);
+        nt_ui_rich_push_layer(s_fx.ctx, 0U);
+        nt_ui_rich_push_bold(s_fx.ctx);
+        nt_ui_rich_text_n(s_fx.ctx, "y", 1);
+        nt_ui_rich_pop(s_fx.ctx);
         nt_ui_rich_pop(s_fx.ctx);
         nt_ui_rich_end(s_fx.ctx);
         nt_ui_rich_text(s_fx.ctx, CLAY_ID("rich_xl").id, NULL, &base, 800.0F, NT_RICH_ALIGN_LEFT, 0.0F, NULL);
@@ -2355,7 +2306,10 @@ static void test_font_group_does_not_cross_layers(void) {
     nt_ui_end(s_fx.ctx);
     walk_traced();
     ui_walker_fixture_end_frame(&s_fx);
-    TEST_ASSERT_EQUAL_UINT32(3U, ui_walker_fx_draw_count(text_pipeline()));
+    TEST_ASSERT_EQUAL_UINT32(1U, ui_walker_fx_draw_count(text_pipeline()));
+    const nt_gfx_fake_draw_t draw = nt_gfx_fake_draw_trace_at(0);
+    TEST_ASSERT_EQUAL_UINT32(2U * 6U, draw.num_indices);
+    TEST_ASSERT_TRUE(ui_walker_fx_vertex_float(ui_walker_fx_text_vertex(draw, 0, 0), 0) > ui_walker_fx_vertex_float(ui_walker_fx_text_vertex(draw, 1, 0), 0));
 }
 
 /* Build two inline images on DISTINCT explicit layers: a red image on layer 0 (lower band) and a green
@@ -2666,7 +2620,7 @@ int main(void) {
     RUN_TEST(test_fixed_block_size_matches_solved);
     RUN_TEST(test_single_style_one_span_per_line);
     RUN_TEST(test_double_walk_is_deterministic);
-    RUN_TEST(test_emit_groups_text_by_font);
+    RUN_TEST(test_emit_fonts_share_one_draw_in_source_order);
     RUN_TEST(test_emit_single_face_one_font_switch);
     RUN_TEST(test_emit_synth_italic_wires_oblique);
     RUN_TEST(test_emit_real_italic_face_no_oblique);
@@ -2677,8 +2631,7 @@ int main(void) {
     RUN_TEST(test_emit_more_than_four_fonts_no_drop);
     RUN_TEST(test_default_layers_by_kind);
     RUN_TEST(test_layer_override);
-    RUN_TEST(test_font_group_per_layer);
-    RUN_TEST(test_font_group_does_not_cross_layers);
+    RUN_TEST(test_layer_order_beats_source_order);
     RUN_TEST(test_layer_drain_orders_ascending);
     RUN_TEST(test_default_mixed_block_paints_bands_in_order);
     RUN_TEST(test_mixed_auto_and_explicit_layers);

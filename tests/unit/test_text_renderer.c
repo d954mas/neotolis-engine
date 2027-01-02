@@ -135,14 +135,11 @@ void setUp(void) {
     nt_resource_init();
 
     nt_material_init(&(nt_material_desc_t){.max_materials = 8});
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 4});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 4, .max_glyphs = 32, .glyph_texels = 1024});
 
     /* Build font and create handle */
     s_blob = nt_test_font_blob('A', 'C', &s_blob_size);
-    nt_font_create_desc_t desc = {
-        .max_glyphs = 16,
-    };
-    s_font = nt_font_create(&desc);
+    s_font = nt_font_create();
 
     nt_font_fill(s_font, s_blob, s_blob_size);
 
@@ -189,7 +186,7 @@ void test_text_renderer_font_texture_lands_on_its_program_unit(void) {
     const nt_pipeline_t pipeline = nt_material_get_info(material)->pipeline;
     const int curve_unit = nt_gfx_test_pipeline_sampler_unit(pipeline, nt_hash32_str("u_curve_texture"));
     TEST_ASSERT_EQUAL_UINT32(1, nt_gfx_fake_bound_texture_count());
-    TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(nt_font_get_curve_texture(s_font)), nt_gfx_fake_bound_texture_at(0));
+    TEST_ASSERT_EQUAL_UINT32(nt_gfx_test_texture_backend_id(nt_font_get_curve_texture()), nt_gfx_fake_bound_texture_at(0));
     TEST_ASSERT_EQUAL_UINT32((uint32_t)curve_unit, nt_gfx_fake_bound_texture_slot_at(0));
 }
 
@@ -445,35 +442,35 @@ void test_a_call_without_quads_records_nothing(void) {
     TEST_ASSERT_EQUAL_UINT32(0U, nt_gfx_fake_bind_pipeline_count());
 }
 
-/* Two draws of one font and material are one GPU draw; another font splits it with only a texture set. */
-void test_equal_draws_merge_and_a_font_change_splits(void) {
+/* Draws of one material are one GPU draw, whatever their fonts; each quad names its own font's row. */
+void test_equal_draws_merge_across_fonts(void) {
     nt_text_style_t style = plain();
-    nt_font_t other = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 16});
+    nt_font_t other = nt_font_create();
     nt_font_fill(other, s_blob, s_blob_size);
-
-    nt_font_step();
+    const uint16_t rows[4] = {nt_font_lookup_glyph(s_font, 'A')->band_row, nt_font_lookup_glyph(s_font, 'B')->band_row, nt_font_lookup_glyph(other, 'A')->band_row,
+                              nt_font_lookup_glyph(s_font, 'C')->band_row};
 
     nt_gfx_fake_reset();
     nt_gfx_fake_draw_trace_reset(true);
     nt_text_renderer_draw(&style, s_identity, "AB");
-    nt_text_renderer_draw(&style, s_identity, "C");
     style.font = other;
     nt_text_renderer_draw(&style, s_identity, "A");
     style.font = s_font;
-    nt_text_renderer_draw(&style, s_identity, "B");
+    nt_text_renderer_draw(&style, s_identity, "C");
+    TEST_ASSERT_EQUAL_UINT32(4U, text_quad_count());
+    for (size_t i = 0; i < 4; i++) {
+        uint16_t row = 0;
+        memcpy(&row, text_vertices() + (i * 4U * TEXT_VERTEX_BYTES) + TEXT_GLYPH_DATA, sizeof row);
+        TEST_ASSERT_EQUAL_UINT16(rows[i], row);
+        for (size_t k = 0; k < i; k++) {
+            TEST_ASSERT_TRUE(rows[i] != rows[k]);
+        }
+    }
     next_frame();
 
-    TEST_ASSERT_EQUAL_UINT32(3U, nt_gfx_fake_draw_trace_count());
-    TEST_ASSERT_EQUAL_UINT32(18U, nt_gfx_fake_draw_trace_at(0).num_indices); /* AB + C merged */
-    TEST_ASSERT_EQUAL_UINT32(6U, nt_gfx_fake_draw_trace_at(1).num_indices);
-    TEST_ASSERT_EQUAL_UINT32(6U, nt_gfx_fake_draw_trace_at(2).num_indices);
-    TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_bind_pipeline_count()); /* the font switch binds no pipeline */
-    TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_bind_vertex_input_count());
-    TEST_ASSERT_FALSE(nt_gfx_fake_draw_trace_overflowed());
-
-    nt_test_frame_close();
+    TEST_ASSERT_EQUAL_UINT32(1U, nt_gfx_fake_draw_trace_count());
+    TEST_ASSERT_EQUAL_UINT32(24U, nt_gfx_fake_draw_trace_at(0).num_indices);
     nt_font_destroy(other);
-    open_frame();
 }
 
 /* Each material binds its own params once per change: A -> B -> A binds A again, equal draws bind
@@ -519,14 +516,14 @@ void test_material_params_bind_once_per_change(void) {
 /* One glyph slot: 'A' takes it, B and C find every slot in use this frame and draw as tofu. */
 void test_full_glyph_cache_still_draws_the_entire_run(void) {
     nt_text_style_t style = plain();
-    nt_font_create_desc_t desc = {
-        .max_glyphs = 2,
-    };
-    nt_font_t tiny_font = nt_font_create(&desc);
-    nt_font_fill(tiny_font, s_blob, s_blob_size);
-
+    nt_test_frame_close();
+    nt_font_shutdown();
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 1, .max_glyphs = 1, .glyph_texels = 1024});
+    s_font = nt_font_create();
+    nt_font_fill(s_font, s_blob, s_blob_size);
     nt_font_step();
-    style.font = tiny_font;
+    open_frame();
+    style.font = s_font;
 
     const uint32_t uploads = nt_gfx_fake_update_texture_count();
     nt_text_renderer_draw(&style, s_identity, "ABCABC");
@@ -535,7 +532,6 @@ void test_full_glyph_cache_still_draws_the_entire_run(void) {
     TEST_ASSERT_EQUAL_UINT32(uploads + 1U, nt_gfx_fake_update_texture_count()); /* only 'A' uploads its row */
     TEST_ASSERT_EQUAL_UINT64(36U, g_nt_gfx.counters.indices);
     TEST_ASSERT_EQUAL_UINT64(24U, g_nt_gfx.counters.vertices);
-    nt_font_destroy(tiny_font);
     open_frame();
 }
 
@@ -548,8 +544,7 @@ void test_decoration_only_run_draws(void) {
     entry.bbox_x1 = entry.bbox_x0;
     entry.curve_count = 0;
     memcpy(blob + sizeof(NtFontAssetHeader), &entry, sizeof(entry));
-    nt_font_create_desc_t desc = nt_font_create_desc_defaults();
-    nt_font_t font = nt_font_create(&desc);
+    nt_font_t font = nt_font_create();
     nt_font_fill(font, blob, blob_size);
 
     nt_font_step();
@@ -574,15 +569,16 @@ void test_decoration_only_run_draws(void) {
 void test_unready_font_skips_glyph_and_decoration_uploads(void) {
     nt_text_style_t style = plain();
     nt_log_add_sink(capture_errors, NULL);
-    /* A font made during a loss stays unready on the restored context until its next step. */
+    nt_font_t font = nt_font_create();
+    nt_font_fill(font, s_blob, s_blob_size);
+    nt_text_renderer_draw(&style, s_identity, "A");
+    style.font = font;
+    nt_text_renderer_draw(&style, s_identity, "A");
+    /* The texture that the recorded text samples dies with the context and stays unready on the restored one
+     * until the next step. */
     nt_gfx_end_pass();
     nt_gfx_fake_set_context_lost(true);
-    nt_font_create_desc_t desc = nt_font_create_desc_defaults();
-    nt_font_t font = nt_font_create(&desc);
-    nt_font_fill(font, s_blob, s_blob_size);
-
     nt_font_step();
-    style.font = font;
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0); /* takes the loss and restores */
@@ -619,10 +615,12 @@ void test_unready_font_skips_glyph_and_decoration_uploads(void) {
     TEST_ASSERT_FALSE(glyph->is_tofu);
     open_frame();
     nt_text_renderer_draw(&style, s_identity, "ABC");
+    style = plain();
+    nt_text_renderer_draw(&style, s_identity, "ABC"); /* the other font draws again too */
     nt_test_frame_close();
-    TEST_ASSERT_GREATER_THAN_UINT32(uploads, nt_gfx_fake_update_texture_count());
-    TEST_ASSERT_EQUAL_UINT64(30U, g_nt_gfx.counters.indices);
-    TEST_ASSERT_EQUAL_UINT64(20U, g_nt_gfx.counters.vertices);
+    TEST_ASSERT_GREATER_OR_EQUAL_UINT32(uploads + 6U, nt_gfx_fake_update_texture_count());
+    TEST_ASSERT_EQUAL_UINT64(48U, g_nt_gfx.counters.indices);
+    TEST_ASSERT_EQUAL_UINT64(32U, g_nt_gfx.counters.vertices);
     TEST_ASSERT_EQUAL_UINT32(0U, s_error_count);
     nt_font_destroy(font);
     open_frame();
@@ -1132,7 +1130,7 @@ void test_embolden_off_rejects_nonzero_before_drawing(void) {
 /* A merged draw keeps its note before a CACHE draw; a font without a loaded resource notes its skip. */
 void test_notes_survive_merges_and_an_unloaded_font_notes_its_skip(void) {
     nt_text_style_t style = plain();
-    nt_font_t empty = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 16});
+    nt_font_t empty = nt_font_create();
     nt_gfx_capture_request();
     next_frame();
     nt_text_renderer_draw(&style, s_identity, ""); /* empty: no note */
@@ -1188,7 +1186,7 @@ int main(void) {
     RUN_TEST(test_measure_width_increases);
     RUN_TEST(test_draw_newline_advances_to_next_line);
     RUN_TEST(test_a_call_without_quads_records_nothing);
-    RUN_TEST(test_equal_draws_merge_and_a_font_change_splits);
+    RUN_TEST(test_equal_draws_merge_across_fonts);
 #if NT_GFX_CAPTURE_ENABLED
     RUN_TEST(test_notes_survive_merges_and_an_unloaded_font_notes_its_skip);
 #endif

@@ -402,7 +402,7 @@ static void frame(void) {
         nt_shape_renderer_restore_gpu();
         nt_postfx_present_restore_gpu();
         nt_resource_restore_gpu();
-        /* The font keeps its CPU data; nt_font_step rebuilds its GPU textures. */
+        /* The font keeps its CPU data; nt_font_step makes the curve texture again. */
     }
     nt_input_poll();
     nt_arena_reset(&g_nt_mem_scratch);
@@ -468,7 +468,7 @@ int main(void) {
     nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 1, .max_glyphs = 256, .glyph_texels = 1024, .measure_cache_size = 256});
     nt_ui_module_init();
     const nt_ui_create_desc_t ui_desc = nt_ui_create_desc_defaults();
     s_ui_ctx = nt_ui_create_context(s_ui_arena, sizeof s_ui_arena, &ui_desc);
@@ -491,7 +491,7 @@ int main(void) {
     s_text_material = nt_material_create(&ui_material);
     nt_ui_set_sprite_material(s_ui_ctx, s_sprite_material);
     nt_ui_set_text_material(s_ui_ctx, s_text_material);
-    s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 256, .measure_cache_size = 256});
+    s_font = nt_font_create();
     init_button_styles();
 
 #ifdef NT_DEVAPI_ENABLED

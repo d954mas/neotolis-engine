@@ -15,25 +15,10 @@ typedef struct {
 
 typedef struct {
     uint16_t max_fonts;
+    uint16_t max_glyphs;         /* cached glyphs of all fonts together, one curve-texture row each; 1..2048 */
+    uint16_t glyph_texels;       /* width of a row, 8 bytes per texel; 5..2048. The builder's FONT log prints the least a font needs */
+    uint16_t measure_cache_size; /* measured strings of all fonts together; POT if non-zero; 0 = disabled; max 32768 */
 } nt_font_desc_t;
-
-static inline nt_font_desc_t nt_font_desc_defaults(void) {
-    return (nt_font_desc_t){
-        .max_fonts = 16,
-    };
-}
-
-typedef struct {
-    uint16_t max_glyphs;         /* glyph-cache slots incl. tofu, one curve-texture row each (16 KB); 2..2048 */
-    uint16_t measure_cache_size; /* POT if non-zero; 0 = disabled; max 32768 */
-} nt_font_create_desc_t;
-
-static inline nt_font_create_desc_t nt_font_create_desc_defaults(void) {
-    return (nt_font_create_desc_t){
-        .max_glyphs = 256,
-        .measure_cache_size = 1024,
-    };
-}
 
 typedef struct {
     int16_t ascent;
@@ -48,17 +33,10 @@ typedef struct {
 } nt_font_metrics_t;
 
 typedef struct {
-    uint16_t glyphs_cached;
-    uint16_t max_glyphs;
-    uint32_t curve_texels_used;
-    uint32_t curve_texels_total;
-} nt_font_stats_t;
-
-typedef struct {
     uint32_t codepoint;
-    uint16_t curve_count; /* summed over all bands: a curve counts once in each band it touches */
+    int16_t key_offset; /* embolden weight bucket (font units), 0 = regular */
     uint16_t band_row;
-    uint8_t band_count; /* NT_FONT_MAX_BANDS, halved until the glyph fits its row */
+    uint8_t band_count; /* NT_FONT_MAX_BANDS, halved until the glyph fits glyph_texels; 0 = tofu, a solid quad without a row */
     bool is_tofu;
     int16_t advance; /* font units */
     int16_t bbox_x0;
@@ -102,12 +80,13 @@ nt_text_size_t nt_font_measure(nt_font_t font, const char *utf8, float size, flo
 /* Independent of the resource registry. NULL desc, zero capacity, double init and OOM assert. */
 void nt_font_init(const nt_font_desc_t *desc);
 void nt_font_shutdown(void);
-/* Call once per frame after gfx begin_frame, outside a pass and before any text: recovery replaces the
- * GPU texture and clears the glyph cache that this frame's draws will sample. */
+/* Call once per frame after gfx begin_frame, outside a pass and before any text: makes the curve texture, the
+ * first time and after a context loss, and clears the glyph cache that this frame's draws will sample. */
 void nt_font_step(void);
 
-/* Invalid configuration, pool exhaustion and allocation failure assert. */
-nt_font_t nt_font_create(const nt_font_create_desc_t *desc);
+/* Pool exhaustion asserts. */
+nt_font_t nt_font_create(void);
+/* No GPU work, so legal inside a pass: draws already recorded keep their glyph rows. */
 void nt_font_destroy(nt_font_t font);
 bool nt_font_valid(nt_font_t font);
 
@@ -120,21 +99,23 @@ void nt_font_fill(nt_font_t font, const uint8_t *data, uint32_t size);
 uint32_t nt_font_content_epoch(void);
 
 nt_font_metrics_t nt_font_get_metrics(nt_font_t font);
-nt_font_stats_t nt_font_get_stats(nt_font_t font);
+/* Used slots of the glyph cache, destroyed fonts included until eviction. Helps to choose max_glyphs. */
+uint16_t nt_font_glyphs_cached(void);
 
-/* Returns NULL while the texture or font metrics are unavailable. Tofu stands in for a missing glyph and
+/* Returns NULL while the curve texture is not ready or the font is not filled. Tofu stands in for a missing glyph and
  * for a miss while every slot is in use this gfx frame (raise max_glyphs).
- * Borrowed cache entry, valid until eviction/clear or font destruction; copy immediately, never free.
+ * Borrowed entry, valid until eviction/clear or font destruction; copy immediately, never free.
  *
- * Per-codepoint loops use nt_font_hot.h after checking that the curve texture is ready. */
+ * Per-codepoint loops use nt_font_hot.h after checking that the curve texture is ready and the font is filled. */
 const nt_glyph_cache_entry_t *nt_font_lookup_glyph(nt_font_t font, uint32_t codepoint);
 
-nt_texture_t nt_font_get_curve_texture(nt_font_t font);
+/* The one curve texture of all fonts; not ready before the first nt_font_step and during a context loss. */
+nt_texture_t nt_font_get_curve_texture(void);
 
 // #region test_access
 #ifdef NT_TEST_ACCESS
-uint32_t nt_font_test_measure_cache_hits(nt_font_t font);
-uint32_t nt_font_test_measure_cache_misses(nt_font_t font);
+uint32_t nt_font_test_measure_cache_hits(void);
+uint32_t nt_font_test_measure_cache_misses(void);
 void nt_font_test_reset_measure_counters(void);
 
 uint16_t nt_font_test_decode_contours(const uint8_t *contour_data, float weight, float *out_curves, uint16_t max_curves);

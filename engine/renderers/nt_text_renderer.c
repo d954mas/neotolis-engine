@@ -202,15 +202,15 @@ static void emit_decoration_quad(const float model[16], float x0, float y0, floa
 // #endregion
 
 // #region Record
-/* The font's curve texture is a draw texture. */
-static void record_state(nt_font_t font) {
-    const nt_gfx_texture_binding_t curve = {.name = s_text.curve_name, .texture = nt_font_get_curve_texture(font), .sampler = NT_SAMPLER_DEFAULT};
+/* The curve texture of all fonts is a draw texture. */
+static void record_state(void) {
+    const nt_gfx_texture_binding_t curve = {.name = s_text.curve_name, .texture = nt_font_get_curve_texture(), .sampler = NT_SAMPLER_DEFAULT};
     nt_material_apply(s_text.current.material, &curve, 1);
     nt_gfx_bind_vertex_input(s_text.vertex_input);
 }
 
 /* Indices are written once the quad count is known; a run that emitted nothing records nothing. */
-static void draw_run(nt_font_t font) {
+static void draw_run(void) {
     const uint32_t quads = s_text.run.quads;
     if (quads == 0) {
         return;
@@ -229,7 +229,7 @@ static void draw_run(nt_font_t font) {
         idx[5] = v;
         idx += 6;
     }
-    record_state(font);
+    record_state();
     nt_gfx_draw_indexed(offset / 4U, quads * 6U, quads * 4U);
 }
 // #endregion
@@ -372,7 +372,7 @@ void nt_text_renderer_draw_n(const nt_text_style_t *style, const float model[16]
         NT_GFX_NOTE("text", NT_NOTE_STR("material", s_text.current.info->label), NT_NOTE_U32("font", style->font.id), NT_NOTE_STR("drop", "font not loaded"));
         return; /* the font was never filled */
     }
-    if (!nt_gfx_texture_ready(nt_font_get_curve_texture(style->font))) {
+    if (!nt_gfx_texture_ready(nt_font_get_curve_texture())) {
         NT_GFX_NOTE("text", NT_NOTE_STR("material", s_text.current.info->label), NT_NOTE_U32("font", style->font.id), NT_NOTE_STR("drop", "font texture not ready"));
         return;
     }
@@ -442,7 +442,7 @@ void nt_text_renderer_draw_n(const nt_text_style_t *style, const float model[16]
     if (style->underline || style->strikethrough) {
         emit_line_decorations(style, p, end, m, scale, line_advance, slot, metrics, fill_key);
     }
-    draw_run(style->font);
+    draw_run();
 }
 
 void nt_text_renderer_draw(const nt_text_style_t *style, const float model[16], const char *utf8) { nt_text_renderer_draw_n(style, model, utf8, utf8 ? strlen(utf8) : 0U); }

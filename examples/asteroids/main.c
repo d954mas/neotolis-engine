@@ -2276,8 +2276,8 @@ int main(int argc, char **argv) {
     nt_resource_init();
     nt_resource_register_type(NT_ASSET_TEXTURE, nt_gfx_activate_texture, nt_gfx_deactivate_texture);
     nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 1});
-    s_font = nt_font_create(&(nt_font_create_desc_t){.max_glyphs = 128, .measure_cache_size = 128});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 1, .max_glyphs = 128, .glyph_texels = 1024, .measure_cache_size = 128});
+    s_font = nt_font_create();
 
     nt_material_init(&(nt_material_desc_t){.max_materials = MATERIAL_COUNT + 2});
     s_text_material = nt_material_create(&(nt_material_create_desc_t){
