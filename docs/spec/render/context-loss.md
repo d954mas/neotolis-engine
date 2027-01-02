@@ -91,7 +91,7 @@ see [Module Layout](../core/module-layout.md) and [Anti-Aliasing](anti-aliasing.
 ## Drawing until everything is back
 
 A material without a ready pipeline is a normal state: `nt_sprite_renderer_set_material` and `nt_text_renderer_set_material`
-accept it, and the mesh, sprite and text renderers draw nothing with it. Text also draws nothing until its font has a texture.
+accept it, and the mesh, sprite and text renderers draw nothing with it. Text also draws nothing until `nt_font_step` has made the curve texture.
 
 A ready pipeline is not enough for a texture: a draw whose material texture is still missing asserts. Draw after
 `nt_material_ready`, or give materials a [placeholder](material.md#placeholder-texture).

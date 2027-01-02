@@ -137,7 +137,7 @@ subsystem — decoration reuses the text pipeline and `slug_text.frag`.
   (not per frame); the outline pass grows the fill weight by `outline_w`, the shadow pass reuses the
   outline variant when `outline_w > 0`, else the fill variant. This CPU offset/self-intersection resolution is a **deliberate,
   bounded exception** to "builder does the heavy work; runtime stays simple": it is amortized (once per
-  `(codepoint, weight)` variant, then cached), uses only static scratch (no heap), degrades gracefully at
+  variant, then cached), uses only static scratch (no heap), degrades gracefully at
   fixed caps, and is guarded by a worst-case decode-miss budget test. Prebaking a fixed set of weight
   variants in the builder remains an option if a workload ever thrashes the variant cache.
 - **Painter order & batching.** Per run: **shadow → outline → fill → underline/strike**. Underline and

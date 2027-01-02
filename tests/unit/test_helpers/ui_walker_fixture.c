@@ -175,7 +175,6 @@ nt_font_t ui_walker_fixture_make_real_font(ui_walker_fixture_t *fx) {
     }
     const nt_font_t font = nt_font_create();
     nt_font_fill(font, fx->real_font_blob, fx->real_font_blob_size);
-    nt_font_step();
     return font;
 }
 

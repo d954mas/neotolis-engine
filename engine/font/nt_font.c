@@ -1,5 +1,4 @@
 #include "font/nt_font.h"
-#include "font/nt_font_hot.h"
 #include "font/nt_font_internal.h"
 
 #include <math.h>
@@ -50,7 +49,7 @@ static uint16_t key_home(uint32_t font_id, uint32_t codepoint, int16_t key_offse
     return (uint16_t)((h ^ (h >> 16)) & (s_font.hash_table_size - 1U));
 }
 
-static uint16_t slot_home(const nt_font_cache_slot_t *cs) { return key_home(cs->font_id, cs->entry.codepoint, cs->entry.key_offset); }
+static uint16_t slot_home(const nt_font_cache_slot_t *cs) { return key_home(cs->font_id, cs->codepoint, cs->key_offset); }
 
 static uint16_t next_cell(uint16_t pos) { return (uint16_t)((pos + 1U) & (s_font.hash_table_size - 1U)); }
 
@@ -62,7 +61,7 @@ static nt_font_cache_slot_t *hash_lookup(uint32_t font_id, uint32_t codepoint, i
             return NULL;
         }
         nt_font_cache_slot_t *cs = &s_font.cache[val - 1];
-        if (cs->entry.codepoint == codepoint && cs->font_id == font_id && cs->entry.key_offset == key_offset) {
+        if (cs->codepoint == codepoint && cs->font_id == font_id && cs->key_offset == key_offset) {
             return cs;
         }
     }
@@ -144,11 +143,11 @@ static uint64_t outlines_offset(const NtFontAssetHeader *hdr) {
     return sizeof(*hdr) + ((uint64_t)hdr->glyph_count * sizeof(NtFontGlyphEntry)) + ((uint64_t)hdr->kern_rows * hdr->kern_columns * sizeof(int16_t));
 }
 
-int16_t nt_font_get_kern_in_slot(const nt_font_slot_t *slot, uint16_t row, uint16_t column) {
+int16_t nt_font_get_kern(nt_font_t font, uint16_t row, uint16_t column) {
     if (row == 0 || column == 0) {
         return 0;
     }
-    const NtFontAssetHeader *hdr = (const NtFontAssetHeader *)slot->data;
+    const NtFontAssetHeader *hdr = (const NtFontAssetHeader *)get_slot(font)->data;
     return kern_matrix(hdr)[((size_t)(row - 1U) * hdr->kern_columns) + (column - 1U)];
 }
 
@@ -1142,10 +1141,10 @@ static void upload_glyph(uint32_t font_id, uint16_t cache_idx, const NtFontGlyph
     // #region Fill cache entry
     s_font.cache[cache_idx] = (nt_font_cache_slot_t){
         .font_id = font_id,
+        .codepoint = glyph->codepoint,
         .lru_frame = frame_now(),
-        .entry = {.codepoint = glyph->codepoint,
-                  .key_offset = key_offset,
-                  .band_row = cache_idx,
+        .key_offset = key_offset,
+        .entry = {.band_row = cache_idx,
                   .band_count = bands,
                   .advance = glyph->advance,
                   .bbox_x0 = clamp_i16(bbox_x0),
@@ -1240,7 +1239,6 @@ nt_font_t nt_font_create(void) {
 
     nt_font_slot_t *slot = &s_font.slots[nt_pool_slot_index(id)];
     memset(slot, 0, sizeof(*slot));
-    slot->id = id;
     /* 0 is a legitimate glyph index, so absence needs its own value. */
     for (size_t i = 0; i < (sizeof(slot->ascii_glyph_idx) / sizeof(slot->ascii_glyph_idx[0])); i++) {
         slot->ascii_glyph_idx[i] = NT_FONT_ASCII_IDX_NONE;
@@ -1248,7 +1246,7 @@ nt_font_t nt_font_create(void) {
     return (nt_font_t){id};
 }
 
-/* Cached glyphs and measurements stay: their key holds the handle's generation, so they never match again and age out. */
+/* Cached glyphs stay: their key holds the handle's generation, so they never match again and age out. */
 void nt_font_destroy(nt_font_t font) {
     NT_ASSERT(s_font.initialized);
     if (!nt_pool_valid(&s_font.pool, font.id)) {
@@ -1387,7 +1385,7 @@ void nt_font_fill(nt_font_t font, const uint8_t *data, uint32_t size) {
                                             .strikeout_size = hdr->strikeout_size};
         /* band_count 0: the text shader fills the quad. */
         const int16_t width = (int16_t)(hdr->units_per_em / 2);
-        slot->tofu = (nt_glyph_cache_entry_t){.codepoint = 0xFFFFFFFFU, .is_tofu = true, .advance = width, .bbox_y0 = hdr->descent, .bbox_x1 = width, .bbox_y1 = hdr->ascent};
+        slot->tofu = (nt_glyph_cache_entry_t){.advance = width, .bbox_y0 = hdr->descent, .bbox_x1 = width, .bbox_y1 = hdr->ascent};
     }
     /* The table is sorted, so ASCII glyphs are its prefix. */
     const NtFontGlyphEntry *merged = (const NtFontGlyphEntry *)(slot->data + sizeof(NtFontAssetHeader));
@@ -1411,31 +1409,16 @@ nt_font_metrics_t nt_font_get_metrics(nt_font_t font) {
     return slot->metrics;
 }
 
-uint16_t nt_font_glyphs_cached(void) { return s_font.fill; }
-
-/* ---- Glyph lookup ----
- *
- * The implementation lives in nt_font_lookup_glyph_in_slot (slot-based);
- * the public handle-based variant resolves the slot once and delegates.
- * Hot-path callers (text renderers) hold the slot for the whole draw to
- * skip the per-codepoint pool_valid + get_slot. */
-
-nt_font_slot_t *nt_font_get_slot(nt_font_t font) {
-    if (!s_font.initialized || !nt_pool_valid(&s_font.pool, font.id)) {
-        return NULL;
-    }
-    return get_slot(font);
-}
+/* ---- Glyph lookup ---- */
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-const nt_glyph_cache_entry_t *nt_font_lookup_glyph_offset(nt_font_slot_t *slot, uint32_t codepoint, int16_t key_offset) {
-    NT_ASSERT(slot != NULL);
+const nt_glyph_cache_entry_t *nt_font_lookup_glyph(nt_font_t font, uint32_t codepoint, int16_t key_offset) {
 #if !NT_FONT_EMBOLDEN_ENABLED
     NT_ASSERT(key_offset == 0);
 #endif
 
     // #region Cache hit check (hash table)
-    nt_font_cache_slot_t *hit = hash_lookup(slot->id, codepoint, key_offset);
+    nt_font_cache_slot_t *hit = hash_lookup(font.id, codepoint, key_offset);
     if (hit) {
         hit->lru_frame = frame_now();
         return &hit->entry;
@@ -1443,6 +1426,8 @@ const nt_glyph_cache_entry_t *nt_font_lookup_glyph_offset(nt_font_slot_t *slot, 
     // #endregion
 
     // #region Cache miss -- find glyph in the payload
+    NT_ASSERT(nt_pool_valid(&s_font.pool, font.id));
+    const nt_font_slot_t *slot = get_slot(font);
     const NtFontGlyphEntry *glyph_entry = lookup_glyph_entry_in_slot(slot, codepoint);
     if (glyph_entry == NULL) {
         return &slot->tofu;
@@ -1472,12 +1457,10 @@ const nt_glyph_cache_entry_t *nt_font_lookup_glyph_offset(nt_font_slot_t *slot, 
     }
     // #endregion
 
-    upload_glyph(slot->id, cache_idx, glyph_entry, s_decode_curves, curve_count, key_offset);
+    upload_glyph(font.id, cache_idx, glyph_entry, s_decode_curves, curve_count, key_offset);
     hash_insert(cache_idx);
     return &s_font.cache[cache_idx].entry;
 }
-
-const nt_glyph_cache_entry_t *nt_font_lookup_glyph_in_slot(nt_font_slot_t *slot, uint32_t codepoint) { return nt_font_lookup_glyph_offset(slot, codepoint, 0); }
 
 int16_t nt_font_quantize_weight(float weight_units) {
     if (!isfinite(weight_units)) {
@@ -1501,16 +1484,6 @@ int16_t nt_font_quantize_weight(float weight_units) {
         return -32768;
     }
     return (int16_t)q;
-}
-
-const nt_glyph_cache_entry_t *nt_font_lookup_glyph(nt_font_t font, uint32_t codepoint) {
-    NT_ASSERT(s_font.initialized);
-    NT_ASSERT(nt_pool_valid(&s_font.pool, font.id));
-    nt_font_slot_t *slot = get_slot(font);
-    if (slot->data == NULL || !nt_gfx_texture_ready(s_font.curve_texture)) {
-        return NULL;
-    }
-    return nt_font_lookup_glyph_in_slot(slot, codepoint);
 }
 
 /* ---- GPU texture access ---- */
@@ -1585,7 +1558,7 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
     nt_font_measure_entry_t *cached = NULL;
     nt_font_measure_entry_t key = {0};
     if (cache_enabled) {
-        key = (nt_font_measure_entry_t){.text_hash = nt_hash64((const void *)utf8, (uint32_t)len).value, .font_id = slot->id, .size_bits = measure_size_bits(size)};
+        key = (nt_font_measure_entry_t){.text_hash = nt_hash64((const void *)utf8, (uint32_t)len).value, .font_id = font.id, .size_bits = measure_size_bits(size)};
         uint32_t h = (uint32_t)key.text_hash ^ (key.font_id * 0x85EBCA6BU) ^ (key.size_bits * 0x9E3779B1U);
         h ^= h >> 16; /* whole sizes differ only in high float bits */
         cached = &s_font.measure_cache[h & (s_font.measure_cache_size - 1U)];
@@ -1638,7 +1611,7 @@ nt_text_size_t nt_font_measure_n(nt_font_t font, const char *utf8, size_t len, f
 
         const NtFontGlyphEntry *g = lookup_glyph_entry_in_slot(slot, codepoint);
         if (g != NULL) {
-            pen_x += (float)nt_font_get_kern_in_slot(slot, prev_row, g->kern_column) * scale;
+            pen_x += (float)nt_font_get_kern(font, prev_row, g->kern_column) * scale;
             prev_row = g->kern_row;
             const float gy0 = (float)g->bbox_y0 * scale;
             const float gy1 = (float)g->bbox_y1 * scale;

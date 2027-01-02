@@ -344,7 +344,7 @@ static void frame(void) {
     nt_gfx_begin_segment("frame");
 #endif
 
-    /* Restore may replace font textures; keep it outside the pass. */
+    /* Makes the font curve texture, so outside the pass. */
     nt_font_step();
 
     nt_gfx_begin_pass(&(nt_pass_desc_t){.clear_color = {0.1F, 0.1F, 0.15F, 1.0F}, .clear_depth = 1.0F});
@@ -512,7 +512,7 @@ int main(int argc, char **argv) {
     nt_sprite_comp_init(&(nt_sprite_comp_desc_t){.capacity = BUNNY_MAX + 8});
 
     nt_material_init(&(nt_material_desc_t){.max_materials = 4});
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 2, .max_glyphs = 256, .glyph_texels = 1024});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 1, .max_glyphs = 128, .glyph_texels = 768});
 
     /* nt_metrics is the perf store; the overlay HUD is a pure consumer, so init metrics first. */
     nt_metrics_init();

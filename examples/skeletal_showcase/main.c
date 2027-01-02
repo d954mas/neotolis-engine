@@ -5022,7 +5022,7 @@ int main(int argc, char *argv[]) {
     nt_skeletal_assets_init(SKELETAL_ASSET_COUNT);
     nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 24});
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 1, .max_glyphs = 256, .glyph_texels = 1024, .measure_cache_size = 256});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 1, .max_glyphs = 128, .glyph_texels = 768, .measure_cache_size = 256});
     nt_shape_renderer_init();
     nt_ui_module_init();
     nt_ui_create_desc_t ui_desc = nt_ui_create_desc_defaults();

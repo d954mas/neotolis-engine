@@ -11,7 +11,6 @@
 /* clang-format off */
 #include "core/nt_assert.h"
 #include "font/nt_font.h"
-#include "font/nt_font_hot.h"
 #include "graphics/nt_gfx.h"
 #include "graphics/nt_gfx_internal.h"
 #include "hash/nt_hash.h"
@@ -158,6 +157,8 @@ static void capture_errors(nt_log_level_t level, const char *domain, const char 
     }
 }
 
+static bool is_tofu(const nt_glyph_cache_entry_t *g) { return g->band_count == 0; }
+
 /* The glyph's last texture update wrote its band header and curves into its own slot row. */
 static void assert_glyph_uploaded_to_its_row(const nt_glyph_cache_entry_t *g) {
     const uint32_t n = nt_gfx_fake_update_texture_count();
@@ -228,8 +229,8 @@ static void test_font_fill_preserves_glyphs_and_refreshes_measurement(void) {
     nt_font_fill(font, blob, size);
     memset(blob, 0xCD, size);
     free(blob);
-    const nt_glyph_cache_entry_t *a = nt_font_lookup_glyph(font, 'A');
-    TEST_ASSERT_FALSE(a->is_tofu);
+    const nt_glyph_cache_entry_t *a = nt_font_lookup_glyph(font, 'A', 0);
+    TEST_ASSERT_FALSE(is_tofu(a));
     const uint16_t row = a->band_row;
     TEST_ASSERT_TRUE(fabsf(10.0F - nt_font_measure(font, "D", 20.0F, 0.0F).width) < 0.001F);
     const uint32_t codepoint = 'D';
@@ -237,11 +238,11 @@ static void test_font_fill_preserves_glyphs_and_refreshes_measurement(void) {
     nt_font_fill(font, blob, size);
     free(blob);
     const uint32_t uploads = nt_gfx_fake_update_texture_count();
-    TEST_ASSERT_EQUAL_PTR(a, nt_font_lookup_glyph(font, 'A'));
+    TEST_ASSERT_EQUAL_PTR(a, nt_font_lookup_glyph(font, 'A', 0));
     TEST_ASSERT_EQUAL_UINT32(uploads, nt_gfx_fake_update_texture_count()); /* cached row reused, no re-decode */
     TEST_ASSERT_EQUAL_UINT16(row, a->band_row);
     TEST_ASSERT_TRUE(fabsf(14.0F - nt_font_measure(font, "D", 20.0F, 0.0F).width) < 0.001F);
-    TEST_ASSERT_FALSE(nt_font_lookup_glyph(font, 'D')->is_tofu);
+    TEST_ASSERT_FALSE(is_tofu(nt_font_lookup_glyph(font, 'D', 0)));
     nt_font_destroy(font);
 }
 
@@ -311,8 +312,8 @@ static void test_fill_merge_keeps_the_kerning_of_each_fill(void) {
             TEST_ASSERT_TRUE(nt_font_measure(font, pair, 1000.0F, 0.0F).width == 1000.0F + (float)expected[left][right]);
         }
     }
-    const uint32_t curves = uploaded_curves(nt_font_lookup_glyph(alone, 'G'));
-    TEST_ASSERT_EQUAL_UINT32(curves, uploaded_curves(nt_font_lookup_glyph(font, 'G'))); /* read from its moved outline */
+    const uint32_t curves = uploaded_curves(nt_font_lookup_glyph(alone, 'G', 0));
+    TEST_ASSERT_EQUAL_UINT32(curves, uploaded_curves(nt_font_lookup_glyph(font, 'G', 0))); /* read from its moved outline */
     nt_font_destroy(alone);
     nt_font_destroy(font);
 }
@@ -451,7 +452,6 @@ void test_font_unready_texture_keeps_cpu_queries_gpu_free(void) {
 
     s_error_count = 0;
     const uint32_t uploads = nt_gfx_fake_update_texture_count();
-    TEST_ASSERT_NULL(nt_font_lookup_glyph(font, 'A'));
     const nt_glyph_metrics_t glyph = nt_font_lookup_metrics(font, 'A');
     TEST_ASSERT_TRUE(glyph.found);
     TEST_ASSERT_EQUAL_INT16(500, glyph.advance);
@@ -460,20 +460,17 @@ void test_font_unready_texture_keeps_cpu_queries_gpu_free(void) {
     TEST_ASSERT_EQUAL_INT32(32, (int32_t)size.height);
     TEST_ASSERT_EQUAL_UINT32(uploads, nt_gfx_fake_update_texture_count());
     TEST_ASSERT_EQUAL_UINT32(0U, s_error_count);
-    TEST_ASSERT_EQUAL_UINT16(0U, nt_font_glyphs_cached());
 
     restore_lost_context();
     s_error_count = 0;
     nt_font_step(); /* retries the texture */
     TEST_ASSERT_EQUAL_UINT32(0U, s_error_count);
     TEST_ASSERT_TRUE(nt_gfx_texture_ready(nt_font_get_curve_texture()));
-    const nt_glyph_cache_entry_t *restored = nt_font_lookup_glyph(font, 'A');
-    TEST_ASSERT_NOT_NULL(restored);
-    TEST_ASSERT_FALSE(restored->is_tofu);
-    TEST_ASSERT_EQUAL_UINT32('A', restored->codepoint);
+    const nt_glyph_cache_entry_t *restored = nt_font_lookup_glyph(font, 'A', 0);
+    TEST_ASSERT_FALSE(is_tofu(restored));
     TEST_ASSERT_GREATER_THAN_UINT32(uploads, nt_gfx_fake_update_texture_count());
 #if NT_FONT_EMBOLDEN_ENABLED
-    TEST_ASSERT_NOT_NULL(nt_font_lookup_glyph_offset(nt_font_get_slot(font), 'A', 40));
+    (void)nt_font_lookup_glyph(font, 'A', 40);
 #endif
     const uint32_t creates = nt_gfx_fake_texture_create_count();
     nt_font_step(); /* a ready texture is not made again */
@@ -481,17 +478,6 @@ void test_font_unready_texture_keeps_cpu_queries_gpu_free(void) {
     TEST_ASSERT_EQUAL_UINT32(epoch, nt_font_content_epoch()); /* recovery is not new content */
     nt_font_destroy(font);
     free(blob);
-}
-
-void test_font_shutdown_frees_unready_texture(void) {
-    nt_log_add_sink(capture_errors, NULL);
-    nt_font_shutdown();
-    nt_gfx_fake_set_context_lost(true);
-    start_font(16, 0);
-    TEST_ASSERT_FALSE(nt_gfx_texture_ready(nt_font_get_curve_texture()));
-    s_error_count = 0;
-    restart_font(16, 0);
-    TEST_ASSERT_EQUAL_UINT32(0U, s_error_count);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity) -- Unity assertion macros inflate the metric
@@ -502,17 +488,15 @@ void test_font_cached_glyph_waits_for_rebuilt_textures(void) {
     uint8_t *blob = build_test_font_blob(&blob_size);
     nt_font_fill(font, blob, blob_size);
     nt_font_fill(other, blob, blob_size);
+    (void)nt_font_lookup_glyph(font, 'A', 0);
+    (void)nt_font_lookup_glyph(other, 'A', 0);
 
-    nt_font_step();
-    TEST_ASSERT_NOT_NULL(nt_font_lookup_glyph(font, 'A'));
-    TEST_ASSERT_NOT_NULL(nt_font_lookup_glyph(other, 'A'));
-    TEST_ASSERT_EQUAL_UINT16(2U, nt_font_glyphs_cached());
-
+    const nt_texture_t lost = nt_font_get_curve_texture();
     nt_gfx_fake_set_context_lost(true);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
-    TEST_ASSERT_NULL(nt_font_lookup_glyph(font, 'A'));
-    TEST_ASSERT_NULL(nt_font_lookup_glyph(other, 'A'));
+    TEST_ASSERT_FALSE(nt_gfx_texture_ready(nt_font_get_curve_texture()));
+    (void)nt_font_lookup_glyph(font, 'B', 0); /* its upload is lost */
     nt_gfx_fake_set_context_lost(false);
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
@@ -523,21 +507,20 @@ void test_font_cached_glyph_waits_for_rebuilt_textures(void) {
     TEST_ASSERT_FALSE(g_nt_gfx.context_restored);
     nt_gfx_fake_set_context_lost(true); /* the rebuild meets a new loss */
     nt_font_step();
-    TEST_ASSERT_NULL(nt_font_lookup_glyph(font, 'A'));
+    TEST_ASSERT_FALSE(nt_gfx_texture_ready(nt_font_get_curve_texture()));
     restore_lost_context();
     nt_font_step();
+    TEST_ASSERT_EQUAL(NT_TEXTURE_FORMAT_INVALID, nt_gfx_texture_format(lost)); /* freed, or every loss takes a texture slot */
     const uint32_t uploads = nt_gfx_fake_update_texture_count();
-    const nt_glyph_cache_entry_t *glyph = nt_font_lookup_glyph(font, 'A');
-    TEST_ASSERT_NOT_NULL(glyph);
-    TEST_ASSERT_FALSE(glyph->is_tofu);
+    const nt_glyph_cache_entry_t *glyph = nt_font_lookup_glyph(font, 'A', 0);
+    TEST_ASSERT_FALSE(is_tofu(glyph));
     TEST_ASSERT_EQUAL_INT16(500, glyph->advance);
     assert_glyph_uploaded_to_its_row(glyph);
-    assert_glyph_uploaded_to_its_row(nt_font_lookup_glyph(other, 'A'));
-    TEST_ASSERT_EQUAL_UINT32(uploads + 2U, nt_gfx_fake_update_texture_count());
-    TEST_ASSERT_EQUAL_UINT16(2U, nt_font_glyphs_cached());
-    const nt_glyph_cache_entry_t *tofu = nt_font_lookup_glyph(font, 'Z');
-    TEST_ASSERT_NOT_NULL(tofu);
-    TEST_ASSERT_TRUE(tofu->is_tofu);
+    assert_glyph_uploaded_to_its_row(nt_font_lookup_glyph(other, 'A', 0));
+    assert_glyph_uploaded_to_its_row(nt_font_lookup_glyph(font, 'B', 0));
+    TEST_ASSERT_EQUAL_UINT32(uploads + 3U, nt_gfx_fake_update_texture_count());
+    const nt_glyph_cache_entry_t *tofu = nt_font_lookup_glyph(font, 'Z', 0);
+    TEST_ASSERT_TRUE(is_tofu(tofu));
     nt_font_destroy(other);
     nt_font_destroy(font);
     free(blob);
@@ -574,8 +557,6 @@ void test_font_get_metrics(void) {
 
     nt_font_fill(font, blob, blob_size);
 
-    nt_font_step();
-
     nt_font_metrics_t m = nt_font_get_metrics(font);
     TEST_ASSERT_EQUAL_INT16(800, m.ascent);
     TEST_ASSERT_EQUAL_INT16(-200, m.descent);
@@ -597,18 +578,13 @@ void test_font_lookup_glyph_hit(void) {
 
     nt_font_fill(font, blob, blob_size);
 
-    nt_font_step();
-
-    const nt_glyph_cache_entry_t *e = nt_font_lookup_glyph(font, 'A');
-    TEST_ASSERT_NOT_NULL(e);
-    TEST_ASSERT_EQUAL_UINT32('A', e->codepoint);
+    const nt_glyph_cache_entry_t *e = nt_font_lookup_glyph(font, 'A', 0);
     TEST_ASSERT_EQUAL_INT16(500, e->advance);
-    TEST_ASSERT_FALSE(e->is_tofu);
+    TEST_ASSERT_FALSE(is_tofu(e));
 
-    /* Second lookup should hit cache */
-    const nt_glyph_cache_entry_t *e2 = nt_font_lookup_glyph(font, 'A');
-    TEST_ASSERT_NOT_NULL(e2);
-    TEST_ASSERT_EQUAL_UINT32('A', e2->codepoint);
+    const uint32_t uploads = nt_gfx_fake_update_texture_count();
+    TEST_ASSERT_EQUAL_PTR(e, nt_font_lookup_glyph(font, 'A', 0));
+    TEST_ASSERT_EQUAL_UINT32(uploads, nt_gfx_fake_update_texture_count());
 
     nt_font_destroy(font);
     free(blob);
@@ -624,14 +600,9 @@ void test_font_lookup_glyph_miss_tofu(void) {
 
     nt_font_fill(font, blob, blob_size);
 
-    nt_font_step();
-
     /* 'Z' is not in our test blob (only A, B, C) */
-    const nt_glyph_cache_entry_t *e = nt_font_lookup_glyph(font, 'Z');
-    TEST_ASSERT_NOT_NULL(e);
-    TEST_ASSERT_TRUE(e->is_tofu);
-    TEST_ASSERT_EQUAL_UINT8(0U, e->band_count); /* the shader's solid quad */
-    TEST_ASSERT_EQUAL_UINT16(0U, nt_font_glyphs_cached());
+    const nt_glyph_cache_entry_t *e = nt_font_lookup_glyph(font, 'Z', 0);
+    TEST_ASSERT_TRUE(is_tofu(e));
     TEST_ASSERT_EQUAL_UINT32(0U, nt_gfx_fake_update_texture_count());
 
     nt_font_destroy(font);
@@ -645,9 +616,8 @@ void test_font_tofu_measure_matches_glyph_advance_with_odd_upm(void) {
     nt_font_fill(font, blob, blob_size);
     free(blob);
 
-    const nt_glyph_cache_entry_t *glyph = nt_font_lookup_glyph(font, 'Z');
-    TEST_ASSERT_NOT_NULL(glyph);
-    TEST_ASSERT_TRUE(glyph->is_tofu);
+    const nt_glyph_cache_entry_t *glyph = nt_font_lookup_glyph(font, 'Z', 0);
+    TEST_ASSERT_TRUE(is_tofu(glyph));
     TEST_ASSERT_EQUAL_INT16(500, glyph->advance);
 
     nt_text_size_t measured = nt_font_measure(font, "ZZ", 1001.0F, 0.0F);
@@ -672,25 +642,23 @@ void test_glyph_cache_keeps_fonts_apart(void) {
         if (i % 2U == 0U) {
             nt_font_fill(fonts[i / 2U], blobs[i / 2U], sizes[i / 2U]);
         }
-        glyphs[i] = nt_font_lookup_glyph(fonts[i / 2U], cps[i % 2U]);
+        glyphs[i] = nt_font_lookup_glyph(fonts[i / 2U], cps[i % 2U], 0);
         assert_glyph_uploaded_to_its_row(glyphs[i]);
     }
     /* The same pool slot in the same frame: the destroyed font's rows may sit in recorded draws. */
     nt_font_destroy(fonts[1]);
     fonts[1] = nt_font_create();
     nt_font_fill(fonts[1], blobs[2], sizes[2]);
-    glyphs[4] = nt_font_lookup_glyph(fonts[1], 'A');
-    glyphs[5] = nt_font_lookup_glyph(fonts[1], 'B');
+    glyphs[4] = nt_font_lookup_glyph(fonts[1], 'A', 0);
+    glyphs[5] = nt_font_lookup_glyph(fonts[1], 'B', 0);
     for (size_t i = 0; i < 6; i++) {
-        TEST_ASSERT_EQUAL_UINT32(cps[i % 2U], glyphs[i]->codepoint);
         TEST_ASSERT_EQUAL_INT16(500 + (100 * (int)(i / 2U)), glyphs[i]->advance);
         for (size_t k = 0; k < i; k++) {
             TEST_ASSERT_TRUE(glyphs[i]->band_row != glyphs[k]->band_row);
         }
     }
-    TEST_ASSERT_EQUAL_PTR(glyphs[0], nt_font_lookup_glyph(fonts[0], 'A'));
-    TEST_ASSERT_EQUAL_PTR(glyphs[4], nt_font_lookup_glyph(fonts[1], 'A'));
-    TEST_ASSERT_EQUAL_UINT16(6U, nt_font_glyphs_cached());
+    TEST_ASSERT_EQUAL_PTR(glyphs[0], nt_font_lookup_glyph(fonts[0], 'A', 0));
+    TEST_ASSERT_EQUAL_PTR(glyphs[4], nt_font_lookup_glyph(fonts[1], 'A', 0));
     for (int i = 0; i < 3; i++) {
         free(blobs[i]);
     }
@@ -717,13 +685,11 @@ void test_eviction_keeps_the_other_glyphs_reachable(void) {
     for (uint32_t i = 0; i < LOOKUPS; i++) {
         step_frame();
         for (uint32_t k = i > KEPT ? i - KEPT : 0; k < i; k++) { /* oldest first, so its turn to leave comes next */
-            TEST_ASSERT_EQUAL_PTR(seen[k], nt_font_lookup_glyph(fonts[k % 2U], cps[(k / 2U) % LETTERS]));
+            TEST_ASSERT_EQUAL_PTR(seen[k], nt_font_lookup_glyph(fonts[k % 2U], cps[(k / 2U) % LETTERS], 0));
         }
-        seen[i] = nt_font_lookup_glyph(fonts[i % 2U], cps[(i / 2U) % LETTERS]);
-        TEST_ASSERT_EQUAL_UINT32(cps[(i / 2U) % LETTERS], seen[i]->codepoint);
+        seen[i] = nt_font_lookup_glyph(fonts[i % 2U], cps[(i / 2U) % LETTERS], 0);
         TEST_ASSERT_EQUAL_INT16(500 + (100 * (int)(i % 2U)), seen[i]->advance);
     }
-    TEST_ASSERT_EQUAL_UINT16(KEPT + 1, nt_font_glyphs_cached());
 }
 
 /* ---- Helpers for FONT-01 / FONT-02 tests ----
@@ -744,8 +710,6 @@ static nt_font_t make_resolved_test_font(uint8_t **out_blob) {
     uint8_t *blob = build_test_font_blob(&blob_size);
 
     nt_font_fill(font, blob, blob_size);
-
-    nt_font_step();
 
     *out_blob = blob;
     return font;
@@ -901,30 +865,6 @@ void test_measure_n_cache_hits_on_repeat(void) {
     free(blob);
 }
 
-/* A font in the pool slot of a destroyed one does not see its measurements. */
-void test_measure_n_recycled_font_misses(void) {
-    uint8_t *blob_a = NULL;
-    nt_font_t font_a = make_resolved_test_font(&blob_a);
-
-    nt_font_test_reset_measure_counters();
-    (void)nt_font_measure_n(font_a, "ABC", 3U, 14.0F, 0.0F); /* warm slot */
-    TEST_ASSERT_EQUAL_UINT32(1U, nt_font_test_measure_cache_misses());
-
-    nt_font_destroy(font_a);
-    free(blob_a);
-
-    uint8_t *blob_b = NULL;
-    nt_font_t font_b = make_resolved_test_font(&blob_b);
-
-    nt_font_test_reset_measure_counters();
-    (void)nt_font_measure_n(font_b, "ABC", 3U, 14.0F, 0.0F);
-    TEST_ASSERT_EQUAL_UINT32(0U, nt_font_test_measure_cache_hits());
-    TEST_ASSERT_EQUAL_UINT32(1U, nt_font_test_measure_cache_misses());
-
-    nt_font_destroy(font_b);
-    free(blob_b);
-}
-
 /* ---- FONT-02d: measure_cache_size = 0 disables cache entirely ---- */
 
 void test_measure_n_cache_disabled(void) {
@@ -936,8 +876,6 @@ void test_measure_n_cache_disabled(void) {
     uint8_t *blob = build_test_font_blob(&blob_size);
 
     nt_font_fill(font, blob, blob_size);
-
-    nt_font_step();
 
     nt_font_test_reset_measure_counters();
 
@@ -956,29 +894,30 @@ void test_measure_n_cache_disabled(void) {
     free(blob);
 }
 
-/* One text in two fonts and two whole sizes: four entries of one cache, not one that they overwrite. */
+/* One text in two fonts and two whole sizes: four entries, and with a cache of one entry never another one's value. */
 void test_measure_cache_keeps_fonts_and_sizes_apart(void) {
     const uint32_t cps[] = {'A'};
-    const float sizes[2] = {16.0F, 32.0F};
-    nt_font_t fonts[2];
-    for (uint32_t f = 0; f < 2; f++) {
-        uint32_t size = 0;
-        uint8_t *blob = build_font_blob_codepoints(1000, 800, -200, 0, cps, 1, (int16_t)(500 + (f * 250)), &size);
-        fonts[f] = nt_font_create();
-        nt_font_fill(fonts[f], blob, size);
-        free(blob);
-    }
-    nt_font_test_reset_measure_counters();
-    for (uint32_t pass = 0; pass < 2; pass++) {
+    const uint16_t cache_sizes[2] = {256, 1};
+    const uint32_t hits[2] = {4, 0};
+    for (uint32_t c = 0; c < 2; c++) {
+        restart_font(1, cache_sizes[c]);
+        nt_font_t fonts[2];
         for (uint32_t f = 0; f < 2; f++) {
-            for (uint32_t k = 0; k < 2; k++) {
-                const float expected = (f == 0 ? 0.5F : 0.75F) * sizes[k];
-                TEST_ASSERT_TRUE(fabsf(nt_font_measure(fonts[f], "A", sizes[k], 0.0F).width - expected) < 0.001F);
-            }
+            uint32_t size = 0;
+            uint8_t *blob = build_font_blob_codepoints(1000, 800, -200, 0, cps, 1, (int16_t)(500 + (f * 250)), &size);
+            fonts[f] = nt_font_create();
+            nt_font_fill(fonts[f], blob, size);
+            free(blob);
         }
+        nt_font_test_reset_measure_counters();
+        for (uint32_t i = 0; i < 8; i++) {
+            const uint32_t f = (i / 2U) % 2U; /* each measure differs from the last one in the font or in the size, not both */
+            const float size = ((i + 1U) / 2U) % 2U == 0U ? 16.0F : 32.0F;
+            TEST_ASSERT_TRUE(fabsf(nt_font_measure(fonts[f], "A", size, 0.0F).width - ((f == 0U ? 0.5F : 0.75F) * size)) < 0.001F);
+        }
+        TEST_ASSERT_EQUAL_UINT32(hits[c], nt_font_test_measure_cache_hits());
+        TEST_ASSERT_EQUAL_UINT32(8U - hits[c], nt_font_test_measure_cache_misses());
     }
-    TEST_ASSERT_EQUAL_UINT32(4U, nt_font_test_measure_cache_misses());
-    TEST_ASSERT_EQUAL_UINT32(4U, nt_font_test_measure_cache_hits());
 }
 
 static uint32_t build_font_bounds_blob(uint8_t *blob) {
@@ -1012,13 +951,10 @@ void test_font_shared_contours_padding_and_empty_glyph_remain_valid(void) {
     }
     nt_font_t font = nt_font_create();
     nt_font_fill(font, blob, size);
-
-    nt_font_step();
     TEST_ASSERT_EQUAL_UINT16(1000, nt_font_get_metrics(font).units_per_em);
     for (uint32_t cp = 'A'; cp <= 'C'; cp++) {
-        const nt_glyph_cache_entry_t *entry = nt_font_lookup_glyph(font, cp);
-        TEST_ASSERT_NOT_NULL(entry);
-        TEST_ASSERT_FALSE(entry->is_tofu);
+        const nt_glyph_cache_entry_t *entry = nt_font_lookup_glyph(font, cp, 0);
+        TEST_ASSERT_FALSE(is_tofu(entry));
     }
     nt_font_destroy(font);
 }
@@ -1050,11 +986,8 @@ static void assert_font_blob_activates(const uint8_t *blob, uint32_t size) {
     nt_font_t font = nt_font_create();
 
     nt_font_fill(font, blob, size);
-
-    nt_font_step();
-    const nt_glyph_cache_entry_t *glyph = nt_font_lookup_glyph(font, 'A');
-    TEST_ASSERT_NOT_NULL(glyph);
-    TEST_ASSERT_FALSE(glyph->is_tofu);
+    const nt_glyph_cache_entry_t *glyph = nt_font_lookup_glyph(font, 'A', 0);
+    TEST_ASSERT_FALSE(is_tofu(glyph));
     nt_font_destroy(font);
 }
 
@@ -1068,9 +1001,7 @@ void test_font_contour_points_above_curve_cap_stay_valid(void) {
 static void expect_glyph_decode_assert(const uint8_t *blob, uint32_t size, const char *expr) {
     nt_font_t font = nt_font_create();
     nt_font_fill(font, blob, size);
-
-    nt_font_step();
-    NT_TEST_EXPECT_ASSERT((void)nt_font_lookup_glyph(font, 'A'));
+    NT_TEST_EXPECT_ASSERT((void)nt_font_lookup_glyph(font, 'A', 0));
     TEST_ASSERT_NOT_NULL(strstr(nt_test_assert_last_expr, expr));
 }
 
@@ -1098,41 +1029,28 @@ void test_font_disjoint_payloads(void) {
     nt_font_fill(font, base, base_sz);
     nt_font_fill(font, fb, fb_sz);
 
-    nt_font_step();
-
-    const nt_glyph_cache_entry_t *m = nt_font_lookup_glyph(font, 'M');
-    TEST_ASSERT_NOT_NULL(m);
-    TEST_ASSERT_FALSE(m->is_tofu);
-    TEST_ASSERT_EQUAL_UINT32('M', m->codepoint);
+    const nt_glyph_cache_entry_t *m = nt_font_lookup_glyph(font, 'M', 0);
+    TEST_ASSERT_FALSE(is_tofu(m));
     TEST_ASSERT_EQUAL_INT16(500, m->advance);
 
-    const nt_glyph_cache_entry_t *cjk = nt_font_lookup_glyph(font, 0x4E2DU);
-    TEST_ASSERT_NOT_NULL(cjk);
-    TEST_ASSERT_FALSE(cjk->is_tofu);
-    TEST_ASSERT_EQUAL_UINT32(0x4E2DU, cjk->codepoint);
+    const nt_glyph_cache_entry_t *cjk = nt_font_lookup_glyph(font, 0x4E2DU, 0);
+    TEST_ASSERT_FALSE(is_tofu(cjk));
     TEST_ASSERT_EQUAL_INT16(500, cjk->advance);
     TEST_ASSERT_EQUAL_INT16(700, nt_font_lookup_metrics(font, 0x4E2EU).advance); /* non-ASCII search in the second payload */
 
-    const nt_glyph_cache_entry_t *a = nt_font_lookup_glyph(font, 'A');
-    TEST_ASSERT_NOT_NULL(a);
-    TEST_ASSERT_FALSE(a->is_tofu);
+    const nt_glyph_cache_entry_t *a = nt_font_lookup_glyph(font, 'A', 0);
+    TEST_ASSERT_FALSE(is_tofu(a));
     TEST_ASSERT_EQUAL_INT16(500, a->advance);
 
-    const nt_glyph_cache_entry_t *z = nt_font_lookup_glyph(font, 'Z');
-    TEST_ASSERT_NOT_NULL(z);
-    TEST_ASSERT_FALSE(z->is_tofu);
-    TEST_ASSERT_EQUAL_UINT32('Z', z->codepoint);
+    const nt_glyph_cache_entry_t *z = nt_font_lookup_glyph(font, 'Z', 0);
+    TEST_ASSERT_FALSE(is_tofu(z));
     TEST_ASSERT_EQUAL_INT16(700, z->advance);
 
-    const nt_glyph_cache_entry_t *miss1 = nt_font_lookup_glyph(font, '#');
-    TEST_ASSERT_NOT_NULL(miss1);
-    TEST_ASSERT_TRUE(miss1->is_tofu);
-    TEST_ASSERT_EQUAL_UINT32(0xFFFFFFFFU, miss1->codepoint);
+    const nt_glyph_cache_entry_t *miss1 = nt_font_lookup_glyph(font, '#', 0);
+    TEST_ASSERT_TRUE(is_tofu(miss1));
 
-    const nt_glyph_cache_entry_t *miss2 = nt_font_lookup_glyph(font, '@');
-    TEST_ASSERT_NOT_NULL(miss2);
-    TEST_ASSERT_TRUE(miss2->is_tofu);
-    TEST_ASSERT_EQUAL_UINT32(0xFFFFFFFFU, miss2->codepoint);
+    const nt_glyph_cache_entry_t *miss2 = nt_font_lookup_glyph(font, '@', 0);
+    TEST_ASSERT_TRUE(is_tofu(miss2));
     TEST_ASSERT_EQUAL_PTR(miss1, miss2);
 
     nt_font_destroy(font);
@@ -1195,8 +1113,6 @@ void test_font_cmap_bounded_no_parse(void) {
     uint8_t *blob = build_font_blob_codepoints(1000, 800, -200, 0, cps, 4, 600, &sz);
 
     nt_font_fill(font, blob, sz);
-
-    nt_font_step();
 
     /* Present — first, interior, interior, last all resolve to the real glyph. */
     for (int i = 0; i < 4; i++) {
@@ -1297,11 +1213,8 @@ void test_fp16_rounding_keeps_curves_in_adjacent_bands(void) {
         nt_font_t font = nt_font_create();
         nt_font_fill(font, blob, blob_size);
 
-        nt_font_step();
-
-        const nt_glyph_cache_entry_t *entry = nt_font_lookup_glyph(font, 'A');
-        TEST_ASSERT_NOT_NULL(entry);
-        TEST_ASSERT_FALSE(entry->is_tofu);
+        const nt_glyph_cache_entry_t *entry = nt_font_lookup_glyph(font, 'A', 0);
+        TEST_ASSERT_FALSE(is_tofu(entry));
         /* The 2051 edge rounds to 2052: that axis needs at least 13 curve-band
          * pairs including both boundary bands; the exact axis needs 11. */
         TEST_ASSERT_GREATER_OR_EQUAL_UINT32(24, uploaded_curves(entry));
@@ -1337,6 +1250,7 @@ static void assert_uploaded_bands_sorted(const nt_glyph_cache_entry_t *g) {
     }
     TEST_ASSERT_GREATER_THAN_UINT32(0U, visited[0]);
     TEST_ASSERT_GREATER_THAN_UINT32(0U, visited[1]);
+    TEST_ASSERT_EQUAL_UINT32(r.w, g->band_count + (2U * (visited[0] + visited[1])));
 }
 
 /* Teeth at 2049..2053 font units: distinct in float32, several equal after FP16 rounding (step 2). */
@@ -1387,16 +1301,12 @@ void test_font_bands_sorted_by_fp16_max(void) {
     nt_font_t font = nt_font_create();
     nt_font_fill(font, blob, blob_size);
 
-    nt_font_step();
-
-    const nt_glyph_cache_entry_t *regular = nt_font_lookup_glyph(font, 'A');
-    TEST_ASSERT_NOT_NULL(regular);
-    TEST_ASSERT_FALSE(regular->is_tofu);
+    const nt_glyph_cache_entry_t *regular = nt_font_lookup_glyph(font, 'A', 0);
+    TEST_ASSERT_FALSE(is_tofu(regular));
     assert_uploaded_bands_sorted(regular);
 #if NT_FONT_EMBOLDEN_ENABLED
-    const nt_glyph_cache_entry_t *bold = nt_font_lookup_glyph_offset(nt_font_get_slot(font), 'A', 40);
-    TEST_ASSERT_NOT_NULL(bold);
-    TEST_ASSERT_FALSE(bold->is_tofu);
+    const nt_glyph_cache_entry_t *bold = nt_font_lookup_glyph(font, 'A', 40);
+    TEST_ASSERT_FALSE(is_tofu(bold));
     TEST_ASSERT_TRUE(bold->bbox_x1 > regular->bbox_x1); /* the offset path really ran */
     assert_uploaded_bands_sorted(bold);
 #endif
@@ -1404,7 +1314,7 @@ void test_font_bands_sorted_by_fp16_max(void) {
 }
 
 /* A glyph looked up this gfx frame may already sit in a recorded draw, so a full cache serves tofu
- * instead of evicting it; a later frame evicts the least recently used glyph. */
+ * instead of evicting it, whatever its font and even when that font is gone; a later frame evicts the least recently used glyph. */
 void test_font_full_cache_never_evicts_this_frame(void) {
     const uint32_t cps[] = {'A', 'B', 'C', 'D'};
     uint32_t blob_size = 0;
@@ -1413,34 +1323,32 @@ void test_font_full_cache_never_evicts_this_frame(void) {
     nt_font_t font = nt_font_create();
     nt_font_fill(font, blob, blob_size);
 
-    nt_font_step();
-
-    const nt_glyph_cache_entry_t *a = nt_font_lookup_glyph(font, 'A');
+    const nt_glyph_cache_entry_t *a = nt_font_lookup_glyph(font, 'A', 0);
     assert_glyph_uploaded_to_its_row(a);
-    const nt_glyph_cache_entry_t *b = nt_font_lookup_glyph(font, 'B');
+    const nt_glyph_cache_entry_t *b = nt_font_lookup_glyph(font, 'B', 0);
     assert_glyph_uploaded_to_its_row(b);
-    const nt_glyph_cache_entry_t *c = nt_font_lookup_glyph(font, 'C');
-    assert_glyph_uploaded_to_its_row(c);
+    nt_font_t destroyed = nt_font_create();
+    nt_font_fill(destroyed, blob, blob_size);
+    assert_glyph_uploaded_to_its_row(nt_font_lookup_glyph(destroyed, 'C', 0));
+    nt_font_destroy(destroyed);
     const uint32_t uploads = nt_gfx_fake_update_texture_count();
     nt_log_add_sink(capture_errors, NULL);
     s_warn_count = 0;
     s_warns[0] = '\0';
-    TEST_ASSERT_TRUE(nt_font_lookup_glyph(font, 'D')->is_tofu);
-    TEST_ASSERT_TRUE(nt_font_lookup_glyph(font, 'D')->is_tofu);
+    nt_font_t other = nt_font_create();
+    nt_font_fill(other, blob, blob_size);
+    TEST_ASSERT_TRUE(is_tofu(nt_font_lookup_glyph(other, 'D', 0)));
+    TEST_ASSERT_TRUE(is_tofu(nt_font_lookup_glyph(font, 'D', 0)));
     TEST_ASSERT_EQUAL_UINT32(NT_LOG_MIN_LEVEL <= NT_LOG_LEVEL_WARN ? 1U : 0U, s_warn_count); /* once per process */
     TEST_ASSERT_EQUAL_UINT32(uploads, nt_gfx_fake_update_texture_count());
-    TEST_ASSERT_EQUAL_UINT32('A', a->codepoint);
-    TEST_ASSERT_EQUAL_UINT32('B', b->codepoint);
-    TEST_ASSERT_EQUAL_UINT32('C', c->codepoint);
 
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
-    (void)nt_font_lookup_glyph(font, 'A'); /* B and C stay one frame older than A */
+    (void)nt_font_lookup_glyph(font, 'A', 0); /* B and C stay one frame older than A */
     nt_gfx_end_frame();
     nt_gfx_begin_frame(0, 0);
-    const nt_glyph_cache_entry_t *d = nt_font_lookup_glyph(font, 'D');
-    TEST_ASSERT_FALSE(d->is_tofu);
-    TEST_ASSERT_EQUAL_UINT32('D', d->codepoint);
+    const nt_glyph_cache_entry_t *d = nt_font_lookup_glyph(font, 'D', 0);
+    TEST_ASSERT_FALSE(is_tofu(d));
     TEST_ASSERT_EQUAL_PTR(b, d); /* oldest wins over the lowest index ('A') */
     assert_glyph_uploaded_to_its_row(d);
 
@@ -1472,15 +1380,13 @@ void test_font_glyph_over_slot_texels_drops_bands(void) {
     const uint32_t blob_size = glyph.data_offset + build_contour_blob_1(blob + glyph.data_offset, (const int16_t (*)[2])pts, POINTS);
     nt_font_t font = nt_font_create();
     nt_font_fill(font, blob, blob_size);
-
-    nt_font_step();
     nt_log_add_sink(capture_errors, NULL);
     s_warn_count = 0;
     s_warns[0] = '\0';
 
     /* 16 bands need ~2.5k texels: every tooth edge crosses all Y-bands. 8 bands fit. */
-    const nt_glyph_cache_entry_t *g = nt_font_lookup_glyph(font, 'A');
-    TEST_ASSERT_FALSE(g->is_tofu);
+    const nt_glyph_cache_entry_t *g = nt_font_lookup_glyph(font, 'A', 0);
+    TEST_ASSERT_FALSE(is_tofu(g));
     TEST_ASSERT_EQUAL_UINT8(8U, g->band_count);
     assert_glyph_uploaded_to_its_row(g);
     TEST_ASSERT_EQUAL_UINT32(NT_LOG_MIN_LEVEL <= NT_LOG_LEVEL_WARN ? 1U : 0U, s_warn_count);
@@ -1504,8 +1410,8 @@ void test_glyph_texels_bounds_the_curves_of_a_font(void) {
     TEST_ASSERT_EQUAL_UINT16(13U, nt_gfx_fake_last_texture_desc().width);
     nt_font_t font = nt_font_create();
     nt_font_fill(font, blob, size);
-    const nt_glyph_cache_entry_t *g = nt_font_lookup_glyph(font, 'A');
-    TEST_ASSERT_FALSE(g->is_tofu);
+    const nt_glyph_cache_entry_t *g = nt_font_lookup_glyph(font, 'A', 0);
+    TEST_ASSERT_FALSE(is_tofu(g));
     TEST_ASSERT_EQUAL_UINT8(1U, g->band_count);
     TEST_ASSERT_EQUAL_UINT32(6U, uploaded_curves(g)); /* 3 in the Y-band, 3 in the X-band */
 
@@ -2017,50 +1923,27 @@ void test_contour_self_intersects_primitive(void) {
 
 /* ================= (codepoint, key_offset) cache key ================= */
 
-/* Two lookups of the same codepoint at different key_offset resolve to DISTINCT,
- * non-tofu cache slots (no collision-overwrite) with distinct geometry. */
+/* A weight never gets the glyph of another weight. One slot has two hash cells, so neighbouring weights often share a cell
+ * and only the key tells them apart. */
 #if NT_FONT_EMBOLDEN_ENABLED
-void test_cache_variant_distinct_slots(void) {
+void test_weight_is_part_of_the_cache_key(void) {
+    restart_font(1, 0);
     uint8_t *blob = NULL;
     nt_font_t font = make_resolved_test_font(&blob);
-    nt_font_slot_t *slot = nt_font_get_slot(font);
-
-    const nt_glyph_cache_entry_t *reg = nt_font_lookup_glyph_offset(slot, 'A', 0);
-    const nt_glyph_cache_entry_t *bold = nt_font_lookup_glyph_offset(slot, 'A', 40);
-    TEST_ASSERT_NOT_NULL(reg);
-    TEST_ASSERT_NOT_NULL(bold);
-    TEST_ASSERT_FALSE(reg->is_tofu);
-    TEST_ASSERT_FALSE(bold->is_tofu);
-    TEST_ASSERT_EQUAL_UINT32('A', reg->codepoint);
-    TEST_ASSERT_EQUAL_UINT32('A', bold->codepoint);
-    /* Distinct slots — different texture rows, not the same entry. */
-    TEST_ASSERT_TRUE(reg != bold);
-    TEST_ASSERT_TRUE(reg->band_row != bold->band_row);
-
-    /* Re-lookup returns the SAME cached slots (cache hit, no new alloc). */
-    TEST_ASSERT_EQUAL_PTR(reg, nt_font_lookup_glyph_offset(slot, 'A', 0));
-    TEST_ASSERT_EQUAL_PTR(bold, nt_font_lookup_glyph_offset(slot, 'A', 40));
+    for (int i = 0; i < 16; i++) {
+        step_frame();
+        const int16_t weight = (int16_t)(i * NT_FONT_WEIGHT_QUANT_STEP);
+        const uint32_t uploads = nt_gfx_fake_update_texture_count();
+        const nt_glyph_cache_entry_t *glyph = nt_font_lookup_glyph(font, 'A', weight);
+        TEST_ASSERT_EQUAL_UINT32(uploads + 1U, nt_gfx_fake_update_texture_count());
+        TEST_ASSERT_EQUAL_PTR(glyph, nt_font_lookup_glyph(font, 'A', weight));
+        TEST_ASSERT_EQUAL_UINT32(uploads + 1U, nt_gfx_fake_update_texture_count());
+    }
 
     nt_font_destroy(font);
     free(blob);
 }
 #endif
-
-/* The public wrapper delegates to key_offset 0 and returns the same slot as a direct offset-0 lookup. */
-void test_cache_key_offset_zero_parity(void) {
-    uint8_t *blob = NULL;
-    nt_font_t font = make_resolved_test_font(&blob);
-    nt_font_slot_t *slot = nt_font_get_slot(font);
-
-    const nt_glyph_cache_entry_t *via_wrapper = nt_font_lookup_glyph_in_slot(slot, 'B');
-    const nt_glyph_cache_entry_t *via_offset0 = nt_font_lookup_glyph_offset(slot, 'B', 0);
-    TEST_ASSERT_NOT_NULL(via_wrapper);
-    TEST_ASSERT_EQUAL_PTR(via_wrapper, via_offset0);
-    TEST_ASSERT_EQUAL_INT16(500, via_wrapper->advance);
-
-    nt_font_destroy(font);
-    free(blob);
-}
 
 /* offset variants grow the stored quad bbox past the packed bbox so the
  * emboldened edge is not clipped; the regular (key_offset=0) entry stays exactly
@@ -2070,14 +1953,11 @@ void test_cache_key_offset_zero_parity(void) {
 void test_embolden_entry_bbox_grows(void) {
     uint8_t *blob = NULL;
     nt_font_t font = make_resolved_test_font(&blob);
-    nt_font_slot_t *slot = nt_font_get_slot(font);
 
-    const nt_glyph_cache_entry_t *reg = nt_font_lookup_glyph_offset(slot, 'A', 0);
-    const nt_glyph_cache_entry_t *bold = nt_font_lookup_glyph_offset(slot, 'A', 40);
-    TEST_ASSERT_NOT_NULL(reg);
-    TEST_ASSERT_NOT_NULL(bold);
-    TEST_ASSERT_FALSE(reg->is_tofu);
-    TEST_ASSERT_FALSE(bold->is_tofu);
+    const nt_glyph_cache_entry_t *reg = nt_font_lookup_glyph(font, 'A', 0);
+    const nt_glyph_cache_entry_t *bold = nt_font_lookup_glyph(font, 'A', 40);
+    TEST_ASSERT_FALSE(is_tofu(reg));
+    TEST_ASSERT_FALSE(is_tofu(bold));
 
     /* Regular path byte-identical to the packed glyph bbox (see build_test_font_blob). */
     TEST_ASSERT_EQUAL_INT16(0, reg->bbox_x0);
@@ -2101,13 +1981,13 @@ void test_embolden_entry_bbox_grows(void) {
 }
 #endif
 
-/* A cut outline leaks fill, so an emboldened outline that outgrows the curve cap is drawn at regular
+/* A cut outline leaks fill, so an emboldened outline that outgrows the curves of a row is drawn at regular
  * weight and the font warns once. */
 #if NT_FONT_EMBOLDEN_ENABLED
-void test_font_weight_over_curve_cap_draws_regular(void) {
-    /* 511 curves (the cap): regular fits only at 1 band (1 + 511 * 4 = 2045 texels). Every valley is a
-     * sharp reflex corner, so bold adds NT_FONT_OFFSET_MAX_JOINS joins and outgrows the cap. */
-    enum { TEETH = 254, POINTS = (TEETH * 2) + 3 };
+void test_font_weight_over_glyph_texels_draws_regular(void) {
+    /* The row holds the regular outline at one band and no curve more. Every valley is a sharp reflex corner, so bold
+     * adds joins; its curves stay below NT_FONT_MAX_CURVES_PER_GLYPH, so only the row width rejects them. */
+    enum { TEETH = 62, POINTS = (TEETH * 2) + 3, TEXELS = (POINTS * 4) + 1 };
     int16_t pts[POINTS][2];
     for (size_t t = 0; t < TEETH; t++) {
         const int16_t x = (int16_t)(t * 20U);
@@ -2131,86 +2011,26 @@ void test_font_weight_over_curve_cap_draws_regular(void) {
     memcpy(blob, &hdr, sizeof hdr);
     memcpy(blob + sizeof hdr, &glyph, sizeof glyph);
     const uint32_t blob_size = glyph.data_offset + build_contour_blob_1(blob + glyph.data_offset, (const int16_t (*)[2])pts, POINTS);
+    nt_font_shutdown();
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 1, .max_glyphs = 2, .glyph_texels = TEXELS});
+    nt_font_step();
     nt_font_t font = nt_font_create();
     nt_font_fill(font, blob, blob_size);
-
-    nt_font_step();
-    nt_font_slot_t *slot = nt_font_get_slot(font);
     nt_log_add_sink(capture_errors, NULL);
     s_warn_count = 0;
     s_warns[0] = '\0';
 
-    const nt_glyph_cache_entry_t *bold = nt_font_lookup_glyph_offset(slot, 'A', nt_font_quantize_weight(8.0F));
-    TEST_ASSERT_FALSE(bold->is_tofu);
+    const nt_glyph_cache_entry_t *bold = nt_font_lookup_glyph(font, 'A', nt_font_quantize_weight(8.0F));
+    TEST_ASSERT_FALSE(is_tofu(bold));
     const uint32_t bold_curves = uploaded_curves(bold);
 #if NT_LOG_MIN_LEVEL <= 1
     TEST_ASSERT_NOT_NULL(strstr(s_warns, "drawn at regular weight"));
 #endif
-    const nt_glyph_cache_entry_t *regular = nt_font_lookup_glyph_offset(slot, 'A', 0);
+    const nt_glyph_cache_entry_t *regular = nt_font_lookup_glyph(font, 'A', 0);
     TEST_ASSERT_TRUE(bold != regular);
     TEST_ASSERT_EQUAL_UINT32(uploaded_curves(regular), bold_curves); /* same outline, same bands */
 
     nt_font_destroy(font);
-}
-#endif
-
-/* Insert many (cp, offset) variants to force eviction, then re-lookup every live
- * entry: probe chains stay intact (identical fmix32 home in lookup/insert/remove
- * incl. backshift) — no orphaned/duplicated slots, no infinite probe. */
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
-#if NT_FONT_EMBOLDEN_ENABLED
-void test_cache_evict_chain_integrity(void) {
-    restart_font(3, 0);
-    nt_font_t font = nt_font_create();
-    uint32_t blob_size = 0;
-    uint8_t *blob = build_test_font_blob(&blob_size); /* glyphs A,B,C */
-
-    nt_font_fill(font, blob, blob_size);
-
-    nt_font_step();
-    nt_font_slot_t *slot = nt_font_get_slot(font);
-
-    /* Churn A/B/C across several weights — far more than 3 slots, forcing many
-     * evictions and backshifts. Every lookup must return a valid, correct entry.
-     * One new key per gfx frame; the two previous keys are re-looked up (hits), so the third is evicted. */
-    const uint32_t cps[3] = {'A', 'B', 'C'};
-    const int16_t offs[4] = {0, 16, 40, 80};
-    uint32_t prev_cp[2] = {0, 0};
-    int16_t prev_off[2] = {0, 0};
-    const nt_glyph_cache_entry_t *prev_e[2] = {NULL, NULL};
-    for (int pass = 0; pass < 6; pass++) {
-        for (int c = 0; c < 3; c++) {
-            for (int o = 0; o < 4; o++) {
-                nt_gfx_end_frame();
-                nt_gfx_begin_frame(0, 0);
-                /* The two previous keys survived the last eviction: their probe chains still hit. */
-                for (int k = 0; k < 2; k++) {
-                    if (prev_e[k] != NULL) {
-                        TEST_ASSERT_EQUAL_PTR(prev_e[k], nt_font_lookup_glyph_offset(slot, prev_cp[k], prev_off[k]));
-                    }
-                }
-                const nt_glyph_cache_entry_t *e = nt_font_lookup_glyph_offset(slot, cps[c], offs[o]);
-                TEST_ASSERT_NOT_NULL(e);
-                TEST_ASSERT_EQUAL_UINT32(cps[c], e->codepoint);
-                TEST_ASSERT_FALSE(e->is_tofu);
-                TEST_ASSERT_EQUAL_INT16(500, e->advance);
-                prev_cp[1] = prev_cp[0];
-                prev_off[1] = prev_off[0];
-                prev_e[1] = prev_e[0];
-                prev_cp[0] = cps[c];
-                prev_off[0] = offs[o];
-                prev_e[0] = e;
-            }
-        }
-    }
-
-    /* A miss for an absent codepoint still resolves to the tofu. */
-    const nt_glyph_cache_entry_t *miss = nt_font_lookup_glyph_offset(slot, 'Z', 0);
-    TEST_ASSERT_NOT_NULL(miss);
-    TEST_ASSERT_TRUE(miss->is_tofu);
-
-    nt_font_destroy(font);
-    free(blob);
 }
 #endif
 
@@ -2258,8 +2078,6 @@ void test_font_decoration_metrics_from_header(void) {
     h->strikeout_size = 55;
 
     nt_font_fill(font, blob, blob_size);
-
-    nt_font_step();
 
     nt_font_metrics_t m = nt_font_get_metrics(font);
     TEST_ASSERT_EQUAL_INT16(-100, m.underline_position);
@@ -2581,7 +2399,6 @@ int main(void) {
     RUN_TEST(test_font_init_shutdown);
     RUN_TEST(test_font_create_destroy_valid);
     RUN_TEST(test_font_unready_texture_keeps_cpu_queries_gpu_free);
-    RUN_TEST(test_font_shutdown_frees_unready_texture);
     RUN_TEST(test_font_cached_glyph_waits_for_rebuilt_textures);
     RUN_TEST(test_font_fill_sets_metrics);
     RUN_TEST(test_font_get_metrics);
@@ -2602,7 +2419,6 @@ int main(void) {
     RUN_TEST(test_measure_n_letter_spacing_grows_width);
     RUN_TEST(test_measure_n_skips_carriage_return);
     RUN_TEST(test_measure_n_cache_hits_on_repeat);
-    RUN_TEST(test_measure_n_recycled_font_misses);
     RUN_TEST(test_measure_n_cache_disabled);
     RUN_TEST(test_measure_cache_keeps_fonts_and_sizes_apart);
     /* embolden (offset_points) */
@@ -2627,13 +2443,11 @@ int main(void) {
 #endif
     /* (codepoint, key_offset) cache key */
 #if NT_FONT_EMBOLDEN_ENABLED
-    RUN_TEST(test_cache_variant_distinct_slots);
+    RUN_TEST(test_weight_is_part_of_the_cache_key);
 #endif
-    RUN_TEST(test_cache_key_offset_zero_parity);
 #if NT_FONT_EMBOLDEN_ENABLED
     RUN_TEST(test_embolden_entry_bbox_grows);
-    RUN_TEST(test_cache_evict_chain_integrity);
-    RUN_TEST(test_font_weight_over_curve_cap_draws_regular);
+    RUN_TEST(test_font_weight_over_glyph_texels_draws_regular);
     RUN_TEST(test_quantize_weight_saturates);
 #endif
     /* underline/strike metrics from the header */

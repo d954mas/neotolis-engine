@@ -33,12 +33,9 @@ typedef struct {
 } nt_font_metrics_t;
 
 typedef struct {
-    uint32_t codepoint;
-    int16_t key_offset; /* embolden weight bucket (font units), 0 = regular */
     uint16_t band_row;
     uint8_t band_count; /* NT_FONT_MAX_BANDS, halved until the glyph fits glyph_texels; 0 = tofu, a solid quad without a row */
-    bool is_tofu;
-    int16_t advance; /* font units */
+    int16_t advance;    /* font units */
     int16_t bbox_x0;
     int16_t bbox_y0;
     int16_t bbox_x1;
@@ -99,15 +96,23 @@ void nt_font_fill(nt_font_t font, const uint8_t *data, uint32_t size);
 uint32_t nt_font_content_epoch(void);
 
 nt_font_metrics_t nt_font_get_metrics(nt_font_t font);
-/* Used slots of the glyph cache, destroyed fonts included until eviction. Helps to choose max_glyphs. */
-uint16_t nt_font_glyphs_cached(void);
 
-/* Returns NULL while the curve texture is not ready or the font is not filled. Tofu stands in for a missing glyph and
- * for a miss while every slot is in use this gfx frame (raise max_glyphs).
- * Borrowed entry, valid until eviction/clear or font destruction; copy immediately, never free.
- *
- * Per-codepoint loops use nt_font_hot.h after checking that the curve texture is ready and the font is filled. */
-const nt_glyph_cache_entry_t *nt_font_lookup_glyph(nt_font_t font, uint32_t codepoint);
+/* Tofu stands in for a missing glyph and for a miss while every slot is in use this gfx frame (raise max_glyphs).
+ * key_offset is a quantized weight, 0 = regular; it must be 0 when embolden is disabled.
+ * Check once per draw that the font is filled and the curve texture is ready: before that an entry has no pixels.
+ * Borrowed entry, valid until eviction/clear or font destruction; copy immediately, never free. */
+const nt_glyph_cache_entry_t *nt_font_lookup_glyph(nt_font_t font, uint32_t codepoint, int16_t key_offset);
+
+#ifndef NT_FONT_WEIGHT_QUANT_STEP
+#define NT_FONT_WEIGHT_QUANT_STEP 8
+#endif
+/* 0 divides by zero, a negative step makes bad buckets. */
+_Static_assert(NT_FONT_WEIGHT_QUANT_STEP > 0 && NT_FONT_WEIGHT_QUANT_STEP <= 32767, "NT_FONT_WEIGHT_QUANT_STEP must be in [1, 32767]");
+/* The key_offset of a weight in font units: rounded to NT_FONT_WEIGHT_QUANT_STEP (nearby weights share a slot), saturated. */
+int16_t nt_font_quantize_weight(float weight_units);
+
+/* Kerning in font units: the kern_row of the left glyph, the kern_column of the right one. Either may be 0, for no kerning. */
+int16_t nt_font_get_kern(nt_font_t font, uint16_t row, uint16_t column);
 
 /* The one curve texture of all fonts; not ready before the first nt_font_step and during a context loss. */
 nt_texture_t nt_font_get_curve_texture(void);

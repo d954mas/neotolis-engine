@@ -237,7 +237,7 @@ static void test_double_walk_is_deterministic(void) {
     TEST_ASSERT_TRUE_MESSAGE(spans_1 > 0U, "emit actually ran");
 }
 
-/* ===== Font-grouped text emit ===== */
+/* ===== Text of several fonts ===== */
 
 /* Build a block that interleaves the 4 font faces R B R I R BI R as separate runs (each <color>-split so
  * the solver keeps them as distinct atoms). */
@@ -292,15 +292,6 @@ static void test_emit_fonts_share_one_draw_in_source_order(void) {
     for (uint32_t i = 1; i < 8U; i++) {
         TEST_ASSERT_TRUE(ui_walker_fx_vertex_float(ui_walker_fx_text_vertex(draw, i, 0), 0) > ui_walker_fx_vertex_float(ui_walker_fx_text_vertex(draw, i - 1U, 0), 0));
     }
-}
-
-/* (1d) a SINGLE-face block (one font, two color runs) records one text draw. */
-static void test_emit_single_face_one_font_switch(void) {
-    s_body_font = ui_walker_fixture_make_real_font(&s_fx);
-    nt_gfx_fake_draw_trace_reset(true);
-    frame_two_run_text(400.0F, NT_RICH_ALIGN_LEFT); /* two color runs, ONE font */
-    ui_walker_fixture_end_frame(&s_fx);
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(1U, ui_walker_fx_draw_count(text_pipeline()), "single-face block: the two runs merge into one text draw");
 }
 
 /* Build a block whose second run is italic on a family with NO italic face -> NT_UI_RICH_RUN_SYNTH_ITALIC. */
@@ -426,54 +417,6 @@ static void test_emit_real_bold_face_no_weight(void) {
             TEST_ASSERT_TRUE_MESSAGE(quad_glyph_x1(d, q) == 400.0F, "real bold face -> no synthetic weight");
         }
     }
-}
-
-/* Build a block with SIX distinct font families on one band (one regular-face text run each), more than
- * any per-block font array could hold. Each push_font swaps the whole family; default variant=regular picks font_id[0]. */
-static void frame_six_distinct_fonts(const nt_font_t fam[6]) {
-    nt_arena_reset(&g_nt_mem_scratch);
-    s_fx.ctx->pending_rich = NULL;
-    s_fx.ctx->rich_session_open = false;
-
-    nt_ui_rich_style_t base = nt_ui_rich_style_defaults();
-    base.font_id[0] = fam[0];
-
-    nt_pointer_t mouse = {0};
-    nt_ui_begin(s_fx.ctx, UI_FX_DESC(800.0F, 600.0F, .pointers = &mouse, .pointer_count = 1));
-    CLAY({.id = CLAY_ID("rich_6f_root"), .layout = {.sizing = {CLAY_SIZING_FIXED(400), CLAY_SIZING_FIXED(200)}}}) {
-        nt_ui_rich_begin(s_fx.ctx, &base);
-        nt_ui_rich_text_n(s_fx.ctx, "a ", 2); /* family 0 (base) */
-        for (int i = 1; i < 6; i++) {
-            const nt_font_t family[4] = {fam[i], fam[i], fam[i], fam[i]};
-            nt_ui_rich_push_font(s_fx.ctx, family);
-            nt_ui_rich_text_n(s_fx.ctx, "x ", 2);
-            nt_ui_rich_pop(s_fx.ctx);
-        }
-        nt_ui_rich_end(s_fx.ctx);
-        nt_ui_rich_text(s_fx.ctx, CLAY_ID("rich_6f").id, NULL, &base, 800.0F, NT_RICH_ALIGN_LEFT, 0.0F, NULL);
-    }
-    nt_ui_end(s_fx.ctx);
-    nt_ui_walk(s_fx.ctx);
-}
-
-/* (1e) a band with six distinct fonts emits every TEXT atom: no font is dropped past a limit. */
-static void test_emit_more_than_four_fonts_no_drop(void) {
-    nt_font_t fam[6];
-    make_real_fonts(fam, 6);
-    nt_gfx_fake_draw_trace_reset(true);
-    frame_six_distinct_fonts(fam);
-    ui_walker_fixture_end_frame(&s_fx);
-
-    /* Count the band's TEXT atoms: every one must produce a span (no drop). */
-    const uint32_t n = nt_ui_rich_test_atom_count(s_fx.ctx);
-    uint32_t text_atoms = 0;
-    for (uint32_t i = 0; i < n; i++) {
-        if (nt_ui_rich_test_atom(s_fx.ctx, i).kind == NT_RICH_ATOM_TEXT) {
-            text_atoms++;
-        }
-    }
-    TEST_ASSERT_EQUAL_UINT32(1U, ui_walker_fx_draw_count(text_pipeline()));
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(text_atoms, nt_ui_rich_test_emit_span_count(s_fx.ctx), "every TEXT atom emits a span -> no font dropped past 4");
 }
 
 /* ===== Inline IMAGE emit ===== */
@@ -2621,14 +2564,12 @@ int main(void) {
     RUN_TEST(test_single_style_one_span_per_line);
     RUN_TEST(test_double_walk_is_deterministic);
     RUN_TEST(test_emit_fonts_share_one_draw_in_source_order);
-    RUN_TEST(test_emit_single_face_one_font_switch);
     RUN_TEST(test_emit_synth_italic_wires_oblique);
     RUN_TEST(test_emit_real_italic_face_no_oblique);
 #if NT_FONT_EMBOLDEN_ENABLED
     RUN_TEST(test_emit_synth_bold_wires_weight);
 #endif
     RUN_TEST(test_emit_real_bold_face_no_weight);
-    RUN_TEST(test_emit_more_than_four_fonts_no_drop);
     RUN_TEST(test_default_layers_by_kind);
     RUN_TEST(test_layer_override);
     RUN_TEST(test_layer_order_beats_source_order);

@@ -384,7 +384,6 @@ static void frame(void) {
             nt_log_info("=== text profiling [%s] (%u frames, %.1fs) ===", label, s_prof_frames, now - s_prof_reset_time);
             nt_log_info("  font_step  avg=%.3f ms  max=%.3f ms", s_prof_font_step_sum * inv, s_prof_font_step_max);
             nt_log_info("  draw       avg=%.3f ms  max=%.3f ms", s_prof_draw_sum * inv, s_prof_draw_max);
-            nt_log_info("  cache      %u glyphs", nt_font_glyphs_cached());
             s_prof_reported = true;
         }
     }

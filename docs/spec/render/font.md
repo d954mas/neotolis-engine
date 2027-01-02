@@ -8,8 +8,8 @@ Related: [Runtime Formats, Font payload](../assets/runtime-formats.md#font-paylo
 
 ## Font object and fills
 
-`nt_font_init(desc)` makes a font pool that is independent of the resource registry, the glyph cache and the measurement
-cache. It makes no GPU object. Each `nt_font_t` owns one payload: the merge of all its fills, at most 65535 glyphs. Bad
+`nt_font_init(desc)` makes the font pool, the glyph cache and the measurement cache. It makes no GPU object and does not
+use the resource registry. Each `nt_font_t` owns one payload: the merge of all its fills, at most 65535 glyphs. Bad
 arguments, a second init, an exhausted pool and OOM assert.
 
 A FONT entry of a pack is [input](../assets/resource.md#activators), not an asset under a name: the game
@@ -25,8 +25,9 @@ copy:
 - its decoration metrics are ignored;
 - glyphs of different fills have no kerning between them.
 
-Every fill asserts that its glyph with the most curves fits a cache row ([Cache size](#cache-size)), the header, that the glyph table and the kerning matrix lie inside the payload, that each outline starts
-after them and not past the end, and that each glyph's row and column lie inside the matrix. Contour bytes, coordinates
+Every fill asserts the header, that the glyph table and the kerning matrix lie inside the payload, that each outline starts
+after them and not past the end, and that each glyph's row and column lie inside the matrix. It also asserts that the glyph
+with the most curves fits a cache row ([Cache size](#cache-size)) and logs the width it needs. Contour bytes, coordinates
 and metric values are trusted builder output. Glyphs cannot be replaced or removed; destroy and shutdown free the copy.
 
 A first fill or a fill that adds glyphs advances the global `nt_font_content_epoch` and clears the
@@ -52,17 +53,21 @@ the codepoint and the weight. One texture serves every font, so text of differen
   GPU object, so it is legal at any point of a frame.
 
 Tofu, a solid box half an em wide from descent to ascent, stands in for a glyph the font does not have. It takes no slot
-and no row: its `band_count` is 0, which the shader fills. Its edges are not antialiased.
+and no row: its `band_count` is 0, which the shader fills. Its edges are not antialiased, and the padding of a
+glyph makes it about half a pixel larger on each side.
 
 ## Cache size
 
 GPU memory is `max_glyphs` × `glyph_texels` × 8 bytes; the game sets both in `nt_font_init`.
 
 - `max_glyphs` (1..2048) must hold the glyphs of one frame, all fonts and weights together: an outlined text takes two slots
-  per letter. More slots keep more glyphs between frames. `nt_font_glyphs_cached` tells how many are taken.
+  per letter. If one frame needs more, the log names `max_glyphs`. More slots keep more glyphs between frames.
 - `glyph_texels` (5..2048) must hold the densest glyph: `1 + 4 × curves`. The builder's FONT log prints this minimum for
-  each font. A wider row gives dense glyphs more [bands](#bands), and outlined ones have more curves than the minimum
-  counts. Letters are fine with 1024; CJK with wide outlines wants 1280 or more.
+  each font. Choose a wider row: the minimum leaves the densest glyph one [band](#bands), and an outlined glyph has more
+  curves than the minimum counts. About three times the minimum keeps all bands for letters, twice for CJK. 1024 is enough
+  for letters, outlined ones too; CJK with wide outlines wants 1280 or more.
+- `measure_cache_size` (a power of two up to 32768, 0 = no cache) takes 24 bytes of CPU memory per entry. Give it at least
+  twice the different combinations of text, font and size that one frame measures: a new one replaces the one in its place.
 
 2048 is the texture size WebGL 2 guarantees.
 

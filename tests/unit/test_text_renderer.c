@@ -261,8 +261,7 @@ void test_vertex_glyph_data_is_band_row_and_count(void) {
     nt_text_style_t style = plain();
     nt_text_renderer_draw(&style, s_identity, "AB");
     TEST_ASSERT_EQUAL_UINT32(2, text_quad_count());
-    const nt_glyph_cache_entry_t *b = nt_font_lookup_glyph(s_font, 'B');
-    TEST_ASSERT_NOT_NULL(b);
+    const nt_glyph_cache_entry_t *b = nt_font_lookup_glyph(s_font, 'B', 0);
     uint16_t glyph_data[2] = {0};
     memcpy(glyph_data, text_vertices() + ((size_t)4U * TEXT_VERTEX_BYTES) + TEXT_GLYPH_DATA, sizeof glyph_data); /* quad 1 = 'B' */
     TEST_ASSERT_EQUAL_UINT16(b->band_row, glyph_data[0]);
@@ -352,7 +351,7 @@ void test_glyph_beyond_the_axis_range_asserts(void) {
     NT_TEST_EXPECT_ASSERT(nt_text_renderer_draw(&style, s_identity, "A"));
 }
 
-/* The font's curve texture is a draw texture, so a text material may declare textures of its
+/* The curve texture is a draw texture, so a text material may declare textures of its
  * own; a name the program does not sample is ignored before its resource is resolved. */
 void test_text_material_may_declare_its_own_textures(void) {
     const nt_test_shaders_t shaders = make_shaders();
@@ -447,8 +446,8 @@ void test_equal_draws_merge_across_fonts(void) {
     nt_text_style_t style = plain();
     nt_font_t other = nt_font_create();
     nt_font_fill(other, s_blob, s_blob_size);
-    const uint16_t rows[4] = {nt_font_lookup_glyph(s_font, 'A')->band_row, nt_font_lookup_glyph(s_font, 'B')->band_row, nt_font_lookup_glyph(other, 'A')->band_row,
-                              nt_font_lookup_glyph(s_font, 'C')->band_row};
+    const uint16_t rows[4] = {nt_font_lookup_glyph(s_font, 'A', 0)->band_row, nt_font_lookup_glyph(s_font, 'B', 0)->band_row, nt_font_lookup_glyph(other, 'A', 0)->band_row,
+                              nt_font_lookup_glyph(s_font, 'C', 0)->band_row};
 
     nt_gfx_fake_reset();
     nt_gfx_fake_draw_trace_reset(true);
@@ -527,6 +526,9 @@ void test_full_glyph_cache_still_draws_the_entire_run(void) {
 
     const uint32_t uploads = nt_gfx_fake_update_texture_count();
     nt_text_renderer_draw(&style, s_identity, "ABCABC");
+    uint16_t band_count = 0xFFFFU;
+    memcpy(&band_count, text_vertices() + ((size_t)4U * TEXT_VERTEX_BYTES) + TEXT_GLYPH_DATA + 2U, sizeof band_count);
+    TEST_ASSERT_EQUAL_UINT16(0U, band_count); /* 'B' is a box that the shader fills */
     nt_test_frame_close();
 
     TEST_ASSERT_EQUAL_UINT32(uploads + 1U, nt_gfx_fake_update_texture_count()); /* only 'A' uploads its row */
@@ -546,8 +548,6 @@ void test_decoration_only_run_draws(void) {
     memcpy(blob + sizeof(NtFontAssetHeader), &entry, sizeof(entry));
     nt_font_t font = nt_font_create();
     nt_font_fill(font, blob, blob_size);
-
-    nt_font_step();
     style.font = font;
     style.underline = true;
     style.strikethrough = true;
@@ -610,9 +610,8 @@ void test_unready_font_skips_glyph_and_decoration_uploads(void) {
     TEST_ASSERT_EQUAL_UINT32(0U, s_error_count);
 
     nt_font_step();
-    const nt_glyph_cache_entry_t *glyph = nt_font_lookup_glyph(font, 'A');
-    TEST_ASSERT_NOT_NULL(glyph);
-    TEST_ASSERT_FALSE(glyph->is_tofu);
+    const nt_glyph_cache_entry_t *glyph = nt_font_lookup_glyph(font, 'A', 0);
+    TEST_ASSERT_NOT_EQUAL(0U, glyph->band_count);
     open_frame();
     nt_text_renderer_draw(&style, s_identity, "ABC");
     style = plain();

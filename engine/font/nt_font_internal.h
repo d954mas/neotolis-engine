@@ -9,11 +9,13 @@
 #define NT_FONT_ASCII_IDX_NONE ((uint16_t)0xFFFFU)
 
 typedef struct {
-    nt_glyph_cache_entry_t entry;
-    uint32_t font_id; /* cache key together with entry.codepoint and entry.key_offset */
+    uint32_t font_id; /* the key: font_id, codepoint, key_offset */
+    uint32_t codepoint;
     uint32_t lru_frame;
+    int16_t key_offset;
+    nt_glyph_cache_entry_t entry;
 } nt_font_cache_slot_t;
-_Static_assert(sizeof(nt_font_cache_slot_t) == 32, "a glyph hit must stay within one 64-byte cache line");
+_Static_assert(sizeof(nt_font_cache_slot_t) == 32, "two cache slots per 64-byte cache line");
 
 typedef struct {
     uint64_t text_hash;
@@ -22,12 +24,7 @@ typedef struct {
     nt_text_size_t value;
 } nt_font_measure_entry_t;
 
-/* Opaque forward-decl in nt_font_hot.h; the typedef is duplicated there.
- * C17 permits identical typedefs across TUs. */
-typedef struct nt_font_slot_s nt_font_slot_t;
-
-struct nt_font_slot_s {
-    uint32_t id; /* the font's handle */
+typedef struct {
     nt_font_metrics_t metrics;
     nt_glyph_cache_entry_t tofu; /* made by the first fill */
 
@@ -36,7 +33,7 @@ struct nt_font_slot_s {
 
     /* For codepoint < 128, ascii_glyph_idx[cp] is the glyph position in data. NONE = absent. */
     uint16_t ascii_glyph_idx[128];
-};
+} nt_font_slot_t;
 
 typedef struct {
     nt_pool_t pool;

@@ -993,7 +993,7 @@ int main(int argc, char *argv[]) {
     nt_resource_register_type(NT_ASSET_SHADER_CODE, nt_gfx_activate_shader, nt_gfx_deactivate_shader);
     nt_atlas_init(1);
     nt_material_init(&(nt_material_desc_t){.max_materials = 6}); /* sprite, text, overlay sprite+text, + margin */
-    nt_font_init(&(nt_font_desc_t){.max_fonts = 2, .max_glyphs = 256, .glyph_texels = 1024, .measure_cache_size = 256});
+    nt_font_init(&(nt_font_desc_t){.max_fonts = 1, .max_glyphs = 128, .glyph_texels = 768, .measure_cache_size = 256});
 
     nt_shape_renderer_init();
 

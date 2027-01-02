@@ -1421,7 +1421,7 @@ static void frame(void) {
 #endif
         /* One-shot per restored event; the GPU recreation below may retry. */
         nt_resource_restore_gpu();
-        /* Font sources survive restore; nt_font_step rebuilds their textures. */
+        /* Font sources survive restore; nt_font_step makes the curve texture again. */
         s_gpu_restore_pending = true;
     }
     if (s_gpu_restore_pending) {
